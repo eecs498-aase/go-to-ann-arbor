@@ -160,14 +160,16 @@ export class Paintball {
     const blend = 1 - Math.exp(-dt * 24);
     this.raise = THREE.MathUtils.lerp(this.raise, this.aiming ? 1 : 0, blend);
     this.markerPitch = THREE.MathUtils.lerp(this.markerPitch, this.aiming ? this.pitch : -0.5, blend);
+    const turn = heading - rig.yaw;
+    const yaw = rig.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * this.raise;
     const right = -0.1 * rig.s, forward = 0.2 * rig.s;
     marker.visible = true;
     marker.scale.setScalar(rig.s);
-    marker.rotation.set(-this.markerPitch, heading, 0, 'YXZ');
+    marker.rotation.set(-this.markerPitch, yaw - 0.42 * (1 - this.raise), 0, 'YXZ');
     marker.position.set(
-      head.x + Math.cos(heading) * right + Math.sin(heading) * forward,
-      head.y + THREE.MathUtils.lerp(-0.43, -0.19, this.raise) * rig.s,
-      head.z - Math.sin(heading) * right + Math.cos(heading) * forward
+      head.x + Math.cos(yaw) * right + Math.sin(yaw) * forward,
+      head.y + THREE.MathUtils.lerp(-0.33, -0.19, this.raise) * rig.s,
+      head.z - Math.sin(yaw) * right + Math.cos(yaw) * forward
     );
     marker.updateMatrixWorld(true);
     GRIPS.forEach((grip, i) => this.gripTargets[i].copy(grip).applyMatrix4(marker.matrixWorld));
