@@ -42,6 +42,8 @@ import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.
 import { gpuOnly, releaseUploaded, useRenderer } from './gpu-only.js';
 import { multiRange, setMultiRangeRenderer } from './multi-range.js';
 import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
+import { initMultiplayer } from './net/index.js';
+import { signalShift } from './net/room-clock.js';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
@@ -1611,6 +1613,8 @@ async function initApp() {
   const carRadio = new CarRadio();
   // split screen's state (see showSplit), here before anything that reads it
   const split = { on: false, second: null, view: null, offered: false, kept: null, drawn: false };
+  // Multiplayer (net/index.js), made once the loop's pieces are ready (below); here so anything sooner can ask it
+  let multiplayer = null;
   const swingFoci = [null, null];
   // a swing's chain creaking on its hook at the end of its arc (audio-events.js creak)
   const swingCreak = (at, loud) => audioSystem?.cue('creak', at, loud);
@@ -2640,7 +2644,10 @@ async function initApp() {
 
   timeButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
+      // in a multiplayer room the host sets the time for everyone (net/index.js)
+      if (multiplayer?.inRoom && !multiplayer.isHost) { showNotice('In a room, the host sets the time of day', 3); return; }
       selectTime(btn.getAttribute('data-time'), 2);
+      multiplayer?.shareSettings({ timeOfDay: btn.getAttribute('data-time') });
     });
   });
 
@@ -3074,6 +3081,9 @@ async function initApp() {
   const askWeather = () => {
     weatherAskedAt = Date.now();
     fetchWeather().then((w) => {
+      // in a multiplayer room everyone has the host's weather (net/index.js), and the host's goes to them
+      if (multiplayer?.inRoom && !multiplayer.isHost) return;
+      multiplayer?.shareSettings({ weatherObs: w });
       lightingSystem.weather = w;
       log(`[weather] ${w.live ? 'Ann Arbor now' : 'offline, so'}: ${w.text}${w.tempF != null ? `, ${w.tempF}°F` : ''}`);
       if (lightingSystem.activePresetId === 'now') selectTime('now');
@@ -3467,6 +3477,35 @@ async function initApp() {
     ph.camera = cameraSystem.camera; // (its searchlight's glare, blinding looking up the beam)
     controllerManager.policeHeli = ph;
   }
+  // Multiplayer (net/index.js, design.md): nothing goes over the network until a room is started or opened (?room=)
+  try {
+    multiplayer = initMultiplayer({
+      scene, controllerManager, tier: TIER.name, railways,
+      // the room's time of day and weather are its host's
+      getSettings: () => ({ timeOfDay: lightingSystem.activePresetId || 'now', weatherObs: lightingSystem.weather ?? null }),
+      onSettings: (s) => {
+        const weather = s.weatherObs && typeof s.weatherObs === 'object' ? s.weatherObs : null;
+        if (weather) lightingSystem.weather = weather;
+        const time = typeof s.timeOfDay === 'string' && document.querySelector(`[data-time="${CSS.escape(s.timeOfDay)}"]`) ? s.timeOfDay : null;
+        if (time && time !== lightingSystem.activePresetId) selectTime(time, 2);
+        else if (weather && lightingSystem.activePresetId === 'now') selectTime('now');
+      },
+      getCameraPosition: () => cameraSystem.camera?.position,
+      // the mode as others should draw it: the same rules as the control hints (renderControlHints)
+      getDisplayMode: () => {
+        const cm = controllerManager, mode = cm.activeMode;
+        if (mode === 'helicopter' && cm.entities.helicopter.craft === 'plane') return 'plane';
+        if (mode === 'kayak' && cm.entities.kayak.boat === 'motorboat') return 'motorboat';
+        if (mode === 'car' && cm.entities.car.train) return 'train';
+        if (mode === 'person' && golf.active) return 'golf';
+        if (mode === 'person' && fishing.active) return 'fishing';
+        if (mode === 'person' && cm.entities.person.swing) return 'swing';
+        return mode;
+      }
+    });
+  } catch (e) {
+    console.error('[multiplayer] could not start', e);
+  }
   const frame = (f) => {
     profAt = performance.now();
     prof.cur.clear();
@@ -3566,14 +3605,19 @@ async function initApp() {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
       // (View is split screen's while a second controller's in, not the toolbar's too: gamepad-controls.js)
-      gamepadControls.viewIsSplit = two;
-      if (two && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
-      if (two && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
+      // (not in a multiplayer room: one player per screen there, design.md §5.5)
+      const inRoom = Boolean(multiplayer?.inRoom);
+      gamepadControls.viewIsSplit = two && !inRoom;
+      if (two && !inRoom && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
+      if (two && !inRoom && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
       if (two && ((f.pads[0].pressed | f.pads[1].pressed) & BUTTON.VIEW)) {
-        split.on = !split.on;
-        if (!split.on) splitNotice('One view');
+        if (inRoom) showNotice('Split screen is off in a multiplayer room', 3);
+        else {
+          split.on = !split.on;
+          if (!split.on) splitNotice('One view');
+        }
       }
-      showSplit(split.on && two);
+      showSplit(split.on && two && !inRoom);
       if (split.drawn) split.second.update(dt, elapsed, f.pads[1], !mapSystem.isFullMapOpen);
     }
     tickRecording(rawDt);
@@ -3591,9 +3635,12 @@ async function initApp() {
         underwaterEl.style.clipPath = !split.drawn || (under && under2) ? '' : under ? 'inset(0 50% 0 0)' : 'inset(0 0 0 50%)';
       }
     }
-    streetDetails.signalClock.value = elapsed;
-    controlsPart.made.update(elapsed);
-    pedSignalsPart.made.update(elapsed);
+    // signals run on the room's shared clock in multiplayer (net/room-clock.js), so every player sees the same phase
+    multiplayer?.tick(dt, elapsed);
+    const signalTime = elapsed + signalShift();
+    streetDetails.signalClock.value = signalTime;
+    controlsPart.made.update(signalTime);
+    pedSignalsPart.made.update(signalTime);
     midblockPart.made.update(elapsed);
     trafficSystem.setStillBodies?.(stillBodies());
     syncSiren();

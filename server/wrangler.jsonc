@@ -1,0 +1,17 @@
+{
+  // Go To Ann Arbor: realtime multiplayer relay (see ../spec.md §3 and §6).
+  // One Worker routes /room/:id to one Durable Object per room.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "go-to-ann-arbor-rooms",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": {
+    // Comma-separated page origins allowed to connect; empty allows any. A courtesy only, not security (spec §6).
+    "ALLOWED_ORIGINS": ""
+  }
+}

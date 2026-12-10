@@ -1,0 +1,14 @@
+{
+  "name": "go-to-ann-arbor-rooms",
+  "private": true,
+  "type": "module",
+  "description": "Realtime multiplayer relay for Go To Ann Arbor: a Cloudflare Worker with one Durable Object per room (see ../spec.md).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test:smoke": "node test/smoke.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}
