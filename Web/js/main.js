@@ -1,5 +1,10 @@
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
 import { game, hot, save, load, log, asset, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
+import { campusProgress, inTrainingRange } from './campus-progress.js';
+import { createCampusUI } from './campus-ui.js';
+import { activities as classes } from './campus-academics.js';
+import { activities as nightlife } from './campus-social.js';
+import { activities as workouts } from './campus-fitness.js';
 import { BIKE_OFF_DV, bikeOnCar } from './car-bikes.js';
 import { sunShadowPass } from './shadow-cadence.js';
 import * as THREE from 'three/webgpu';
@@ -1580,6 +1585,7 @@ async function initApp() {
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
+    onCampusInput: edges => campusUI.pad(edges),
     onCycleMode: (step) => {
       const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
       travelBy(modes[(modes.indexOf(controllerManager.activeMode) + step + modes.length) % modes.length]);
@@ -1700,7 +1706,7 @@ async function initApp() {
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
     if (trafficSystem.boardBus(p.position.x, p.position.z, 5, true)) return 'Board the bus';
     const c = cm.enterOrExit(parkedCars, trafficSystem, true);
-    if (!c) return '';
+    if (!c) return campusStop()?.name || '';
     if (c.sit) return 'Sit';
     if (c.swing) return 'Swing';
     if (c.rack || c.mode === 'cyclist') return 'Ride';
@@ -2198,7 +2204,11 @@ async function initApp() {
     }
     const onto = was === 'kayak' ? cm.trailerToLoad() : null;
     const choice = atWheel ? { mode: 'car', bus: true } : cm.enterOrExit(parkedCars, trafficSystem);
-    if (!choice) return;
+    if (!choice) {
+      const stop = campusStop();
+      if (stop) campusUI.activity(stop);
+      return;
+    }
     if (choice.bus) { p.riding = 'car'; cm.entities.car.leftEmpty = false; }
     if (choice.sit) { cm.sitDown(choice.sit); return; }
     if (choice.swing) { cm.boardSwing(choice.swing); return; }
@@ -2940,6 +2950,49 @@ async function initApp() {
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
 
+  controllerManager.campusProgress = campusProgress;
+  const skillStops = [...workouts, ...classes, ...nightlife].map(stop => ({
+    ...stop, y: controllerManager.getGroundHeight(stop.x, stop.z, 'person', -Infinity)
+  }));
+  const campusUI = createCampusUI({
+    progress: campusProgress, activities: skillStops,
+    hour: () => townTime(lightingSystem.activePresetId).hour,
+    soundOn: () => audioSystem.enabled,
+    setModal(open) {
+      controllerManager.resetInput();
+      controllerManager.keysSuspended = open;
+      touchControls.setEnabled(!open);
+      gamepadControls.setEnabled(!open);
+    },
+    route(stop) {
+      mapSystem.waypoint = { x: stop.x, z: stop.z, name: stop.name };
+      mapSystem.toggleFullMap(true);
+    },
+    visit(stop) {
+      if (controllerManager.activeMode !== 'person') selectMode('person');
+      teleportTo(stop.x, stop.z);
+    },
+    syncPins(stops) {
+      for (const stop of stops) {
+        const id = 'campus-' + stop.id;
+        if (LANDMARKS.some(pin => pin.id === id)) continue;
+        LANDMARKS.push({ id, x: stop.x, z: stop.z, name: stop.name, short: stop.name });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.05, 32),
+          new THREE.MeshBasicMaterial({ color: 0xffcb39, side: THREE.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(stop.x, stop.y + 0.04, stop.z);
+        scene.add(ring);
+      }
+      mapSystem.placeList = null;
+      mapSystem.fullStaticKey = '';
+    }
+  });
+  function campusStop() {
+    const cm = controllerManager;
+    return skillStops.find(stop => (!stop.requires || campusProgress.has(stop.requires)) &&
+      inTrainingRange(cm.activeMode, cm.entities.person, stop, stop.y));
+  }
+  document.getElementById('btn-campus').onclick = () => campusUI.tree();
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
   function toFishingSpot(x, z) {
     const s = fishing.spotsHere().find((o) => Math.hypot(o.x - x, o.z - z) < 1);
@@ -3018,6 +3071,9 @@ async function initApp() {
         break;
       case 'Digit0':
         selectCamera('stateLiberty', true);
+        break;
+      case 'KeyK':
+        campusUI.tree();
         break;
       case 'KeyF':
         getInOrOut();

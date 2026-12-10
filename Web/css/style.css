@@ -1829,3 +1829,22 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+#campus-dialog {
+  box-sizing: border-box; width: min(32rem, 94vw); max-height: 84dvh; overflow: auto;
+  color: #eef3f7; background: #162231; border: 1px solid #536478; border-radius: 14px;
+  padding: 1.2rem; font: 15px/1.45 system-ui, sans-serif;
+}
+#campus-dialog::backdrop { background: rgb(8 13 20 / 65%); }
+#campus-dialog header, .campus-stop { display: flex; align-items: center; gap: .4rem; }
+#campus-dialog header { justify-content: space-between; }
+#campus-dialog h2, #campus-dialog h3 { margin: 0; }
+#campus-dialog section { border-top: 1px solid #465565; margin-top: .8rem; padding-top: .8rem; }
+#campus-dialog h3 { color: #ffd05a; }
+#campus-dialog p { margin: .6rem 0 .3rem; }
+#campus-dialog button { cursor: pointer; font: inherit; color: inherit; background: #2f4257;
+  border: 1px solid #778999; border-radius: 6px; padding: .35rem .65rem; }
+#campus-dialog button:disabled { opacity: .65; cursor: default; }
+#campus-dialog button:focus-visible { outline: 3px solid #ffd05a; outline-offset: 2px; }
+.campus-stop { margin-top: .75rem; flex-wrap: wrap; }
+.campus-stop strong { flex: 1; }
