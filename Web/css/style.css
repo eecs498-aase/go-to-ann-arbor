@@ -1829,3 +1829,97 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* Campus tour controls sit below the existing location readout. */
+#campus-tour,
+#bike-trial {
+  width: fit-content;
+  max-width: min(245px, 62vw);
+  margin-top: 8px;
+  padding: 8px;
+  color: inherit;
+}
+
+#campus-tour div:not(:empty),
+#bike-trial div:not(:empty) {
+  margin-top: 5px;
+}
+
+#campus-tour button[hidden],
+#bike-trial button[hidden] {
+  display: none;
+}
+
+#campus-tour button:not([hidden]):not(:first-child),
+#bike-trial button:not([hidden]):not(:first-child) {
+  margin-top: 5px;
+}
+
+body.hud-minimized #campus-tour,
+body.hud-minimized #bike-trial {
+  visibility: hidden;
+}
+
+#campus-tour [data-tour-choice] {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 34px;
+  padding-block: 5px;
+  white-space: normal;
+  text-align: left;
+  background: var(--hover);
+}
+
+#campus-tour [data-tour-choice]:hover {
+  background: var(--glass-strong);
+}
+
+#campus-map-pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.campus-map-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  pointer-events: auto;
+  border: 2px solid #f6f5f2;
+  border-radius: 50%;
+  background: #00274c;
+  color: #f6f5f2;
+  font: 700 13px system-ui, sans-serif;
+  box-shadow: 0 2px 6px #0008;
+}
+
+.campus-map-pin[data-state="next"] {
+  z-index: 1;
+  border-radius: 6px;
+  border-color: #00274c;
+  background: #ffcb05;
+  color: #00274c;
+}
+
+.campus-map-pin[data-state="completed"] {
+  background: #17604b;
+}
+
+#campus-map-clue {
+  position: absolute;
+  left: 50%;
+  bottom: max(75px, calc(env(safe-area-inset-bottom) + 56px));
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px 14px;
+  pointer-events: none;
+  font-size: 13px;
+}
+
+#bike-trial [data-bike-clock] {
+  font-variant-numeric: tabular-nums;
+}

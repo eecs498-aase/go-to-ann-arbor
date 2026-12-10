@@ -146,6 +146,30 @@
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
     <div id="hud-location" class="location" aria-live="off"></div>
+    <section id="campus-tour" class="panel" aria-label="Campus Tour">
+      <button class="tool-btn" data-tour-start type="button">Start Campus Tour</button>
+      <div data-tour-status role="status"></div>
+      <div data-tour-distance></div>
+      <button class="tool-btn" data-tour-map type="button" hidden>Show on Map</button>
+      <button class="tool-btn" data-tour-talk type="button" hidden>Talk</button>
+      <div data-tour-dialogue role="status"></div>
+      <div data-tour-activity hidden role="group" aria-labelledby="campus-tour-question">
+        <div id="campus-tour-question" data-tour-question></div>
+        <button class="tool-btn" data-tour-choice type="button"></button>
+        <button class="tool-btn" data-tour-choice type="button"></button>
+        <button class="tool-btn" data-tour-choice type="button"></button>
+        <div data-tour-feedback role="status"></div>
+      </div>
+      <button class="tool-btn" data-tour-dismiss type="button" hidden>Dismiss</button>
+    </section>
+    <section id="bike-trial" class="panel" aria-label="Campus Bike Time Trial">
+      <button class="tool-btn" data-bike-start type="button">Start Bike Trial</button>
+      <div data-bike-status role="status"></div>
+      <div data-bike-clock aria-label="Elapsed time"></div>
+      <div data-bike-best></div>
+      <button class="tool-btn" data-bike-map type="button" hidden>Course Map</button>
+      <button class="tool-btn" data-bike-cancel type="button" hidden>Cancel Trial</button>
+    </section>
   </header>
 
   <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->
@@ -407,6 +431,7 @@
   <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-modal="true" aria-label="Full Ann Arbor Interactive Street Map">
     <div id="fullmap-canvas-wrap" class="fullmap-canvas-wrap">
       <canvas id="fullmap-canvas"></canvas>
+      <div id="campus-map-pins" role="group" aria-label="Campus Tour checkpoints"></div>
     </div>
 
     <div class="fullmap-header">
@@ -446,6 +471,7 @@
       </div>
     </div>
 
+    <div id="campus-map-clue" class="panel" role="status" hidden></div>
     <div class="fullmap-footer">
       <div class="panel fullmap-status">
         <span id="fullmap-hover-info">Click to teleport · Right-click to set a route · Drag to pan · Scroll to zoom</span>
