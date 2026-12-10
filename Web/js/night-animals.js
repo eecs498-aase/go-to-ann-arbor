@@ -17,17 +17,17 @@ const ANIMALS = [
   // (legH: leg length, legR: leg radius, bh: half the body's height, girth: half its width, head: the head's radius,
   // snout: muzzle length, ear: ear size, tail and tailR: the tail's length and radius)
   { level: 1, kind: 'raccoon', name: 'Raccoons', hp: 3, speed: 2.0, len: 0.55, shoulder: 0.28, girth: 0.1, bh: 0.075, legH: 0.11, legR: 0.024,
-    head: 0.075, snout: 0.07, ear: 0.03, tail: 0.34, tailR: 0.042, tailUp: -1.25, coat: 0x6a625a, belly: 0x8a8278, dark: 0x111010,
+    head: 0.075, snout: 0.07, ear: 0.03, tail: 0.34, tailR: 0.042, tailUp: -1.25, coat: 0x8a8278, belly: 0xa69e92, dark: 0x111010,
     light: 0xe8e2d8, legC: 0x2a2724, mask: true, rings: true, hunch: true, gait: 7.5 },
-  { level: 2, kind: 'coyote', name: 'Coyotes', hp: 9, speed: 2.8, len: 0.95, shoulder: 0.58, girth: 0.12, bh: 0.11, legH: 0.36, legR: 0.03,
+  { level: 2, kind: 'coyote', name: 'Coyotes', hp: 9, speed: 2.8, len: 0.95, shoulder: 0.58, girth: 0.12, bh: 0.11, legH: 0.36, legR: 0.04, knee: 0.22,
     head: 0.075, snout: 0.15, ear: 0.075, tail: 0.38, tailR: 0.06, tailUp: -2.55, coat: 0xa87a48, belly: 0xe0c99c, dark: 0x2e241a,
     light: 0xe8dcc4, legC: 0x9a7246, neck: true, gait: 5.2 },
   // the rare one: a black bear, one a night once enough are chased off; a slow walk and a short charge when close
   // three times a real one's size in every dimension, so it towers over the player; its walk slowed to match its
   // stride
   { level: 3, kind: 'black bear', name: 'Black bear', hp: 30, speed: 1.3, charge: 4.2, bite: 2, len: 4.8, shoulder: 2.7, girth: 1.02, bh: 0.72,
-    legH: 1.32, legR: 0.255, head: 0.6, snout: 0.39, ear: 0.195, tail: 0.24, tailR: 0.21, tailUp: -1.9, coat: 0x4a382b, belly: 0x3a2c22,
-    dark: 0x14100d, light: 0xd8b888, muzzle: 0xd8b888, chest: 0xa8865e, headC: 0x544032, legC: 0x2e231b, paws: true, rump: true,
+    legH: 1.32, legR: 0.34, hips: 0.36, swing: 0.38, head: 0.6, snout: 0.39, ear: 0.195, tail: 0.24, tailR: 0.21, tailUp: -1.9, coat: 0x4a382b, belly: 0x4a382b,
+    dark: 0x14100d, light: 0xd8b888, muzzle: 0xd8b888, chest: 0xa8865e, headC: 0x544032, legC: 0x4a382b, paws: true, rump: true,
     roundEars: true, gait: 1.1, scale: 3, boss: true }
 ];
 const BOSS_AT = 15; // chased off in a night before the bear comes
@@ -110,10 +110,7 @@ function buildAnimal(a) {
   part(geos.ball, coat, R, bh, L * 0.5, 0, bodyY, 0);
   part(geos.ball, mat(a.belly), R * 0.85, bh * 0.7, L * 0.4, 0, bodyY - bh * 0.35, 0.02);
   if (a.hunch) part(geos.ball, coat, R * 0.9, bh * 0.9, L * 0.3, 0, bodyY + bh * 0.35, -L * 0.08); // the hunched back
-  if (a.rump) {
-    part(geos.ball, coat, R * 1.02, bh * 1.05, L * 0.3, 0, bodyY + bh * 0.22, -L * 0.24); // the rump, higher
-    part(geos.ball, coat, R * 0.95, bh * 0.95, L * 0.28, 0, bodyY + bh * 0.08, L * 0.22); // the shoulders
-  }
+  if (a.rump) part(geos.ball, coat, R * 0.72, bh * 0.62, L * 0.24, 0, bodyY + bh * 0.48, L * 0.16); // the shoulder hump
   // the head, at the front: on a raised neck on a coyote
   const head = new THREE.Group();
   const headY = bodyY + (a.neck ? bh * 1.5 : a.rump ? bh * 0.25 : bh * 0.2), headZ = L * 0.5 + hd * (a.neck ? 0.5 : 0.55);
@@ -140,10 +137,20 @@ function buildAnimal(a) {
   const legs = [];
   for (const [fx, fz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     const pivot = new THREE.Group();
-    pivot.position.set(fx * R * 0.6, a.legH, fz * L * 0.32);
+    pivot.position.set(fx * R * 0.6, a.legH, fz * L * (a.hips || 0.32));
     g.add(pivot);
-    part(geos.leg, mat(a.legC), a.legR, a.legH, a.legR, 0, 0, 0, pivot);
-    if (a.paws) part(geos.ball, mat(a.dark), a.legR * 1.25, a.legR * 0.6, a.legR * 1.5, 0, -a.legH + a.legR * 0.4, a.legR * 0.4, pivot);
+    // thigh and shin, bent at the knee on a coyote (forward at the back, back at the front), the foot still under
+    // the hip and the leg's whole height still `legH`
+    const k = a.knee ? (fz > 0 ? a.knee : -a.knee) : 0, h = a.legH / 2 / Math.cos(k), legM = mat(a.legC);
+    const thigh = new THREE.Group();
+    thigh.rotation.x = k;
+    pivot.add(thigh);
+    part(geos.leg, legM, a.legR, h + 0.01, a.legR, 0, 0, 0, thigh);
+    const shin = new THREE.Group();
+    shin.position.y = -h; shin.rotation.x = -2 * k;
+    thigh.add(shin);
+    part(geos.leg, legM, a.legR * 0.8, h, a.legR * 0.8, 0, 0, 0, shin);
+    if (a.paws) part(geos.ball, mat(a.dark), a.legR * 1.1, a.legR * 0.45, a.legR * 1.35, 0, -h + a.legR * 0.45, a.legR * 0.35, shin);
     legs.push(pivot);
   }
   // the tail, out behind: thick and ringed on a raccoon, bushy and dark-tipped hanging low on a coyote, a stub on a bear
@@ -468,7 +475,7 @@ export class NightAnimals {
       an.x += Math.sin(an.yaw) * step;
       an.z += Math.cos(an.yaw) * step;
       an.phase += dt * a.gait * Math.min(1.4, speed / a.speed);
-      const swing = Math.min(1, speed / a.speed) * 0.7, s = Math.sin(an.phase);
+      const swing = Math.min(1, speed / a.speed) * (a.swing || 0.5), s = Math.sin(an.phase);
       b.legs[0].rotation.x = b.legs[3].rotation.x = s * swing;
       b.legs[1].rotation.x = b.legs[2].rotation.x = -s * swing;
       b.tail.rotation.y = Math.sin(an.phase * 0.5) * 0.25;

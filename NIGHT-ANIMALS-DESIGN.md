@@ -105,7 +105,10 @@ Gun tier and animal level are separate tables; one more row adds a tier.
   compile waits for the game's own and can never throw into the page.
 - [x] 12. The bear at 3 times life size (body, legs, head, health bar, hit body, bite reach and stride all
   scaled with it; it comes out 36 m off), lifted to a readable dark brown with a pale chest and a light
-  rim so its whole outline shows at night.
+  rim so its whole outline shows at night: one rounded body with a shoulder hump, four thick legs in its own
+  brown at the shoulders and hips ending in broad paws, and a short heavy stride.
+- [x] 13. Coyote legs a little thicker and bent at the knee, under its shoulders and hips; raccoon's coat
+  lifted so its mask and body read from 10 m.
 
 Steps 1 to 3b were first built with zombies, then moved to the animal bodies. No groan or
 growl was added: the game has no animal sound to reuse.
