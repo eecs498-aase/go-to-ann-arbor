@@ -45,6 +45,7 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
+import { createBranchLine } from './story/hud.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1240,6 +1241,8 @@ async function initApp() {
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // Branch Line, the passengers' stories (story/hud.js; design/branch-line.md): its objective line under the place name
+  const branchLine = createBranchLine({ notice: (t, secs) => showNotice(t, secs) });
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -1925,6 +1928,7 @@ async function initApp() {
       if (!e) continue;
       // (setMode leaves the one before it standing empty, as it should be once the player is back in their car)
       cm.setMode(mode);
+      branchLine.event('teleport');
       if (s.atAirport != null) startInHelicopter(s); else cm.teleportActiveTo(s.x, s.z, s.heading, s.above ? groundHeight(s.x, s.z) + s.above : null);
       if (mode === 'kayak') { e.heading = s.heading; e.mesh.rotation.y = s.heading; }
       if (mode === 'car') cm.stopCar(e);
@@ -1984,6 +1988,7 @@ async function initApp() {
     endChampionFlyover();
     // (the kayak's own start is in the cascades, where the motorboat can't go: it's left floating where it was)
     if (mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat') { stowBoat(); controllerManager.dressBoat('kayak'); }
+    branchLine.event('teleport');
     if (s.atAirport != null) startInHelicopter(s); else controllerManager.teleportActiveTo(s.x, s.z, s.heading, s.above ? groundHeight(s.x, s.z) + s.above : null);
     touchControls.reset();
     gamepadControls.reset();
@@ -2902,6 +2907,7 @@ async function initApp() {
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp) {
     arrival = null;
+    branchLine.event('teleport');
     endChampionFlyover();
     const destination = controllerManager.teleportActiveTo(x, z, heading);
     log(`[teleport] asked ${x.toFixed(1)}, ${z.toFixed(1)} → landed ${destination.x.toFixed(1)}, ${destination.z.toFixed(1)} as ${controllerManager.activeMode}`);
@@ -3480,6 +3486,7 @@ async function initApp() {
     const dt = Math.min(Math.max(f.dt, 0.001), 0.05);
     elapsed += dt;
     tickNotice(dt);
+    branchLine.update(dt, controllerManager);
     tickTowHold(dt);
     watchDate();
     knockdowns.update(dt);

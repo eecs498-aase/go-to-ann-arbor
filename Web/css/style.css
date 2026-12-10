@@ -661,6 +661,19 @@ body.hud-minimized .icon-show {
   pointer-events: none;
 }
 
+/* Branch Line's objective line, under the place name and street signs (js/story/hud.js) */
+.objective {
+  margin-top: 10px;
+  max-width: 360px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(12, 16, 22, 0.78);
+  color: #fff;
+  font: 600 15px/1.35 system-ui, sans-serif;
+  pointer-events: none;
+}
+.objective[hidden] { display: none; }
+
 .location-place {
   max-width: 480px;
   overflow: hidden;
