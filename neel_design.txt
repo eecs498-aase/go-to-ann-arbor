@@ -1,0 +1,21 @@
+1. The host creates a mini-server. That he joins as a client
+2. Friends join the mini-server using a room-code. They join as clients
+3. When a host creates a room, he also creates a world-seed. 
+4. Everyone that has the same world-seed X, has their game's randomeness emulated the exact same way. 
+5. After the host starts the game, no one else can join. This is done to mandate world parallelism.
+6. Everyone joins using a WebSocket with a persistent connection. The client pings its location 
+to the server 10 times every second, so every 100ms.
+7. The server keeps track of all the clients, and if player-A's location is pinged. The location is sent to Everyone
+who is within 100metres of playerA, rest are not. But the moment their location is under that distance, they start recevign playerA's
+location
+8. the pings are very tiny sized packets and shouldnt be expensive. Use protobuf or gzip to first store the schema.
+Dont use encryption or zips because then latency to process the information becomes high
+9. Add smoothening to the system. Between pingA and pingB by a client. You should wait 0.1s. 
+This is done so that once B arrives, you move A->B by small differentials, and while you move, C should arrive by then. 
+This removes the free-and-move movement and helps the player look like they are moving realtime.
+10. To draw the player, reuse the game's existing infrastructures like walkers.
+11. To add vechicular support, the client sends the current vehicles they chose from the down-side-menu and the server then 
+broadcasts it. Each client then just uses the hashmap of vehicle-number-> VEHICLE, reusues its game infrastrucuture and now that other
+player is seen flying the vehicle.
+12. The postions of other players should be rendered they way we render current NPCs. 
+13. Use cloud-flair where needed. 
