@@ -51,6 +51,7 @@ import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
 import { LightingSystem, sunTimes } from './lighting.js';
 import { createKnockdowns } from './knockdowns.js';
 import { createHydrantSpray } from './hydrant-spray.js';
+import { createFiretruckWater } from './firetruck-water.js';
 import { createWaterSplash } from './water-splash.js';
 import { createSkidEffects } from './skid-effects.js';
 import { createWireSparks } from './wire-sparks.js';
@@ -760,6 +761,9 @@ async function initApp() {
   }
   // a hydrant knocked off its main gushes water (hydrant-spray.js)
   const hydrantSpray = createHydrantSpray(scene);
+  const firetruckWater = createFiretruckWater(scene, null);
+  const firetruckNozzleOrigin = new THREE.Vector3();
+  const firetruckNozzleDirection = new THREE.Vector3();
   const skidEffects = createSkidEffects(scene);
   // the sparks off a knocked-down utility pole's power lines, and off steel scraping the road (wire-sparks.js): a car
   // sliding on its side or roof (car-tumble.js), along a guardrail or bottoming out (controllers.js)
@@ -1630,6 +1634,7 @@ async function initApp() {
       { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
+      { keys: ['KeyZ'], pad: [TRIGGER.LT], does: 'Water', water: true },
       { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
       { keys: ['KeyB'], pad: [BUTTON.B], does: 'Horn' }, { keys: ['KeyL'], pad: [BUTTON.UP], does: 'Siren', siren: true },
       { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Radio' }, { pad: [STICK.RIGHT], does: 'Orbit' },
@@ -1713,6 +1718,14 @@ async function initApp() {
     const cm = controllerManager;
     return cm.activeMode === 'car' && !!cm.entities.car.sirenKind && !cm.entities.person.onBus;
   };
+  const firetruckCan = () => controllerManager.activeMode === 'car' && controllerManager.entities.car.special === 'firetruck';
+  let firetruckHintShown = null;
+  function syncFiretruckControls() {
+    const car = controllerManager.entities.car, can = firetruckCan();
+    car.firetruckAction = can && !mapSystem.isFullMapOpen && !isTypingInField({ target: document.activeElement }) && Boolean(controllerManager.keys.water);
+    touchControls.setWater(can);
+    if (can !== firetruckHintShown) { firetruckHintShown = can; renderControlHints(controllerManager.activeMode); }
+  }
   let sirenShown = null;
   function toggleSiren() {
     if (!sirenCan()) return;
@@ -1773,7 +1786,7 @@ async function initApp() {
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
     const pad = on.kind === 'controller';
-    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
+    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords) && !(hint.water && !firetruckCan())).map((hint) => {
       const item = document.createElement('span');
       item.className = 'hint';
       for (const what of pad ? hint.pad : hint.keys) {
@@ -3541,6 +3554,17 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    syncFiretruckControls();
+    {
+      const car = controllerManager.entities.car, mount = firetruckCan() ? car.nozzleMount : null;
+      if (mount) {
+        car.mesh.updateMatrixWorld(true);
+        mount.getWorldPosition(firetruckNozzleOrigin);
+        mount.getWorldDirection(firetruckNozzleDirection);
+        const recoil = firetruckWater.update(dt, { origin: firetruckNozzleOrigin, direction: firetruckNozzleDirection }, car.firetruckAction);
+        controllerManager.applyFiretruckRecoil(car, recoil, dt);
+      } else firetruckWater.reset();
+    }
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
