@@ -1,6 +1,6 @@
 # Ann Arbor Food Delivery — Technical Design
 
-Status: proposed implementation, not implemented. Product rules: [feature design](delivery-feature-design.md).
+Original Hackathon 3 design. See [the demo](delivery-demo.md) for the implemented routes and controls. Product rules: [feature design](delivery-feature-design.md).
 
 ## Existing architecture and integration points
 

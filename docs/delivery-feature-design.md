@@ -1,6 +1,6 @@
 # Ann Arbor Food Delivery — Feature Design
 
-Status: proposal for Hackathon 3. Companion: [technical design](delivery-technical-design.md).
+Original Hackathon 3 proposal. See [the demo](delivery-demo.md) for the playable feature. Companion: [technical design](delivery-technical-design.md).
 
 ## Goal and scope
 

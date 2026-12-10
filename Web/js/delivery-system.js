@@ -13,8 +13,8 @@ export function createDeliverySystem({ pickup, destinations, now = () => perform
     if (!player || ![player.x, player.y, player.z, player.horizontalSpeed, at.y].every(Number.isFinite)) return 'Waiting for a safe position';
     if (player.interactionBlocked) return 'Finish your activity or close the map to interact';
     if (!player.supported) return 'Use a car, bicycle, or walk';
-    if (!player.grounded || Math.abs(player.y - at.y) > 3) return 'Reach the pickup or drop-off at ground level';
     if (Math.hypot(player.x - at.x, player.z - at.z) > at.radius) return `Approach ${at.name}`;
+    if (!player.grounded || Math.abs(player.y - at.y) > 3) return 'Reach the pickup or drop-off at ground level';
     if (player.horizontalSpeed < 0 || player.horizontalSpeed >= 1) return 'Stop before picking up or delivering';
     return '';
   }

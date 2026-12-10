@@ -1,8 +1,6 @@
-# First delivery route: Joe's Pizza → Downtown Library
+# Joe’s Pizza deliveries
 
-## Run and play
-
-From the repository root:
+From the repository root, run:
 
 ```sh
 python3 -m http.server 8000 -d Web
@@ -10,28 +8,20 @@ python3 -m http.server 8000 -d Web
 
 Open `http://localhost:8000` in Chrome. For a lighter rendering workload, use `http://localhost:8000/?tier=slow`.
 
-1. In the food delivery panel, select **Find pickup on map**. This opens the map and sets an ordinary GPS route; it does not move the player. Close the map and travel to Joe's Pizza near South University Avenue.
-2. Stop near the gold ground ring and press **P**, or click **Start delivery**. The objective becomes Downtown Library and the elapsed timer starts.
-3. Select **Find destination on map** to see the destination and GPS route. Close the map and drive, cycle, or walk to the library's Fifth Avenue/William Street approach.
-4. Stop within the delivery zone at ground level. Press **P** or click **Deliver order**. A completion result shows the elapsed time.
-5. Dismiss the result, return to Joe's, and repeat. This first milestone always uses the library destination.
+1. Select **Find pickup on map**. The gold **P** marks Joe’s curbside pickup on South University Avenue at East University. Close the map and look for the **Joe’s Pizza / CURBSIDE PICKUP** sign above the gold ring.
+2. Stop by the sign and press **P** or click **Start delivery**. Read the customer’s order and meeting instructions on the card.
+3. Follow the gold **D** on the minimap or select **Find destination on map** to center the full map on the meeting point. The distance on the card is straight-line distance. Your personal GPS waypoint stays yours to set or clear.
+4. Stop within 12 metres of the meeting point at ground level and press **P** or click **Deliver order**. The result gives your elapsed time.
+5. Dismiss the result and return to Joe’s. The next pickup gives you the next destination in the table. After Gallup Park, the cycle starts again.
 
-The gold **P** marker identifies pickup and **D** identifies drop-off. The minimap keeps an offscreen objective at its edge. The panel distance is straight-line distance, not driving distance. Normal map waypoints are independent of the mission objective.
+| Order | Where to stop |
+|---|---|
+| Downtown Library book club | East William Street, just east of Fifth Avenue. From Joe’s, head west to State, north to William, then west toward Fifth. |
+| Michigan Union campus club | South State Street outside the Union, north of South University. |
+| Rackham study group | East Washington Street at Rackham’s south entrance. |
+| Michigan Stadium tailgate | Stadium side of South Main Street at Potter Avenue. |
+| Gallup Park picnic | Head north on Church and east toward Geddes. Cross the river at Huron Parkway, turn west onto Fuller Road, then head into the parking lot west of the canoe livery. |
 
-## Rules in this milestone
+You can walk, ride a bicycle, or drive. Nearby vehicle changes keep the order. Teleporting, relocating via a travel shortcut, or taking unsupported transport cancels it. Opening the map keeps the timer running. Hiding the browser tab pauses it. Resetting or reloading clears the order.
 
-- Pickup and delivery require a ground-level position within 12 m and horizontal speed below 1 m/s, including reversing/sliding.
-- Local car/bike/on-foot changes keep the order. Unsupported transport or a shortcut that relocates the player cancels it.
-- Teleporting cancels the order. Cancellation results stay until dismissed.
-- Typing, the full map, popovers, or conflicting activities block pickup/delivery through both buttons and keyboard.
-- Map browsing counts toward elapsed time; hiding the browser tab pauses it. Reset/reload ends the order. Orders and results are not saved.
-
-## Validation
-
-```sh
-node --test tests/delivery-system.test.mjs
-```
-
-Twelve automated tests cover transitions, arrival guards, timing, cancellation, reset, hidden-tab rejection, and destination rotation. The reproducible Chrome suite checks input guards, movement restrictions, map behavior, vehicle handoffs, cancellation, reload, and desktop layouts. See [delivery testing and remaining work](delivery-testing.md) for setup, the optional continuous ground traversal check, its current navigation failure, and the distinction between automated checks and human playtesting. No test hooks are shipped in the game.
-
-The other four destinations (Michigan Union, Rackham, Michigan Stadium, and Gallup Park), gamepad bindings, and broader playtesting remain for subsequent milestones. The feature and technical designs describe that intended full scope.
+See [delivery testing](delivery-testing.md) for the regression suite and playtest coverage.

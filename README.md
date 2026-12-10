@@ -14,7 +14,7 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
-The food delivery prototype adds a repeatable Joe's Pizza → Downtown Library order. Use the delivery panel to find pickup, stop nearby and press **P** to start, then stop at the drop-off and press **P** to deliver. See [delivery demo and validation](docs/delivery-demo.md) for setup, rules, and the remaining planned routes.
+Pick up pizza at Joe’s on South University and deliver to five destinations around Ann Arbor. Stop at the gold pickup or drop-off marker and press **P** to hand off an order. See the [delivery demo](docs/delivery-demo.md) for meeting points, controls, and playtest instructions.
 
 ## Credits
 

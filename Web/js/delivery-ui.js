@@ -8,9 +8,9 @@ export function createDeliveryUI({ scene, cm, map, groundHeight }) {
   const system = createDeliverySystem({ pickup, destinations });
   const root = document.createElement('section');
   root.id = 'delivery-panel'; root.setAttribute('aria-label', 'Food delivery');
-  root.innerHTML = `<div class="delivery-eyebrow">ANN ARBOR FOOD DELIVERY · FIRST ROUTE</div>
+  root.innerHTML = `<div class="delivery-eyebrow">ANN ARBOR FOOD DELIVERY</div>
     <h2>Joe's Pizza</h2><p class="delivery-objective"></p>
-    <p class="delivery-progress"></p><p class="delivery-hint"></p>
+    <p class="delivery-description"></p><p class="delivery-progress"></p><p class="delivery-hint"></p>
     <p class="delivery-result" role="status" aria-live="polite"></p>
     <div class="delivery-actions"><button type="button" data-delivery="action">Start delivery [P]</button>
     <button type="button" data-delivery="cancel" hidden>Cancel</button>
@@ -23,6 +23,24 @@ export function createDeliveryUI({ scene, cm, map, groundHeight }) {
   const find = root.querySelector('[data-delivery="find"]');
   const ring = new THREE.Mesh(new THREE.RingGeometry(2.7, 3.2, 40), new THREE.MeshBasicMaterial({ color: 0xffc857, side: THREE.DoubleSide, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.name = 'DeliveryObjective'; scene.add(ring);
+  // Joe's mapped storefront is recessed behind another facade. Mark the outdoor handoff itself.
+  const canvas = document.createElement('canvas');
+  canvas.width = 512; canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#202630'; ctx.fillRect(0, 0, 512, 128);
+  ctx.fillStyle = '#ffc857'; ctx.fillRect(0, 0, 10, 128);
+  ctx.textAlign = 'center'; ctx.font = 'bold 54px system-ui';
+  ctx.fillText("Joe's Pizza", 256, 62);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 32px system-ui';
+  ctx.fillText('CURBSIDE PICKUP', 256, 106);
+  const signTexture = new THREE.CanvasTexture(canvas);
+  signTexture.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: signTexture }));
+  sign.name = 'DeliveryPickupSign';
+  sign.scale.set(3.6, 0.9, 1);
+  sign.position.set(pickup.x, pickup.y + 2.4, pickup.z);
+  scene.add(sign);
+  const description = root.querySelector('.delivery-description');
   function player() {
     const e = cm.getActiveEntity(), p = cm.entities.person, mode = cm.activeMode;
     const car = cm.entities.car, kind = cm.carLook?.kind;
@@ -45,6 +63,7 @@ export function createDeliveryUI({ scene, cm, map, groundHeight }) {
     const p = player(); system.update(p);
     const s = system.snapshot(), at = s.target, reason = system.eligibility(p);
     put(objective, s.status === 'active' ? `Deliver to ${at.name}` : "Pick up at Joe's Pizza");
+    put(description, s.status === 'result' ? '' : at.order ? at.order + ' ' + at.directions : at.directions);
     const distance = Math.round(Math.hypot(p.x - at.x, p.z - at.z));
     put(progress, `${distance} m straight-line${s.status === 'active' ? ` · ${duration(s.elapsedSeconds)} elapsed` : ''}`);
     put(hint, s.status === 'result' ? 'Dismiss the result, then return for another order.' : reason || (s.status === 'active' ? 'You have arrived. Deliver your order.' : 'Ready for your next delivery.'));
@@ -68,7 +87,6 @@ export function createDeliveryUI({ scene, cm, map, groundHeight }) {
   const onCancel = () => { system.cancel('Delivery canceled by you'); render(); };
   const onFind = () => {
     const at = system.snapshot().target;
-    map.waypoint = { x: at.x, z: at.z, name: at.name };
     map.toggleFullMap(true);
     map.viewCenterX = at.x; map.viewCenterZ = at.z; map.viewZoom = Math.max(map.viewZoom, 1.6); map.queueFullMap();
   };
@@ -83,6 +101,13 @@ export function createDeliveryUI({ scene, cm, map, groundHeight }) {
     update: render,
     cancel(reason) { system.cancel(reason); render(); },
     reset() { system.reset(); render(); },
-    dispose() { window.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVisibility); root.remove(); ring.removeFromParent(); ring.geometry.dispose(); ring.material.dispose(); map.deliveryObjective = null; }
+    dispose() {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('visibilitychange', onVisibility);
+      root.remove();
+      sign.removeFromParent(); sign.material.dispose(); signTexture.dispose();
+      ring.removeFromParent(); ring.geometry.dispose(); ring.material.dispose();
+      map.deliveryObjective = null;
+    }
   };
 }

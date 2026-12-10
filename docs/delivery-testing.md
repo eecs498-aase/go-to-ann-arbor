@@ -6,7 +6,7 @@
 node --test tests/delivery-system.test.mjs
 ```
 
-The 12 tests cover arrival boundaries, repeated actions, invalid movement data, temporary interaction blocks, foreground timing, hidden-tab rejection, cancellation results, reset, and rotation across five configured destinations. The five-destination case uses fixtures; only Downtown Library is currently implemented in the game.
+The 12 tests cover arrival boundaries, repeated actions, invalid movement data, temporary interaction blocks, foreground timing, hidden-tab rejection, cancellation results, reset, and rotation across five configured destinations. The pure rotation test uses fixtures. The Chrome suite exercises the five destinations shipped with the game.
 
 ## Chrome integration suite
 
@@ -42,30 +42,18 @@ The suite checks:
 - Manual cancellation, result dismissal, reset, and reload.
 - Three desktop viewport sizes and repeated mission/marker lifecycle transitions.
 
-Most cases use test-only controller access to place the player at an endpoint. They do not substitute for a continuous trip. To additionally attempt an automated ground trip, set `DELIVERY_TEST_TRAVERSE=1`. Only the starting position is placed; the test starts on a bicycle, holds forward with repeat events, and steers the heading along the game's road route, leaving translation, speed, and collisions to the game. If traffic knocks the rider off, it can continue on foot. It has a four-minute limit and saves an arrival/failure screenshot. This simple driver cannot reliably navigate traffic jams; a timeout does not by itself identify a mission defect. This is an automated simulation check, not a human playtest.
+## Route coverage
 
-For broader graphics coverage, repeat the suite with `?tier=light`. Phone, Xbox, and split-screen acceptance are outside this desktop prototype's scope.
+The standard browser run checks 15 final approaches, one at each destination by car, bicycle, and on foot. The harness places the player on the adjacent street or in the parking aisle outside the interaction radius. It steers toward the marker using the real movement controller, stops, verifies the action is enabled, and completes the order. It also checks that the card shows the correct customer and that opening the mission map preserves an existing GPS waypoint.
 
-## Results from December 10, 2026
+To run continuous walking trips too, add `DELIVERY_TEST_TRAVERSE=1` to the browser command. The harness steers the walking controller in fixed simulation steps around the running city. It checks the full trip from Joe’s to each destination, the return from the library, and pickup of the next order. It uses actual ground and collision handling during movement. The accelerated run does not reproduce real-time traffic or measure how long a player would take.
 
-- All 12 logic tests pass. The added tests reproduced and now prevent hidden-tab pickup and default selection that would visit only two of five configured destinations.
-- All 12 standard browser scenario groups pass in the normal desktop `light` tier, including three viewport sizes, reload, repeated mission transitions, and disposal. No uncaught page errors or logged frame failures were observed in that run. The same core cases also passed in `slow` runs before the optional trip check.
-- The continuous automated trip did **not** complete. It traveled from South University to the library area, including a traffic collision and a bicycle-to-foot transition that preserved the order, but the existing GPS path through Library Lane led the simple driver into a building near `(343, 129)`. The route needs a verified street approach or clearer marker-only guidance before calling end-to-end navigation validated.
-- Pickup screenshots show the nearby M-36 Coffee Roasters frontage. Joe's Pizza's source sign is about 8 m behind that frontage; the current pickup marker must be checked against the rendered restaurant sign and moved or clarified as needed. Proximity eligibility passing does not establish that the pickup looks like Joe's Pizza to a player.
-- The Python static server intermittently reset module connections during repeated reload tests. The repository's measurement server avoided those startup failures. Aborted external radio requests were recorded separately from application exceptions.
+## Recorded results
 
-These are regression and simulation results, not proof that the feature is finished. The two location/navigation issues and a human playthrough remain open.
+On December 10, 2026, the 12 logic tests and all 13 standard Chrome scenario groups passed on the desktop `light` tier, including all 15 final approaches. The browser report recorded zero uncaught errors or failed game frames. Screenshots at pickup show the Joe’s curbside sign readable from across South University. The map check preserves a pre-existing personal waypoint.
 
-## Remaining implementation
+The walking controller completed deliveries to all five destinations. The library trip followed East William Street and the player walked back to Joe’s to start the Union order. The tested Gallup approach runs east via Geddes and crosses the river at Huron Parkway before entering the lot from Fuller Road.
 
-| Work | Status / next action |
-|---|---|
-| Joe's Pizza → Downtown Library | Mission loop implemented. Resolve pickup frontage clarity and the obstructed Library Lane GPS approach before declaring the route fully validated. |
-| Michigan Union, Rackham, Michigan Stadium, Gallup Park | Not implemented. Author accessible ground-level delivery points, then check each by car, bike, and on foot. |
-| Destination rotation | Logic now cycles through every configured destination; connect the four real locations after validation. |
-| Order context | The planned campus/study-group/game-day/picnic descriptions are not yet shown in the order card. |
-| Human playtest | Still needed: find pickup without prior coordinates, follow the route, stop, deliver, and return for a second order. Check marker visibility and whether prompts are understandable. |
-| Final polish | Tune arrival radii and route lengths, verify that the pickup reads as Joe's Pizza, and remove prototype wording once all routes work. |
-| Submission | Keep the PR in draft until planned routes and acceptance checks are complete. Mark it ready for review and submit session logs to Canvas by the assignment deadline. |
+## Player playtest
 
-Dedicated gamepad support, persistent orders, money/tips, restaurant interiors, and new routing algorithms are not required by the current design. They can be considered after the agreed feature is complete.
+Start from the normal spawn, use **Find pickup on map**, and look for the curbside sign without using coordinates. Try the library order first. Return to Joe’s and check whether the second order is clear. A human playthrough is still needed to judge sign visibility, directions, and pacing, particularly on the longer Gallup trip.

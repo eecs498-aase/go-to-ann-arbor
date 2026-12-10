@@ -26,6 +26,10 @@ test('pickup rejects distance, wrong floor, airborne, fast, blocked, unsupported
   }
 });
 test('the same arrival guards apply to delivery and cannot be bypassed by an action source', () => {
+  const { system, player, destination } = fixture();
+  system.start(player);
+  assert.equal(system.eligibility({ ...player, y: 30 }), 'Approach Library');
+  assert.match(system.eligibility({ ...player, x: destination.x, z: destination.z, y: 30 }), /ground level/);
   for (const invalid of [{ x: 114 }, { y: 16 }, { grounded: false }, { horizontalSpeed: 1 }, { horizontalSpeed: 10 },
     { horizontalSpeed: NaN }, { interactionBlocked: true }, { supported: false }]) {
     const { system: s, player: p, destination: d } = fixture(); s.start(p);
