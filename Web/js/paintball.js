@@ -6,6 +6,7 @@ export const PAINTBALL_BINDINGS = { aim: 'Tab', exit: 'Escape', fire: 0 };
 export const paintballFireLabel = () => ['Left click', 'Middle click', 'Right click', 'Mouse 4', 'Mouse 5'][PAINTBALL_BINDINGS.fire];
 const INTERACTIVE = 'a[href], button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [tabindex]:not([tabindex="-1"])';
 const LOOK_SENSITIVITY = 0.0025;
+const FIRE_INTERVAL = 0.18;
 
 // Local coordinates in metres, with the barrel pointing along +Z.
 const GRIPS = [new THREE.Vector3(0.015, -0.055, 0.18), new THREE.Vector3(0, -0.1, 0)];
@@ -63,6 +64,8 @@ export class Paintball {
     this.aiming = false;
     this.requesting = false;
     this.wantsAim = false;
+    this.fireHeld = false;
+    this.fireCooldown = 0;
     this.shotsPending = 0;
     this.shotsFired = 0;
     this.splatCount = 0;
@@ -101,11 +104,16 @@ export class Paintball {
       this.yaw -= e.movementX * LOOK_SENSITIVITY;
       this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * LOOK_SENSITIVITY, -0.92, 0.88);
     }, { signal });
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'mouse' || e.button !== PAINTBALL_BINDINGS.fire || !this.aiming
+    // Cancel the mouse press itself; canceling pointerdown can suppress mousemove during the hold.
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== PAINTBALL_BINDINGS.fire || !this.aiming
         || document.pointerLockElement !== canvas || !this.available()) return;
       e.preventDefault();
+      this.fireHeld = true;
       this.shotsPending++;
+    }, { signal });
+    document.addEventListener('mouseup', (e) => {
+      if (e.button === PAINTBALL_BINDINGS.fire) this.fireHeld = false;
     }, { signal });
     canvas.addEventListener('contextmenu', (e) => { if (this.aiming && PAINTBALL_BINDINGS.fire === 2) e.preventDefault(); }, { signal });
   }
@@ -148,6 +156,8 @@ export class Paintball {
 
   exitAim() {
     this.wantsAim = false;
+    this.fireHeld = false;
+    this.fireCooldown = 0;
     this.shotsPending = 0;
     this.setAiming(false);
     if (this.canvas && document.pointerLockElement === this.canvas) document.exitPointerLock();
@@ -181,8 +191,12 @@ export class Paintball {
     this.shotTime = Math.max(0, this.shotTime - dt);
     this.tracer.visible = this.shotTime > 0;
     if (!this.aiming || document.pointerLockElement !== this.canvas || !this.available() || !this.marker.visible) return;
+    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    if (!this.shotsPending && this.fireHeld && this.fireCooldown === 0) this.shotsPending = 1;
+    if (!this.shotsPending) return;
     for (let i = 0; i < this.shotsPending; i++) this.fire(camera);
     this.shotsPending = 0;
+    this.fireCooldown = FIRE_INTERVAL;
   }
 
   fire(camera) {

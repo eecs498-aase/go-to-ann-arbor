@@ -11,7 +11,7 @@ The marker is always available in Walk mode. The avatar carries it lowered, rais
 | Toggle aim | `Tab` | Raise or lower the marker during Walk gameplay. |
 | Aim | Mouse movement | Capture the pointer. Use a close shoulder camera and center reticle. Turn the avatar with mouse yaw and limit vertical aim. |
 | Walk while aiming | `W/A/S/D` | Move relative to the camera. `A/D` strafe while aiming. |
-| Fire | Left mouse button | Fire one shot per press while aim is active and the game canvas owns pointer lock. |
+| Fire | `Left mouse button` | Press for one shot, or hold to keep firing while moving the mouse to aim. Requires aim mode and pointer lock. |
 | Exit aim | `Tab` or `Esc` | Lower the marker and restore the cursor, previous camera, and left-drag orbit. `Esc` retains the browser's pointer-lock exit. |
 
 Keep the paintball keyboard and mouse bindings in one editable configuration in code. Use it for input handling and the in-game control hints. Show the aim hint during Walk and the fire and exit hints while aiming.

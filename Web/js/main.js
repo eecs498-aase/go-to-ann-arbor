@@ -1815,7 +1815,7 @@ async function initApp() {
     elPaintballControls.hidden = !showPaintball;
     if (showPaintball) {
       const bindings = paintball.aiming ? [
-        { keys: ['Mouse'], does: 'Aim' }, { keys: [paintballFireLabel()], does: 'Fire' }, { keys: ['W A S D'], does: 'Move' },
+        { keys: ['Mouse'], does: 'Aim' }, { keys: [paintballFireLabel()], does: 'Fire (hold to repeat)' }, { keys: ['W A S D'], does: 'Move' },
         { keys: [...new Set([PAINTBALL_BINDINGS.aim, PAINTBALL_BINDINGS.exit, 'Escape'])], does: 'Exit aim' }
       ] : [{ keys: [PAINTBALL_BINDINGS.aim], does: 'Aim marker' }];
       elPaintballControls.replaceChildren(...bindings.map((hint) => makeHint(hint, false)));
