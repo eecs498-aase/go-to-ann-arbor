@@ -54,7 +54,7 @@ Tested on `feature/quests` at `d78c11e`, in the desktop app's browser. This cove
 | Fast driving does not cancel (tested while building) | ✅ |
 | Getting out of and back into a car does not cancel | ✅ |
 | Bottom travel bar: bicycle, helicopter and kayak | ❌ they teleport to the vehicle, so the quest is cancelled |
-| Teleporting first, then starting, gives no free stop | ❌ it does |
+| Teleporting first, then starting, gives no free stop | ✅ fixed after this playtest (below) |
 
 ### Saving and layout
 | Component | Result |
@@ -79,11 +79,12 @@ Tested on `feature/quests` at `d78c11e`, in the desktop app's browser. This cove
 | | Gallup Park | ⚠️ not reached. The driver ran out of time a few hundred metres short |
 
 ## Iterations needed, most important first
-1. **Free stops after teleporting.** The Teleport menu lands inside the radius of The Diag (5 m), Gallup Park (27 m) and Argo Cascades (41 m). Possible fix: a stop counts only once the player has been outside its radius since it began.
+1. **Free stops after teleporting. Fixed.** The Teleport menu lands inside the radius of The Diag (5 m), Gallup Park (27 m) and Argo Cascades (41 m). A stop now counts only once the player has been outside its radius since it began. Retested at The Diag: teleporting there and starting no longer counts the stop (the panel says "move away and come back"), and walking 50 m out and back does. The cost: a player who walked to the stop before starting has to do the same.
 2. **Switching how you travel cancels the quest.** The design says any way of travelling counts, but picking the bicycle, helicopter or kayak when it is far away teleports to it. This is easy to do by accident. Possible fix: ask before switching during a quest, or say in the quest notice that the vehicle has to be nearby.
 3. **Argo Cascades has no road route.** Walk and drive there by hand. If it can't be reached from town, move the stop or pick another.
 4. **Gallup Park's road route ends about 110 m from the stop**, whose radius is 50 m. Drive it by hand, then widen the radius or move the point.
 5. **A cleared route stays cleared** until the next stop. Possible fix: picking the active quest in the list sets the route again.
+6. **The toolbar can cover the quest panel.** Found while retesting, in a window about 850 px wide at a place with no street sign (The Diag). The toolbar overlaps the top of the panel, and the game's own place name above it. Possible fix: move the top-left of the screen below the toolbar at that width.
 
 ## Not tested
 - A person playing with a real keyboard, controller or touch screen.

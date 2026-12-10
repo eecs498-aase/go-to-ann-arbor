@@ -55,9 +55,8 @@ The sections above are the design, with two lines edited while building (below).
 - There is no default radius. Each stop sets its own, from 40 m to 150 m (the stadium, whose point is the middle of the bowl).
 - `QuestSystem` takes `notice`, `setRoute` and `clearRoute`, plus the card and list elements, which it updates itself.
 - In the list, the active quest shows "In progress" instead of its number of stops, and picking it again does not restart it.
+- A stop counts only once the player has been outside its radius since it began. The playtest found that the Teleport menu lands inside some radii, so a player could teleport, start, and get a free stop. A player already at a stop sees "move away and come back" on the panel, including one who walked there.
 
 **Not done or not verified**
-- Stops have not all been visited to set their radii, so most radii are estimates.
-- Arriving by actual travel was tested only by car, to Burton Tower. Walking, cycling, kayaking and the helicopter are untested.
-- The teleport rule applies once a quest is on: a player can still teleport next to the first stop and then start.
-- That clean view hides the card has not been checked.
+- Most radii are still estimates. Argo Cascades and Gallup Park were not reached by travelling all the way there.
+- Walking, car, bicycle, kayak and helicopter each reached a stop in the playtest. The other open problems are listed in [PLAYTEST.md](PLAYTEST.md).

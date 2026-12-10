@@ -3,7 +3,8 @@
 // ground: flying over it doesn't count. While one is on, a panel under the street signs says which stop and how far,
 // and the stop is the GPS route. The quest on and the ones finished are saved (`quests`), so a reload keeps them.
 // Picked from the toolbar's Quests list (key J). No teleporting: a player who is suddenly far from where they just
-// were has the quest cancelled.
+// were has the quest cancelled. Nor does teleporting there first and then starting pay: a stop counts only once
+// the player has been outside its radius since it was set, so one they are already at asks them to go and come back.
 import { log, save, load } from '../lamp-game.js';
 import { LANDMARKS } from './city-config.js';
 import { groundHeight } from './terrain.js';
@@ -55,6 +56,7 @@ export class QuestSystem {
     this.route = null; // the GPS route's end, as set for the stop
     this.shown = '';
     this.last = null; // where the player was last frame, while a quest is on
+    this.left = false; // whether the player has been outside the stop's radius since it was set
     panel.classList.add('hidden');
     this.fill();
   }
@@ -112,8 +114,9 @@ export class QuestSystem {
     if (jumped) return this.cancel();
     this.last = { x: position.x, z: position.z };
     const distance = Math.hypot(position.x - to.x, position.z - to.z);
+    if (distance > to.radius) this.left = true;
     this.show(to, distance);
-    if (distance > to.radius) return;
+    if (distance > to.radius || !this.left) return;
     if (position.y - groundHeight(position.x, position.z) > MAX_HEIGHT) return;
     const quest = QUESTS[this.active.id];
     log(`[quest] reached ${to.name}`);
@@ -146,6 +149,7 @@ export class QuestSystem {
   // The GPS route to the stop being headed for
   head() {
     const to = this.target();
+    this.left = false;
     if (to) this.setRoute(this.route = { x: to.x, z: to.z, name: to.name });
     return to;
   }
@@ -160,7 +164,8 @@ export class QuestSystem {
 
   show(to, distance) {
     const quest = QUESTS[this.active.id];
-    const step = `Stop ${this.active.stop + 1} of ${quest.stops.length} · ${to.name} · ${away(distance)}`;
+    const how = !this.left && distance <= to.radius ? 'move away and come back' : away(distance);
+    const step = `Stop ${this.active.stop + 1} of ${quest.stops.length} · ${to.name} · ${how}`;
     if (step === this.shown) return;
     this.shown = step;
     this.title.textContent = quest.name;
