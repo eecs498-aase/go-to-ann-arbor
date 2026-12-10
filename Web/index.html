@@ -55,6 +55,7 @@
   <link rel="modulepreload" href="./js/gamepad-controls.js" />
   <link rel="modulepreload" href="./js/cameras.js" />
   <link rel="modulepreload" href="./js/city-map.js" />
+  <link rel="modulepreload" href="./js/game-day.js" />
   <link rel="modulepreload" href="./js/scene-culling.js" />
   <link rel="modulepreload" href="./js/post-processing.js" />
   <link rel="modulepreload" href="./js/audio-synthesis.js" />
@@ -172,6 +173,9 @@
       <button id="btn-teleport" class="tool-btn" type="button" popovertarget="teleport-popover" title="Teleport the active player">
         <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span class="tool-label">Teleport</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
       </button>
+      <button id="btn-game-day" class="tool-btn" type="button" popovertarget="game-day-popover" title="Game Day: a football Saturday">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20C2.5 11 11 2.500 20 4c1.500 9-7 17.500-16 16Z"/><path d="m9 15 6-6M10 11.500l2.500 2.500M11.800 9.700l2.500 2.500"/></svg><span class="tool-label">Game Day</span>
+      </button>
       <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
@@ -207,6 +211,9 @@
     <button class="pop-item tp-btn" data-quality="full" type="button" aria-pressed="false"><span class="pop-name">Full</span><span class="pop-sub">The whole look, the city built farthest out</span></button>
     <button class="pop-item tp-btn" data-quality="lighter" type="button" aria-pressed="false"><span class="pop-name">Lighter</span><span class="pop-sub">No sun shadows or glow, fewer cars, a nearer city</span></button>
   </div>
+
+  <!-- Game Day: the games to choose from (game-day.js fills it) -->
+  <div id="game-day-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Game Day"></div>
 
   <!-- Teleport Destinations (native popover: light-dismiss & Esc) -->
   <div id="teleport-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Teleport the active player">

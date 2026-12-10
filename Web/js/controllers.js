@@ -2436,6 +2436,8 @@ class ThirdPersonControllerManager {
     // (road-work.js pileTop), which is driven and walked over like a ramp
     // and on the airport's pavement, laid over the town's lawn (airport.js PAVE)
     // in a swimming pool: its floor (pools.js), under its water
+    const room = mode === 'person' ? this.entities?.person?.room?.floor(x, z) : null; // (in a room of Game Day's: game-day.js)
+    if (room != null) return room;
     const pool = mode !== 'kayak' && this.pools?.at(x, z);
     if (pool) return pool.floor(x, z);
     // under a street or railway bridge (swimming, wading or driven along the river's bed, more than a step below its
@@ -2691,6 +2693,7 @@ class ThirdPersonControllerManager {
   resolveHorizontalCollision(pos, radius, carEntity = null, entity = carEntity, gathered = null) {
     // The detailed town (the helicopter may roam out over the countryside around it)
     const mode = entity?.type || this.activeMode;
+    if (entity?.room && entity === this.entities.person) { entity.room.keep(pos); return; } // (a room's walls: game-day.js)
     const heli = mode === 'helicopter';
     const m = heli ? 6000 : 0;
     // (Lamp: a freeway runs on past the town's box, out to the end of its ways in the map's data: inTown has its lanes)
@@ -3218,7 +3221,7 @@ class ThirdPersonControllerManager {
         const groundY = this.personFloor(p.position.x, p.position.z);
         const air = p.position.y - groundY;
         const jumpAir = p.jumping ? Math.max(0.006, air) : p.jumpPrep > 0 ? -(1 - p.jumpPrep / 0.085) : air > 0.3 ? air : 0;
-        if (p.golf || p.fishing) p.rig.perch(this._sitRoot(p), (p.golf || p.fishing).pose);
+        if (p.golf || p.fishing || p.quest) p.rig.perch(this._sitRoot(p), (p.golf || p.fishing || p.quest).pose);
         else if (p.sitting) p.rig.perch(this._sitRoot(p), this._sitPose(p.sitting));
         else if (p.swing) p.rig.perch(p.swing.root, p.swing.pose);
         else if (p.chute) p.rig.skydive(dt, p.position.x, p.position.y + 0.5 + 0.45 * p.chute.open, p.position.z, p.heading, p.chute.flat || 0, p.chute.bank || 0, p.chute.track || 0, p.chute.open);
@@ -3347,7 +3350,7 @@ class ThirdPersonControllerManager {
     if (this.activeMode === 'person') {
       this.updatePerson(dt, elapsed);
       const p = this.entities.person;
-      if (!p.riding && !p.sitting && !p.swing && !p.golf && !p.fishing && !p.onBus) this.trainStrike(p, 0.4);
+      if (!p.riding && !p.sitting && !p.swing && !p.golf && !p.fishing && !p.quest && !p.onBus) this.trainStrike(p, 0.4);
     } else if (this.entities.person.riding) {
       // In something: carried along with it, out of sight
       const p = this.entities.person;
@@ -3964,8 +3967,8 @@ class ThirdPersonControllerManager {
   updatePerson(dt) {
     if (dt <= 0) return;
     const p = this.entities.person;
-    // lined up over a golf ball (golf-play.js places and poses them)
-    if (p.golf || p.fishing) { p.speed = p.verticalVel = 0; p.grounded = true; return; }
+    // lined up over a golf ball (golf-play.js places and poses them), or held in Game Day's quest (game-day.js)
+    if (p.golf || p.fishing || p.quest) { p.speed = p.verticalVel = 0; p.grounded = true; return; }
     if (p.sitting) {
       const st = p.sitting, seat = st.seat;
       // moved off it some other way (a teleport, a reset), or the seat knocked over under them: no longer sitting
