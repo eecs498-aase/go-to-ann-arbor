@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { RockPaperScissor } from '../Web/js/rock-paper-scissor.js';
+
+const opponent = {};
+
+Deno.test('a selected move resolves once at the five-second deadline', () => {
+  let draws = 0;
+  const game = new RockPaperScissor(() => { draws++; return 0.9; });
+
+  assert.equal(game.start(opponent, 100), true);
+  assert.equal(game.round.opponent, opponent);
+  assert.equal(game.select('rock', 400), true);
+  assert.equal(game.update(5099).phase, 'playing');
+  assert.equal(draws, 0);
+  assert.equal(game.update(5100).result, 'You win');
+  assert.equal(game.update(7500).result, 'You win');
+  assert.equal(draws, 1);
+});
+
+Deno.test('each move pairing produces the expected result', () => {
+  const expectations = {
+    rock: ['tie', 'You lose', 'You win'],
+    paper: ['You win', 'tie', 'You lose'],
+    scissor: ['You lose', 'You win', 'tie'],
+  };
+  for (const [move, results] of Object.entries(expectations)) {
+    for (const [index, result] of results.entries()) {
+      const game = new RockPaperScissor(() => (index + 0.5) / results.length);
+      game.start(opponent, 0);
+      game.select(move, 10);
+      assert.equal(game.update(5000).result, result, `${move} vs NPC move ${index}`);
+    }
+  }
+});
+
+Deno.test('invalid starts and move clicks do not change the round', () => {
+  const game = new RockPaperScissor(() => 0);
+
+  assert.equal(game.select('rock', 0), false);
+  assert.equal(game.start(null, 0), false);
+  assert.equal(game.start(opponent, 0), true);
+  assert.equal(game.start({}, 100), false);
+  assert.equal(game.select('unknown', 100), false);
+  assert.equal(game.select('constructor', 100), false);
+  assert.equal(game.select('paper', 4999), true);
+  assert.equal(game.select('scissor', 4999), false);
+  assert.equal(game.select('rock', 5000), false);
+  assert.equal(game.update(5010).result, 'You win');
+  assert.equal(game.select('rock', 5100), false);
+});
+
+Deno.test('late input is rejected before a delayed update and an empty round clears', () => {
+  const game = new RockPaperScissor(() => assert.fail('No NPC draw without a player move in milestone 1'));
+  assert.equal(game.start(opponent, 0), true);
+  assert.equal(game.select('paper', 5000), false);
+  assert.equal(game.update(5200), null);
+  assert.equal(game.start(opponent, 5300), true);
+});

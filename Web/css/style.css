@@ -307,6 +307,25 @@ html.mac-window .hud-top-right { top: 58px; }
   gap: 10px;
 }
 
+#rps-start {
+  position: fixed;
+  z-index: 9;
+  transform: translate(-50%, -100%);
+}
+
+.rps-moves {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+}
+
+#rps-start[hidden], .rps-moves[hidden] { display: none; }
+
+.rps-countdown { padding-inline: 8px; font-variant-numeric: tabular-nums; }
+.rps-result { margin: 0; padding: 8px 12px; }
+.rps-moves button[aria-pressed="true"] { background: var(--hover); }
+
 .hud-bottom-right {
   right: var(--edge);
   bottom: var(--edge);
