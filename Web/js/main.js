@@ -3606,7 +3606,8 @@ async function initApp() {
       cameraSystem.camera,
       split.drawn ? split.second.camera : null,
       split.drawn ? split.second.cm.getActiveEntity() : null,
-      split.drawn ? split.second.cm.activeMode : null
+      split.drawn ? split.second.cm.activeMode : null,
+      controllerManager.isFlyingHelicopter()
     );
     mark('player & traffic');
     highwayTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity(), controllerManager.activeMode);
