@@ -6,7 +6,7 @@ date_opened: 2026-12-10
 current_step: 6
 last_update: 2026-12-10
 human_review_gate: pending
-next_step: /goldfish docs/designs/quests.md
+next_step: human review gate pending; Goldfish round 3 was NOT-READY and the three-round cap is reached
 
 ## Context loaded
 

@@ -1,0 +1,605 @@
+---
+feature: quests
+design_doc_path: docs/designs/quests.md
+date_opened: 2026-12-10
+human_review_gate: pending
+rounds: [1, 2, 3]
+---
+
+# GOLDFISH: quests
+
+Validation trace for `docs/designs/quests.md`. Reviewer reports live in sibling files; reviewers do not read this directory.
+
+<!-- Keep each header field on its own line. Only a person changes human_review_gate. -->
+
+## Round 1: 2026-12-10
+
+- **round:** 1
+- **date:** 2026-12-10
+- **agent_type:** A `fresh context-free subagent`, B `fresh context-free subagent`, C `fresh context-free subagent`, spawned in parallel in one message.
+- **prompts:** Full text below, as sent. Each prompt included the identical instruction not to inspect `docs/egm/`.
+
+  ```text
+  A — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  Read the design document at docs/designs/quests.md and the files it references.
+
+  Then tell me:
+  1. What is this document trying to accomplish?
+  2. How does the system currently work as it relates to this feature?
+  3. What changes will this feature introduce?
+
+  Be specific. If the document references files, read them. If something is
+  ambiguous or unexplained, note it explicitly rather than guessing.
+
+  Your output is the full comprehension report. That is the answer I need
+  back, not a summary of what you intend to do.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  B — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  Assume the role of an expert technical reviewer. Read the design document
+  at docs/designs/quests.md and all the files it references.
+
+  Tell me:
+  - All the things the author missed.
+  - All the faulty assumptions.
+  - All the edge cases that are not addressed.
+  - All the things that should have been considered but were not.
+
+  Every mistake and ambiguity you find makes you more helpful. Do not soften
+  criticism. Do not say "this is mostly good." Find the holes.
+
+  Your output is the full critique. That is the answer I need back, not a
+  summary of what you intend to do.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  C — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  You are an experienced software engineer about to implement a feature.
+  Your specific job in this Goldfish role is implementation READINESS, not
+  implementation. You will use your planning capability internally to PROBE
+  the design document, but the output you return is the verdict plus
+  unresolved questions, NOT the plan itself.
+
+  Read the design document at docs/designs/quests.md and the files it references. Then
+  internally walk through what implementing this feature would require:
+  which files you would touch, in what order, with what dependencies, and
+  what decisions you would have to make along the way.
+
+  Capture as a question every place where:
+  - You would need to ask the design author a follow-up before proceeding.
+  - You would have to GUESS at a decision the doc does not make explicit.
+  - A file the doc names is missing, empty, or contradicts the doc's claim.
+  - You found yourself making an assumption you cannot justify from the
+  doc alone.
+
+  Default to asking. If you find yourself thinking "I could probably figure
+  that out from context", that IS a question. "Probably figure it out" is
+  the exact silent assumption this review exists to surface.
+
+  Your output is ONLY:
+
+  1. A one-line verdict: READY (no unresolved questions) or NOT-READY
+     (one or more questions remain).
+  2. A numbered list of every question. For each question, cite the doc
+     section or file path that is silent or ambiguous.
+
+  Do NOT return the implementation plan itself. Do NOT return a summary of
+  what you intend to do. Do NOT return a confidence score on the plan. The
+  verdict and the question list are the entire deliverable.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+- **what was under review:** `docs/designs/quests.md` at commit `cb34c6f`.
+- **reports:** `goldfish-A-comprehension.md`, `goldfish-B-critic.md`, `goldfish-C-readiness.md`
+- **verdicts:** A: comprehended the goal and system, but found quest rules left to assumption. B: substantive gaps across lifecycle, verification, content, UI, and persistence. C: NOT-READY, 11 questions.
+- **convergence:** All reviewers identified gaps in quest content/selection and lifecycle; all independently flagged visit radius and camera framing; B/C flagged split-screen ownership and incomplete persistence/state contracts.
+- **contract note:** held; reviewers were instructed not to inspect `docs/egm/`.
+- **human_review_gate:** pending
+- **readiness:** not-yet
+
+### Round 1 disposition: 2026-12-10
+
+- **Accepted and applied:** User approved the proposed finite quest pool/selection cycle, empty-panel and completion flow, 30-meter visit threshold, projected-anchor photo check, primary-player split-screen ownership, and local-storage behavior. User also requested four distinct additions: visit `diag` and `arb`; photo `union` and `yost`. The doc now names ten distinct quest IDs and maps each to a landmark ID.
+- **Additional specifics recorded:** Skip immediately draws a replacement; the panel toggles from the Quest button and closes with Close/Escape; state uses a versioned local-storage key and validates stored IDs; the quest manager factory and runtime methods are named in Detailed Implementation.
+
+## Round 2: 2026-12-10
+
+- **round:** 2
+- **date:** 2026-12-10
+- **agent_type:** A `fresh context-free subagent`, B `fresh context-free subagent`, C `fresh context-free subagent`, spawned in parallel in one message.
+- **prompts:** The same unchanged prompts as Round 1 were sent with `docs/designs/quests.md`; the `docs/egm/` exclusion was included identically in all three.
+
+  ```text
+  A — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  Read the design document at docs/designs/quests.md and the files it references.
+
+  Then tell me:
+  1. What is this document trying to accomplish?
+  2. How does the system currently work as it relates to this feature?
+  3. What changes will this feature introduce?
+
+  Be specific. If the document references files, read them. If something is
+  ambiguous or unexplained, note it explicitly rather than guessing.
+
+  Your output is the full comprehension report. That is the answer I need
+  back, not a summary of what you intend to do.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  B — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  Assume the role of an expert technical reviewer. Read the design document
+  at docs/designs/quests.md and all the files it references.
+
+  Tell me:
+  - All the things the author missed.
+  - All the faulty assumptions.
+  - All the edge cases that are not addressed.
+  - All the things that should have been considered but were not.
+
+  Every mistake and ambiguity you find makes you more helpful. Do not soften
+  criticism. Do not say "this is mostly good." Find the holes.
+
+  Your output is the full critique. That is the answer I need back, not a
+  summary of what you intend to do.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  C — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  You are an experienced software engineer about to implement a feature.
+  Your specific job in this Goldfish role is implementation READINESS, not
+  implementation. You will use your planning capability internally to PROBE
+  the design document, but the output you return is the verdict plus
+  unresolved questions, NOT the plan itself.
+
+  Read the design document at docs/designs/quests.md and the files it references. Then
+  internally walk through what implementing this feature would require:
+  which files you would touch, in what order, with what dependencies, and
+  what decisions you would have to make along the way.
+
+  Capture as a question every place where:
+  - You would need to ask the design author a follow-up before proceeding.
+  - You would have to GUESS at a decision the doc does not make explicit.
+  - A file the doc names is missing, empty, or contradicts the doc's claim.
+  - You found yourself making an assumption you cannot justify from the
+  doc alone.
+
+  Default to asking. If you find yourself thinking "I could probably figure
+  that out from context", that IS a question. "Probably figure it out" is
+  the exact silent assumption this review exists to surface.
+
+  Your output is ONLY:
+
+  1. A one-line verdict: READY (no unresolved questions) or NOT-READY
+     (one or more questions remain).
+  2. A numbered list of every question. For each question, cite the doc
+     section or file path that is silent or ambiguous.
+
+  Do NOT return the implementation plan itself. Do NOT return a summary of
+  what you intend to do. Do NOT return a confidence score on the plan. The
+  verdict and the question list are the entire deliverable.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+- **what was under review:** `docs/designs/quests.md` after the user-approved Round 1 updates.
+- **reports:** `goldfish-A-comprehension-r2.md`, `goldfish-B-critic-r2.md`, `goldfish-C-readiness-r2.md`
+- **verdicts:** A: goal and flow understood but target data and some implementation details remained uncertain. B: 16 findings, with substantive questions about target validation, projection/capture, lifecycle, persistence, accessibility, and failure behavior. C: NOT-READY, 6 questions.
+- **convergence:** B/C raised ground-anchor definition, capture operation, and exact panel/storage transitions; B also noted split-screen viewport bounds and missing-target handling. A independently noted target/source shape and HUD visibility.
+- **contract note:** held; reviewers were instructed not to inspect `docs/egm/`.
+- **human_review_gate:** pending
+- **readiness:** not-yet
+
+### Round 2 disposition: 2026-12-10
+
+- **Accepted and applied:** User approved explicit ground-anchor height and NDC bounds, transient PNG capture behavior and failure feedback, exact panel states and focus behavior, persisted-state invariants, missing-target fallback, and visit-check timing. These are recorded in `docs/designs/quests.md`.
+
+## Round 3: 2026-12-10
+
+- **round:** 3
+- **date:** 2026-12-10
+- **agent_type:** A `fresh context-free subagent`, B `fresh context-free subagent`, C `fresh context-free subagent`, spawned in parallel in one message.
+- **prompts:** Verbatim prompts as sent:
+
+  ```text
+  A — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  Read the design document at docs/designs/quests.md and the files it references.
+
+  Then tell me:
+  1. What is this document trying to accomplish?
+  2. How does the system currently work as it relates to this feature?
+  3. What changes will this feature introduce?
+
+  Be specific. If the document references files, read them. If something is
+  ambiguous or unexplained, note it explicitly rather than guessing.
+
+  Your output is the full comprehension report. That is the answer I need
+  back, not a summary of what you intend to do.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  B — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  Assume the role of an expert technical reviewer. Read the design document
+  at docs/designs/quests.md and all the files it references.
+
+  Tell me:
+  - All the things the author missed.
+  - All the faulty assumptions.
+  - All the edge cases that are not addressed.
+  - All the things that should have been considered but were not.
+
+  Every mistake and ambiguity you find makes you more helpful. Do not soften
+  criticism. Do not say "this is mostly good." Find the holes.
+
+  Your output is the full critique. That is the answer I need back, not a
+  summary of what you intend to do.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  C — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  You are an experienced software engineer about to implement a feature.
+  Your specific job in this Goldfish role is implementation READINESS, not
+  implementation. You will use your planning capability internally to PROBE
+  the design document, but the output you return is the verdict plus
+  unresolved questions, NOT the plan itself.
+
+  Read the design document at docs/designs/quests.md and the files it references. Then
+  internally walk through what implementing this feature would require:
+  which files you would touch, in what order, with what dependencies, and
+  what decisions you would have to make along the way.
+
+  Capture as a question every place where:
+  - You would need to ask the design author a follow-up before proceeding.
+  - You would have to GUESS at a decision the doc does not make explicit.
+  - A file the doc names is missing, empty, or contradicts the doc's claim.
+  - You found yourself making an assumption you cannot justify from the
+  doc alone.
+
+  Default to asking. If you find yourself thinking "I could probably figure
+  that out from context", that IS a question. "Probably figure it out" is
+  the exact silent assumption this review exists to surface.
+
+  Your output is ONLY:
+
+  1. A one-line verdict: READY (no unresolved questions) or NOT-READY
+     (one or more questions remain).
+  2. A numbered list of every question. For each question, cite the doc
+     section or file path that is silent or ambiguous.
+
+  Do NOT return the implementation plan itself. Do NOT return a summary of
+  what you intend to do. Do NOT return a confidence score on the plan. The
+  verdict and the question list are the entire deliverable.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  A — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  Read the design document at docs/designs/quests.md and the files it references.
+
+  Then tell me:
+  1. What is this document trying to accomplish?
+  2. How does the system currently work as it relates to this feature?
+  3. What changes will this feature introduce?
+
+  Be specific. If the document references files, read them. If something is
+  ambiguous or unexplained, note it explicitly rather than guessing.
+
+  Your output is the full comprehension report. That is the answer I need
+  back, not a summary of what you intend to do.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  B — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  Assume the role of an expert technical reviewer. Read the design document
+  at docs/designs/quests.md and all the files it references.
+
+  Tell me:
+  - All the things the author missed.
+  - All the faulty assumptions.
+  - All the edge cases that are not addressed.
+  - All the things that should have been considered but were not.
+
+  Every mistake and ambiguity you find makes you more helpful. Do not soften
+  criticism. Do not say "this is mostly good." Find the holes.
+
+  Your output is the full critique. That is the answer I need back, not a
+  summary of what you intend to do.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+  ```text
+  C — You are a Goldfish reviewer: a fresh, context-free reviewer with no shared
+  memory of the design conversation that produced the document you are about
+  to read.
+
+  Your only sources of truth are:
+    1. The design document path supplied in this task.
+    2. The project files explicitly referenced by that design document.
+    3. Repository metadata only for locating files in item 2 (`LS` of named directories, `Glob` for paths, `git ls-files` for existence), no `README.md`, `CLAUDE.md`, `package.json`, etc. unless item 2 names them.
+
+  Do not use prior session context, project memory, or assumptions about what
+  the author probably meant. If the design doc does not say it and the
+  referenced files do not prove it, treat it as unknown, and say so in your
+  report.
+
+  Your job is not to be agreeable. Your job is to test whether the document
+  carries enough intent for a fresh agent to understand, critique, or
+  implement from it.
+
+  Return the requested report directly. Do not summarize your plan.
+
+  You are an experienced software engineer about to implement a feature.
+  Your specific job in this Goldfish role is implementation READINESS, not
+  implementation. You will use your planning capability internally to PROBE
+  the design document, but the output you return is the verdict plus
+  unresolved questions, NOT the plan itself.
+
+  Read the design document at docs/designs/quests.md and the files it references. Then
+  internally walk through what implementing this feature would require:
+  which files you would touch, in what order, with what dependencies, and
+  what decisions you would have to make along the way.
+
+  Capture as a question every place where:
+  - You would need to ask the design author a follow-up before proceeding.
+  - You would have to GUESS at a decision the doc does not make explicit.
+  - A file the doc names is missing, empty, or contradicts the doc's claim.
+  - You found yourself making an assumption you cannot justify from the
+  doc alone.
+
+  Default to asking. If you find yourself thinking "I could probably figure
+  that out from context", that IS a question. "Probably figure it out" is
+  the exact silent assumption this review exists to surface.
+
+  Your output is ONLY:
+
+  1. A one-line verdict: READY (no unresolved questions) or NOT-READY
+     (one or more questions remain).
+  2. A numbered list of every question. For each question, cite the doc
+     section or file path that is silent or ambiguous.
+
+  Do NOT return the implementation plan itself. Do NOT return a summary of
+  what you intend to do. Do NOT return a confidence score on the plan. The
+  verdict and the question list are the entire deliverable.
+
+  Do not inspect docs/egm/; it contains design-conversation state outside your allowed sources.
+  ```
+
+- **what was under review:** `docs/designs/quests.md` after the approved Round 2 edits.
+- **reports:** `goldfish-A-comprehension-r3.md`, `goldfish-B-critic-r3.md`, `goldfish-C-readiness-r3.md`
+- **verdicts:** A: comprehended the feature; residual questions on target validation, text, and restored unavailable quests. B: found a blocking used-set invariant conflict plus lifecycle, capture, validation, accessibility, and integration ambiguities. C: NOT-READY, 7 questions.
+- **convergence:** B/C independently raised storage-state consistency, capture errors, player/camera identity, and missing-target behavior; A/B raised target validation and user-facing quest text.
+- **contract note:** held; reviewers were instructed not to inspect `docs/egm/`.
+- **human_review_gate:** pending
+- **readiness:** not-yet
+
+### Round 3 disposition: follow-up edits after final allowed review
+
+- Round 3 found a conflict between active quest state and `usedQuestIds`, plus remaining exactness questions. The user capped Goldfish at three rounds, so no fourth reviewer session will be run.
+- **Manual follow-up after the cap:** defined `usedQuestIds` as an ordered cycle set with active IDs added only on completion/skip and an explicit sole-quest fallback; specified the anchor, NDC bounds, `toBlob` behavior, stale-callback guard, target eligibility, valid storage states/errors, exact quest/status copy, panel action states/focus/layout, and manager API/integration. These edits address the reported questions but were not re-reviewed.
+- **readiness:** not-yet. Round 3 remains NOT-READY; this post-round edit is not represented as a passed reviewer round.
