@@ -4,7 +4,7 @@
 
 Add a firetruck that is selected with `6`, is driven and exited like the
 existing player car, and uses `Z` (or the gamepad left trigger) to project a
-forward water stream. The stream should reach roughly 40 m on level ground,
+forward water stream. The stream should reach roughly 25 m on level ground,
 visibly push cars and pedestrians, uproot trees, and recoil the truck.
 
 An agent must clearly tell the user when a stage is done. Do not stop work
@@ -28,7 +28,7 @@ and does not become a new dependency inside every simulation module.
 | Contract | Owner | Purpose |
 | --- | --- | --- |
 | `firetruck` special-vehicle kind | `special-vehicles.js`, `controllers.js` | Supplies label, dimensions, heavyweight car handling, model, nozzle transform, and sound state. |
-| `createFiretruckWater(scene, targets)` | new `firetruck-water.js` | Owns stream rendering, 40 m sweep/intersection logic, bounded force application, and recoil returned to the controller. |
+| `createFiretruckWater(scene, targets)` | new `firetruck-water.js` | Owns stream rendering, 25 m sweep/intersection logic, bounded force application, and recoil returned to the controller. |
 | water target adapters | `traffic.js`, `pedestrian-system.js`, `trees.js`, parked-object APIs | Expose narrowly scoped `applyWaterForce(...)` / hit callbacks instead of leaking internal simulation arrays. |
 | frame wiring | `main.js` | Builds target adapters after their systems exist; updates the nozzle after vehicle movement; sends audio/rumble/UI events. |
 
@@ -50,7 +50,7 @@ changing gameplay.
 2. Inspect current object-motion entry points for traffic, parked cars,
    pedestrians, knockdowns/flying trees, and existing spray effects.
 3. Write constants in the owning modules rather than scattering literals:
-   nozzle local position/direction, 40 m maximum range, stream radius/profile,
+   nozzle local position/direction, 25 m maximum range, stream radius/profile,
    truck mass/acceleration/braking/turning, water impulse caps, recoil scale,
    and tree uproot threshold.
 4. Decide, from actual APIs, whether every target can be handled with an
@@ -141,7 +141,7 @@ isolation, before it affects the world.
 touch control/control hint needs markup.
 
 **Implementation guidance:** Own stream constants in `firetruck-water.js`:
-`MAX_RANGE = 40` m, `STREAM_RADIUS = 0.55` m, `STREAM_SAMPLES = 20`, near/far
+`MAX_RANGE = 25` m, `STREAM_RADIUS = 0.55` m, `STREAM_SAMPLES = 20`, near/far
 visual radii `0.16/0.045` m, impact-mist pool `96`, `MAX_DT = 1/20` s, and
 recoil acceleration `0.42` m/s² opposite the nozzle direction. Use
 `groundHeight()` from `terrain.js` for ground termination. The bounded pooled
@@ -167,7 +167,7 @@ feature recreation.
    forward stream and impact mist/splash, fade cleanly when released, and
    expose a deterministic `update(dt, nozzlePose, active)` result.
 3. Use a ray/segment or sampled swept volume against the ground to terminate
-   the visual at its first ground impact; calibrate it to land about 40 m ahead
+   the visual at its first ground impact; calibrate it to land about 25 m ahead
    on level ground. Preserve a maximum range even when there is no ground hit.
 4. Have the module calculate a recoil acceleration while active. Apply that
    acceleration through the car controller's velocity/physics state (not by
@@ -178,7 +178,7 @@ feature recreation.
    the normal feature lifecycle if hot reload/live parts recreate systems.
 
 **Exit criteria:** Holding `Z` produces a stable, correctly forward stream
-with a ground hit near 40 m; it is visually attached to the nozzle while
+with a ground hit near 25 m; it is visually attached to the nozzle while
 driving/turning; the truck receives a perceptible but controllable backward
 acceleration. No objects are moved yet.
 
@@ -204,7 +204,7 @@ in Stage 0.
 shared simulation array: `targets.query(origin, direction, range, radius)`
 returns lightweight candidate records that expose only `applyWaterForce(hit)`.
 This is required because traffic, pedestrians, parked cars, and trees do not
-share a motion API. Keep its 40 m corridor query bounded and use a
+share a motion API. Keep its 25 m corridor query bounded and use a
 per-target cooldown of `0.18` s; cap car impulse at `2.4` m/s, pedestrian
 impulse at `7.5` m/s (including `3.2` m/s upward), and tree exposure at the
 `0.72` uproot threshold. Tree discovery must use live colliders rather than
@@ -227,7 +227,7 @@ Add narrow adapters rather than mutate simulation internals:
   upright collider and establish the fallen-tree collider. Fixed/champion trees
   are already excluded by `obstacleBox()`.
 
-1. Give the nozzle a broad-phase target query limited to the 40 m stream
+1. Give the nozzle a broad-phase target query limited to the 25 m stream
    corridor, then exact segment/capsule tests. Process only visible/active
    simulation entities and cap per-frame target work.
 2. Add adapters for traffic and parked movable cars that convert a water hit
