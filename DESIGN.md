@@ -1,17 +1,13 @@
 # Campus Skills
 
-Players build Fitness, Academics, and Social skills by doing short activities at real Ann Arbor locations. The Skills panel shows each perk, how to earn it, and where to go. An activity earns one point in its branch on its first completion. Players spend those points in the tree to make their first upgrade a choice.
+An IMSB workout, a shuttle exercise at East Hall, and a conversation outside Rick’s each give the player a reason to explore Ann Arbor on foot. First completions earn a point in the corresponding branch. Open Skills with K or the toolbar to choose where to go, route there on the atlas, and spend points. Each perk costs one point.
 
-| Branch | Activity | Perk |
+| Branch | What the player does | What changes in free roam |
 | --- | --- | --- |
-| Fitness | Do two short three-rep sets outside the Intramural Sports Building. Each set earns one point. | Speed raises forward running speed on land by 10%. Strength makes parked cars accelerate 25% harder when pushed, up to the existing speed cap. Either perk can come first. |
-| Academics | Read a note outside Hatcher Library and answer one question, with retries. | Research reveals a fieldwork stop at the bronze Block M. Inspect it to complete the field note. |
-| Social | Pick a conversation opener outside Rick’s. Every choice gets its own reply and earns the same first point. | Connections reveals a fictional Hill Street house party. Get past the door and choose the next song or ask about the playlist. |
+| Fitness | Complete two three-rep workout sets on the Hoover Avenue sidewalk. Each distinct press counts as one rep. | Choose Speed or Strength first. Speed raises forward land running speed from 8.2 to 9.02 m/s. Strength raises parked-car push force from 800 to 1,000 N up to the existing 1.4 m/s cap. |
+| Academics | Take Reading the City on Church Street. Choose the shorter street route to a shuttle stop, then read an offscreen shuttle marker. Wrong answers explain the cue and invite another try. | City Scanner shows distance remaining along a waypoint route. During a chase, the familiar markers reveal each pursuer and the running escape timer appears. Players discover this use during play. |
+| Social | Choose one of two openers at Rick’s. Spend the point on Connections for a guest-list wristband and directions to a fictional Hill Street party. Both doors open at 21:00 and close at 03:00. Night sets the game clock to 23:00. | At the party, watch three labeled DJ pads and copy the pattern. Each completed round adds a note, from three to eight. A mistake or the sixth completed round ends the run. Retry to beat your saved streak. |
 
-The starter already models Hatcher, the Block M, and the Rick’s storefront. Activities use marked exterior spots and short panels. Both nightlife activities run from 9 p.m. to 3 a.m. on the game clock. The existing Night preset sets the clock to 11 p.m. for players who arrive early. [Michigan Recreation](https://recreation.umich.edu/facility/imsb/) · [Hatcher Library](https://www.lib.umich.edu/locations-and-hours/hatcher-library/) · [Rick’s](https://www.ricksamericancafe.com/areas-we-serve)
+Player one interacts from the ground within 5 m horizontally and 2 m vertically. Nearby vehicles and existing activities take priority. Destination links support routing and teleportation. Keyboard, touch and gamepad operate the same activities.
 
-The Skills button and K open the tree. Destination links use the existing atlas and routing. Players use the usual interact button while standing near an activity. Nearby vehicles and existing activities take priority. Teleporting gets the player to an activity, and the player still completes it on foot.
-
-Save completed activity IDs and bought perks under a versioned browser save key. Point balances derive from those IDs, so replaying an activity pays once. Canceling or reloading discards unfinished actions. Progress survives the vehicle reset and reload, with session-only play if storage is unavailable. Fitness applies to player one through the existing movement and car-pushing physics.
-
-Build the first Fitness set and Speed perk end to end, then add Strength, Academics, and the Rick’s-to-party route. Verify both Fitness effects, map discovery before and after unlocking each perk, the Night preset, input across keyboard, touch and gamepad, repeat visits, canceling, and save restoration.
+A versioned local save records first completions, purchases and the highest completed-round DJ streak. Closing an activity discards partial attempts. Purchases survive reload and vehicle reset. If storage is unavailable, progress lasts for the session.
