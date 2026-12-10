@@ -244,6 +244,14 @@ class GamepadControls {
     }
 
     const revision = this.revision;
+    if (this.callbacks.onQuestPad?.({
+      go, back: closeMap, next: menuEdges[13] || menuEdges[15],
+      previous: menuEdges[12] || menuEdges[14],
+    })) {
+      this.controller.clearGamepadInput();
+      this.suppressedButtons = pressed.slice();
+      return;
+    }
     // (the mouse took the focus out of the toolbar: no longer the pad's)
     if (this._padFocus && !inMenu(target)) { this._padFocus.classList.remove('pad-focus'); this._padFocus = null; }
     // in the toolbar or one of its lists (View): the pad works the toolbar until it's left. Only by the pad's own way
@@ -272,13 +280,20 @@ class GamepadControls {
         return;
       }
       const zoom = buttonValue(pad, 7) - buttonValue(pad, 6) + Number(pressed[12]) - Number(pressed[13]);
-      this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu }, dt);
+      this.callbacks.onMapInput?.({
+        move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu,
+        questMenu: menuEdges[15], questPrevious: menuEdges[12], questNext: menuEdges[13],
+      }, dt);
       return;
     }
     if (cycleMode) this.callbacks.onCycleMode?.(cycleMode);
     if (revision !== this.revision) return;
     if (getInOut) this.callbacks.onGetInOut?.();
     if (revision !== this.revision) return;
+    if (menuEdges[14] && this.callbacks.onQuestInteract?.()) {
+      this.controller.clearGamepadInput();
+      return;
+    }
     if (cycleCamera) this.callbacks.onCycleCamera?.(1);
     if (revision !== this.revision) return;
     // the right stick's click: in a car with nitrous, held, the nitrous (controllers.js); otherwise the camera recentred

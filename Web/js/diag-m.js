@@ -5,7 +5,7 @@ import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 
 // the open middle of the Diag's web of walks (its widest clear spot, from the survey's paving)
-const AT = { x: 839.5, z: 300.5 };
+const DIAG_M = Object.freeze({ x: 839.5, z: 300.5 });
 const WIDTH = 2.4;
 
 // the varsity block M, 1 wide and 0.75 tall, with its feet and shoulders
@@ -17,20 +17,20 @@ const M = [
 
 function buildDiagM(group) {
   let g = -Infinity;
-  for (let a = 0; a < 6.28; a += 0.785) g = Math.max(g, groundHeight(AT.x + Math.cos(a) * 2, AT.z + Math.sin(a) * 2));
-  g = Math.max(g, groundHeight(AT.x, AT.z));
+  for (let a = 0; a < 6.28; a += 0.785) g = Math.max(g, groundHeight(DIAG_M.x + Math.cos(a) * 2, DIAG_M.z + Math.sin(a) * 2));
+  g = Math.max(g, groundHeight(DIAG_M.x, DIAG_M.z));
   // the paving is laid a lawn's lift over the ground: the inlay sits just over it
   const top = g + LIFT.lawn + 0.02;
 
   // the granite disc, flush with the paving, and a bronze rim around it
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.2, 48),
     new THREE.MeshStandardNodeMaterial({ color: 0x3a3836, roughness: 0.5 }));
-  disc.position.set(AT.x, top - 0.1, AT.z);
+  disc.position.set(DIAG_M.x, top - 0.1, DIAG_M.z);
   disc.name = 'DiagMDisc';
   const bronze = new THREE.MeshStandardNodeMaterial({ color: 0xd2a656, metalness: 0.55, roughness: 0.3 });
   const rim = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.0, 64), bronze);
   rim.rotation.x = -Math.PI / 2;
-  rim.position.set(AT.x, top + 0.004, AT.z);
+  rim.position.set(DIAG_M.x, top + 0.004, DIAG_M.z);
 
   // the M, raised a hair over the granite, reading the right way up from the south, its top toward the library
   const H = WIDTH * 0.75;
@@ -39,7 +39,7 @@ function buildDiagM(group) {
   geo.rotateX(-Math.PI / 2); // lays it flat, its top toward -z
   geo.rotateY(Math.PI); // turns its top north (+z), toward the library, so it reads upright from the Diag's south walk
   const letter = new THREE.Mesh(geo, bronze);
-  letter.position.set(AT.x, top - 0.012, AT.z);
+  letter.position.set(DIAG_M.x, top - 0.012, DIAG_M.z);
   letter.name = 'DiagBlockM';
 
   for (const m of [disc, rim, letter]) {
@@ -50,4 +50,4 @@ function buildDiagM(group) {
   return true;
 }
 
-export { buildDiagM };
+export { buildDiagM, DIAG_M };

@@ -142,6 +142,31 @@
 
   <!-- 3D WebGPU Viewport Container -->
   <main id="canvas-container" aria-label="3D Interactive Go To Ann Arbor Viewport"></main>
+  <div id="quest-giver-marker" class="quest-world-marker" aria-hidden="true" hidden></div>
+  <div id="quest-step-marker" class="quest-world-marker" aria-hidden="true" hidden>◆</div>
+  <div id="quest-prompt" hidden><kbd>U</kbd> <span></span></div>
+  <dialog id="quest-dialogue" aria-labelledby="quest-dialogue-title" aria-describedby="quest-dialogue-line">
+    <h2 id="quest-dialogue-title"></h2>
+    <p id="quest-dialogue-line"></p>
+    <div id="quest-dialogue-actions"></div>
+  </dialog>
+  <div id="quest-sidebar" class="panel quest-panel" hidden>
+    <aside id="quest-tracker" aria-label="Active quest tracker" hidden>
+      <div id="quest-tracker-list" aria-live="polite"></div>
+      <div id="quest-tracker-details" hidden></div>
+    </aside>
+    <details id="quest-journal-panel">
+      <summary>Quest journal <kbd class="quest-journal-key">Y</kbd><kbd class="quest-journal-pad">D-pad ←</kbd></summary>
+      <details open>
+        <summary>Active</summary>
+        <div id="quest-journal-active"></div>
+      </details>
+      <details>
+        <summary>Completed</summary>
+        <div id="quest-journal-completed"></div>
+      </details>
+    </details>
+  </div>
 
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
@@ -372,6 +397,7 @@
       <button class="touch-action" data-touch-tap="getinout" type="button" aria-label="Get in" hidden>
         <svg class="icon" data-touch-icon="getinout" aria-hidden="true"><use href="#i-get-in"/></svg>
       </button>
+      <button class="touch-action touch-quest" data-touch-tap="quest" type="button" hidden></button>
     </div>
   </section>
 
@@ -445,6 +471,16 @@
         <button id="map-view-all" class="icon-btn" type="button" title="All of Ann Arbor" aria-label="Fit all of Ann Arbor"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
       </div>
     </div>
+
+    <section id="map-quests" class="panel quest-panel" aria-label="Map quests">
+      <strong>Quests</strong>
+      <div id="map-quest-list"></div>
+      <div id="map-quest-details" hidden></div>
+      <details>
+        <summary>Quest markers</summary>
+        <ul id="quest-map-legend"></ul>
+      </details>
+    </section>
 
     <div class="fullmap-footer">
       <div class="panel fullmap-status">

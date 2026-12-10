@@ -37,6 +37,8 @@ import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js'
 import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
 import { createFlyingTrees, TREE_OFF_DV } from './holidays.js';
 import { TouchControls } from './touch-controls.js';
+import { createDiagQuest } from './quests.js';
+import { createQuestUI } from './quest-ui.js';
 import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
 import { gpuOnly, releaseUploaded, useRenderer } from './gpu-only.js';
@@ -1586,9 +1588,13 @@ async function initApp() {
     },
     onCycleCamera: cycleCamera,
     onGetInOut: getInOrOut,
+    onQuestPad: (input) => diagQuest.dialoguePad(input) || questUI.sidebarPad(input),
+    onQuestInteract: () => diagQuest.interact() || (!document.querySelector(':popover-open') && questUI.openJournal()),
     onToggleMap: () => mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
     onCloseMap: () => mapSystem.toggleFullMap(false),
-    onMapInput: (input, dt) => mapSystem.gamepad(input, dt),
+    onMapInput: (input, dt) => {
+      if (!questUI.mapPad(input)) mapSystem.gamepad(input, dt);
+    },
     onRadio: (dir) => carRadio.tune(dir),
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell
     onHorn: () => { if (!mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); },
@@ -2917,18 +2923,22 @@ async function initApp() {
   }
 
   let mapOpenedAt = null; // when the full map last opened (the frame stops drawing the city under it)
+  function suspendCityInput(suspended) {
+    controllerManager.resetInput();
+    controllerManager.keysSuspended = suspended;
+    touchControls.setEnabled(!suspended);
+    gamepadControls.setEnabled(!suspended);
+  }
   const mapSystem = new CityMapSystem({
     controllerManager,
     cameraSystem,
     trafficSystem,
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
+      if (open) diagQuest.close();
       mapOpenedAt = open ? performance.now() : null;
-      controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
-      controllerManager.keysSuspended = open;
-      touchControls.setEnabled(!open);
-      gamepadControls.setEnabled(!open);
+      suspendCityInput(open);
       const mapHint = document.getElementById('fullmap-hover-info');
       if (open && touchControls.available && mapHint) {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
@@ -2936,6 +2946,35 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
+  const diagQuest = createDiagQuest({
+    scene, controller: controllerManager, camera: cameraSystem.camera, canvas: renderer.domElement,
+    inputBusy: () => mapSystem.isFullMapOpen || championFlying || Boolean(document.querySelector(':popover-open')),
+    pursuitActive: () => Boolean(trafficSystem.policePursuitActive),
+    inputKind: () => input().kind,
+    setTouchAction: (label, action) => touchControls.setQuestAction(label, action),
+    onDialogue: (open) => suspendCityInput(open || mapSystem.isFullMapOpen),
+    notify: showNotice,
+    onProgress: () => {
+      questUI.update();
+      saveQuestState();
+    },
+  });
+  const questUI = createQuestUI({ entries: diagQuest.entries, map: mapSystem, onTrackingChange: saveQuestState });
+  touchControls.onQuest = diagQuest.interact;
+  mapSystem.onQuestSelect = questUI.selectMap;
+  mapSystem.onClearQuestRoute = questUI.clearRoute;
+  function questSnapshot() {
+    return { version: 1, progress: diagQuest.snapshot(), tracking: questUI.tracking() };
+  }
+  function saveQuestState() {
+    save('go-to-ann-arbor.quests', questSnapshot());
+  }
+  function restoreQuestState(saved) {
+    if (saved?.version !== 1 || !diagQuest.restore(saved.progress)) return false;
+    questUI.restoreTracking(saved.tracking);
+    return true;
+  }
+  if (!restoreQuestState(load('go-to-ann-arbor.quests'))) questUI.update();
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
@@ -3021,6 +3060,9 @@ async function initApp() {
         break;
       case 'KeyF':
         getInOrOut();
+        break;
+      case 'KeyY':
+        if (!document.querySelector(':popover-open')) questUI.openJournal();
         break;
       case 'KeyV':
         cycleCamera(e.shiftKey ? -1 : 1);
@@ -3503,7 +3545,7 @@ async function initApp() {
     skidEffects.update(dt, controllerManager.entities.car, controllerManager.activeMode === 'car', cameraSystem.camera);
 
     // Update 3rd-person controllers, camera, signals, traffic & vehicle collisions, building LODs, and dynamic shadow focus
-    if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
+    if (!controllerManager.keysSuspended) championPad(f.pads[0]);
     gamepadControls.supply(f.pads[0]);
     gamepadControls.update(dt);
     golf.update(dt);
@@ -3727,6 +3769,7 @@ async function initApp() {
     const camAt = cameraSystem.camera.position;
     const leapt = Math.abs(camAt.x - lastChecked.x) + Math.abs(camAt.z - lastChecked.z) > 40;
     checkTick++;
+    diagQuest.update(dt, split.drawn);
     // the full map, once faded in, covers the whole view: the city isn't drawn under it (nor culled for drawing),
     // which gives the map's own drawing the frame; the canvas keeps the last picture, and closing it draws again
     const mapCovers = warmedUp && mapSystem.isFullMapOpen && mapOpenedAt != null && performance.now() - mapOpenedAt > 300 && !videoRecorder.recording;
@@ -3975,11 +4018,13 @@ async function initApp() {
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
              split: { on: split.on, offered: split.offered, second: split.second?.snapshot() ?? null }, golf: golf.snapshot(), fishing: fishing.snapshot(),
+             quests: questSnapshot(),
              // (a train the player has: where on its line, and how fast it's going)
              train: controllerManager.entities.car.train ? { ...controllerManager.carLook, v: controllerManager.entities.car.train.v } : null };
   }
   function startFrom(state) {
     if (state?.version !== 2) return;
+    if (restoreQuestState(state.quests)) saveQuestState();
     if (state.train?.kind === 'train') controllerManager.resumeTrain(state.train);
     for (const mode of Object.keys(controllerManager.entities)) {
       const p = state.entities?.[mode];
@@ -4027,7 +4072,7 @@ async function initApp() {
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
     dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
-      cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
+      diagQuest.dispose(); cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
 
