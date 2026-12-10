@@ -1036,7 +1036,8 @@ async function initApp() {
     audioSystem.cue('crash', at, 0.7 + strength * 0.3);
   };
   // downtown buildings worn down by hard hits until they come down, and new ones built on the empty lots (wrecking.js)
-  const wrecking = createWrecking({ scene, cm: controllerManager, notice: (t, secs) => showNotice(t, secs), addColliders, removeColliders });
+  const wrecking = createWrecking({ scene, cm: controllerManager, notice: (t, secs) => showNotice(t, secs), addColliders, removeColliders,
+    houseStream: blocks.group.getObjectByName('AnnArborHouses')?.userData.stream });
   controllerManager.wrecking = wrecking;
   controllerManager.parkedCars = parkedCars;
   // the cruisers chasing the player see what the player's car does: the things in their way off the road, and the ground

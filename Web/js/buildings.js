@@ -488,7 +488,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
       for (const polygon of b.polygons) {
         const xs = polygon.outer.map((p) => p.x), zs = polygon.outer.map((p) => p.z);
         const collider = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
-          minY: minGround, maxY: ground + b.height + 0.22, polygon, wall: { look: 'siding' } };
+          minY: minGround, maxY: ground + b.height + 0.22, polygon, wall: { look: 'siding' }, building: record };
         record.collider ||= collider; // houses.js gives it its roofs' shapes, for the helicopter to land on
         colliders.push(collider);
       }
