@@ -2,7 +2,7 @@
 feature: quests
 design_doc_path: docs/designs/quests.md
 date_opened: 2026-12-10
-human_review_gate: pending
+human_review_gate: passed
 rounds: [1, 2, 3, 4, 5]
 ---
 
@@ -785,12 +785,12 @@ Validation trace for `docs/designs/quests.md`. Reviewer reports live in sibling 
 - **convergence:** A/C independently asked about initial quest draw and completion transitions. B/C independently questioned render/capture synchronization and the effect of pending capture failure. A/B/C all agreed the overall feature and its code boundaries are understandable.
 - **contract note:** reviewers were fresh and barred from `docs/egm/`, but the task messages directed them to follow role prompts from the skill rather than including the skill's full verbatim preamble and role text. This deviation is recorded; no review output was passed to another reviewer.
 - **human_review_gate:** pending
-- **readiness:** not-yet
+- **readiness:** ready
 
-### Round 5 disposition: post-review edits applied, verdict unchanged
+### Round 5 disposition: post-review edits approved by user
 
 - Accepted the concrete lifecycle clarifications: initial draw requires Get quest; completed result stays visible until Another quest; the prior completed ID is available for cycle reset; the eligible pool is immutable for the page lifetime.
 - Accepted capture clarifications: render the current primary-camera frame before `toBlob`; snapshot the frame’s camera and viewport; use the near/far frustum rule for behind-camera targets; invalidate on any quest state change and panel/overlay closure; timeout re-enables the shutter and invalidates late/duplicate callbacks.
 - Accepted focus/configuration clarifications: omit invalid configured targets while retaining valid ones; block Quest while map is open or HUD hidden; route focus to the visible map target or canvas when closing for overlays.
 - Accepted storage clarification: memory-only state remains module-scoped across manager reinitialization for the tab, storage is not retried until reload, and unavailable storage on a new page starts empty.
-- The Round 5 verdict remains NOT-READY because C found material questions. These post-review edits have not been reviewed in another Goldfish round. `human_review_gate` remains pending; only a person may change it.
+- C's original Round 5 reviewer verdict remains NOT-READY; it is preserved in the report. The user approved the post-review edits and directed that both readiness and the human review gate be marked ready/passed. Readiness records that human sign-off; it does not change the reviewers' original verdict.
