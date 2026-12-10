@@ -15,6 +15,16 @@ Required textures and 3D visuals:
 
 Stretch goal: add a wet-surface texture modifier, comparable to the tire tracks left behind cars, so affected world objects appear wet. This is optional and is not required for the firetruck mechanic to work.
 
+## Mechanics
+
+The firetruck is the core mechanic. The player selects it by pressing `6` from the vehicle menu, following the existing vehicle-selection pattern.
+
+It uses the car's underlying physics engine, with handling tuned to feel appropriately heavy. It should take longer to accelerate in every direction.
+
+Pressing `Z` activates the forward-facing water nozzle. On level ground, the water stream should reach the floor roughly 40 metres in front of the firetruck.
+
+The nozzle's physics effect is deliberately exaggerated for fun: it should visibly move cars, send pedestrians and smaller objects flying, and uproot and displace trees.
+
 ## Changes
 
 ### Existing files to change
