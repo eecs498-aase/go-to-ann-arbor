@@ -245,6 +245,12 @@ export class NightAnimals {
       an.fleeing = 0.001;
       this.score++;
       log(`[night animals] chased off a ${an.a.kind} (${this.score})`);
+      const next = GUN[this.tier];
+      if (next && this.score >= next.kills) {
+        this.tier++;
+        this.notice?.('Paintball gun upgraded', 2.5);
+        log(`[night animals] the paintball gun is now tier ${this.tier}`);
+      }
     }
   }
 
@@ -263,17 +269,18 @@ export class NightAnimals {
     // a new one now and then at night, while there's room
     if (night && onFoot && !this.busy()) {
       this.spawnIn -= dt;
-      if (this.spawnIn <= 0 && this.list.length < this.wanted()) { this.spawnNear(undefined, this.nextLevel()); this.spawnIn = 4 + Math.random() * 3; }
+      if (this.spawnIn <= 0 && this.list.length < this.wanted()) { this.spawnNear(undefined, this.nextLevel()); this.spawnIn = 2.5 + Math.random() * 2.5; }
     }
     this.moveBalls(dt);
     this.moveAnimals(dt, p, night);
     // (the scene's matrices aren't updated each frame for everything: main.js updates its moving parts, and these)
     this.group.updateMatrixWorld();
     this.line.classList.toggle('show', night || this.list.length > 0);
-    this.line.textContent = `Animals chased off ${this.score}`;
+    this.line.textContent = `Animals chased off ${this.score} \u00b7 Gun level ${this.tier}`;
   }
 
-  wanted() { return 1; }
+  // waves that grow slowly: one more allowed about for each 3 chased off, up to the cap
+  wanted() { return Math.min(this.cap, 2 + Math.floor(this.score / 3)); }
 
   moveAnimals(dt, p, night) {
     for (let i = this.list.length - 1; i >= 0; i--) {
