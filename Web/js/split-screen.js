@@ -16,7 +16,7 @@ const P2_CAR = { kind: 'sports', hex: 0x00274c, style: 0, nos: true };
 
 // The second player, built when split screen first starts: each of their ways of getting around beside the first
 // player's, or where a kept split screen had them. `share` is what the city gives a player's controls to run into.
-function createSecondPlayer({ scene, colliders, share, beside, map = null, kept = null }) {
+function createSecondPlayer({ scene, colliders, share, beside, map = null, kept = null, inventory = null }) {
   const cm = new ThirdPersonControllerManager(scene, colliders);
   Object.assign(cm, share);
   // the keyboard and the touch screen are the first player's: this one hears only its own controller
@@ -85,6 +85,7 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
   }
   function getInOrOut() {
     const p = cm.entities.person;
+    if (inventory?.tryPickup('p2', cm, !p.fallen && !p.chute && !p.onBus && !p.sitting && !p.swing)) return;
     if (cm.activeMode === 'person' && p.sitting) { cm.standUp(); return; }
     if (cm.activeMode === 'person' && p.swing) { cm.leaveSwing(); return; }
     const choice = cm.enterOrExit();
@@ -100,7 +101,10 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
   pad = new GamepadControls(cm, cs, {
     onCycleMode: (step) => travelBy(MODES[(MODES.indexOf(cm.activeMode) + step + MODES.length) % MODES.length]),
     onCycleCamera: () => stepCamera(1),
-    onGetInOut: getInOrOut
+    onGetInOut: getInOrOut,
+    isInventoryOpen: () => inventory?.isOpen('p2'),
+    onToggleInventory: () => inventory?.toggle('p2'),
+    onInventoryInput: (action) => inventory?.gamepad('p2', action)
   });
 
   // The second player's speedometer, in the right half's corner: what they're in, and how fast
@@ -166,6 +170,7 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
   chooser.append(arrow('left', 'Player 2 previous camera'), current, arrow('right', 'Player 2 next camera'));
   panel.append(gauge, chooser);
   hud.append(panel);
+  inventory?.installPlayerTwoButton(hud);
   // their mini map, in the left corner of the right half
   const radarHud = document.createElement('div');
   radarHud.className = 'hud p2-radar';
@@ -193,7 +198,8 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
       pad.setEnabled(enabled);
       pad.supply(input);
       pad.update(dt);
-      cm.update(dt, elapsed, cs.initialized ? cs.currentPos : null);
+      if (!inventory?.isOpen('p2')) cm.update(dt, elapsed, cs.initialized ? cs.currentPos : null);
+      else inventory.enforceProtection('p2');
       cs.update(dt, elapsed);
     },
     // the speedometer, every frame; `top` is the first player's speed meter's full scale for this mode
