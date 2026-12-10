@@ -1859,6 +1859,20 @@ body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 }
 .job-card .jc-btn.primary { background: #ffd36b; border-color: #ffd36b; color: #1b1b1b; }
 .job-card .jc-btn:disabled { opacity: 0.5; cursor: default; }
+/* at work (work-shift.js): the shift's time and pay, and the way out */
+.work-hud {
+  position: fixed; left: 50%; top: max(var(--edge), env(safe-area-inset-top)); transform: translateX(-50%); z-index: 55;
+  width: min(92vw, 380px); padding: 14px 18px 14px; color: var(--text); font: 400 14px/1.4 system-ui, sans-serif;
+  display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center;
+}
+.work-hud .wh-title { grid-column: 1 / -1; font-weight: 700; font-size: 16px; }
+.work-hud .wh-bar { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.work-hud .wh-fill { width: 0; height: 100%; background: linear-gradient(90deg, #6dd38a, #ffd36b); transition: width 0.2s linear; }
+.work-hud .wh-info { color: var(--text-2); }
+.work-hud .wh-leave {
+  padding: 7px 14px; border-radius: 9px; border: 1px solid rgba(255, 140, 140, 0.5); background: rgba(255, 90, 90, 0.16);
+  color: #ffd0d0; font: 600 13px system-ui, sans-serif; cursor: pointer;
+}
 body.hud-minimized .hud-bottom-left:has(#wallet) { opacity: 1; }
 body.hud-minimized .hud-bottom-left > :not(#wallet, #wanted-stars.show) { opacity: 0; }
 /* (and in clean view while the police are after the player, as they'd want to know) */

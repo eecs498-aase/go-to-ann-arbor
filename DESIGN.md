@@ -24,7 +24,8 @@ All of it is on foot (Walk mode).
   - Entry jobs (cashier, clerk, barista...) take almost anyone; skilled jobs (line cook, bartender, stylist...) want a few shifts of experience; the bank teller wants experience and a clean record.
   - Experience helps, crimes hurt, armed robbery fails a bank's background check, and nobody hires you while the police are after you.
   - Turned down, the card says why and you can't apply there again for a minute.
-- **Work a shift**: hired, `E` at that shop clocks in. Pay comes every 5 seconds while you stay within 8 m; a full 60 second shift pays a 25% bonus and counts on your résumé. Walking away clocks out with what was earned.
+- **Work a shift**: hired (or `E` at a shop that already employs you), you're taken inside the shop, into the room behind its glass. The camera watches from the sidewalk through the window while your character works on their own: walking between two stations and working at each (arms busy). A bar shows the shift's time and what you've earned; pay comes every 5 seconds. A full 40 second shift pays a 25% bonus and counts on your résumé.
+- **Leave early**: `Esc` (or the button) walks you out to the sidewalk with what you've earned so far, but your manager may fire you: a 30% chance, 15% more for each time you've left that job early before. Fired, the job is off your résumé's employers and you'd have to apply again.
 - **Busted**: when the police stop you and hand over the citation, half the wallet goes to the fine.
 
 ## How it fits the code
@@ -34,7 +35,9 @@ All of it is on foot (Walk mode).
   - `gun.js` (new): the pistol only: draw/holster, the aiming pose and recoil, firing, tracer and sound, knock-downs, people running from shots.
   - `rob-pedestrian.js` (new): hold-ups (they freeze with hands up, hand over cash, then run) and cash dropped by someone shot.
   - `rob-store.js` (new): holding up a shop.
-  - `jobs.js` (new): the jobs each kind of shop offers, being hired, and shifts.
+  - `jobs.js` (new): the jobs each kind of shop offers, being hired, paying a shift, and firing for leaving early.
+  - `work-shift.js` (new): the shift scene: inside the shop's room, the working walk and arm motion, the window camera (`cameraSystem.override`), the progress bar and Leave early.
+  - `controllers.js`: `person.working` holds the player out of walking and collision for the shift, on the shop's floor.
   - `resume.js` (new): the character's résumé (shifts worked, employers, record), kept between plays, and the hiring decision.
   - `job-application.js` (new): the "Help wanted" card: the job, your résumé, Apply, and the answer.
   - `pedestrians.js`: `PersonRig.aim` (arm out with the gun) and `handsUp` poses.

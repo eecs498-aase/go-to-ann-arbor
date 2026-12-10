@@ -55,7 +55,8 @@ export function shopFrontAt(x, z, r = 4.5) {
   }
   if (!best) return null;
   const { names = [], list = [] } = GEO.signs || {};
-  return { sign: best.sign, name: names[list[best.sign * 7 + 5]] || 'the shop', type: best.type, x: best.x, z: best.z };
+  return { sign: best.sign, name: names[list[best.sign * 7 + 5]] || 'the shop', type: best.type, x: best.x, z: best.z,
+    ux: best.ux, uz: best.uz, width: best.width, ground: best.record?.ground ?? null, polygon: best.polygon };
 }
 // every building's outline as it stands (buildings.js's colliders with a `polygon`), so a room is never set where a
 // neighbouring building's walls run through it (shop-interiors.js)

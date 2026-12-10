@@ -40,6 +40,7 @@ import { createRobStore } from './rob-store.js';
 import { createJobs } from './jobs.js';
 import { createResume } from './resume.js';
 import { createJobApplication } from './job-application.js';
+import { createWorkShift } from './work-shift.js';
 import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js';
 import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
 import { createFlyingTrees, TREE_OFF_DV } from './holidays.js';
@@ -1909,6 +1910,7 @@ async function initApp() {
     // with it)
     if (golf.active) golf.quit();
     if (fishing.active) fishing.quit();
+    jobs?.quit();
     p.fallen = null;
     // (and the computer judged afresh: see watchWork)
     save('slowWork', null);
@@ -2959,7 +2961,8 @@ async function initApp() {
     gun = createGun({ scene, cm, traffic, audio: audioSystem, notice });
     robPedestrian = createRobPedestrian({ cm, traffic, gun, money, resume, notice });
     robStore = createRobStore({ cm, traffic, gun, money, resume, notice });
-    jobs = createJobs({ cm, traffic, gun, money, resume, application: createJobApplication({ cm }), notice });  }
+    jobs = createJobs({ cm, traffic, gun, money, resume, notice,
+      application: createJobApplication({ cm }), workShift: createWorkShift({ cm, cameraSystem }) });  }
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));

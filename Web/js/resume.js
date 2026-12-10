@@ -13,7 +13,7 @@ const TIERS = {
 const CRIMES = { robbery: 'Robbery', storeRobbery: 'Armed robbery', assault: 'Assault' };
 
 function createResume() {
-  const blank = () => ({ shifts: {}, employers: {}, record: {} });
+  const blank = () => ({ shifts: {}, employers: {}, record: {}, leftEarly: {} });
   const r = Object.assign(blank(), load('resume') || {});
   const keep = () => save('resume', r);
 
@@ -24,6 +24,15 @@ function createResume() {
   function workedShift(title) { r.shifts[title] = (r.shifts[title] || 0) + 1; keep(); }
   function hire(sign, title, name) { r.employers[sign] = { title, name }; keep(); }
   const employerAt = (sign) => r.employers[sign] || null;
+  // left a shift early at `sign`: fired? (a 30% chance, 15% more for each time before; fired, they're no longer employed)
+  function leaveEarly(sign) {
+    const before = r.leftEarly[sign] || 0;
+    r.leftEarly[sign] = before + 1;
+    const fired = Math.random() < Math.min(0.85, 0.3 + 0.15 * before);
+    if (fired) { delete r.employers[sign]; delete r.leftEarly[sign]; }
+    keep();
+    return fired;
+  }
 
   // the lines of the résumé, for the card
   function lines() {
@@ -58,7 +67,7 @@ function createResume() {
     return { hired, chance, reason };
   }
 
-  return { crime, workedShift, hire, employerAt, lines, review, tierText: (t) => (TIERS[t] || TIERS.entry).says };
+  return { crime, workedShift, hire, employerAt, leaveEarly, lines, review, tierText: (t) => (TIERS[t] || TIERS.entry).says };
 }
 
 export { createResume };
