@@ -6,7 +6,7 @@
 // By day none come out, and any still about run off. Each kind of animal is a row of ANIMALS, so another (a skunk, a
 // goose) is one more row; each is built here from a few low-poly shapes and runs on four swinging legs.
 import * as THREE from 'three/webgpu';
-import { TOUCH_DEVICE } from './device-tier.js';
+import { vertexColor } from 'three/tsl';
 import { groundHeight } from './terrain.js';
 import { log, save, load } from '../lamp-game.js';
 
@@ -15,7 +15,7 @@ import { log, save, load } from '../lamp-game.js';
 const ANIMALS = [
   null,
   { level: 1, kind: 'raccoon', name: 'Raccoons', hp: 3, speed: 2.0, len: 0.55, shoulder: 0.28, girth: 0.2, head: 0.13, snout: 0.07,
-    ear: 0.045, tail: 0.3, tailR: 0.05, coat: 0x6f665c, belly: 0x8d857a, dark: 0x1b1a19, light: 0xd9d4cb, mask: true, rings: true, gait: 7.5 },
+    ear: 0.045, tail: 0.3, tailR: 0.05, coat: 0x544c44, belly: 0x6e665c, dark: 0x1b1a19, light: 0xd9d4cb, mask: true, rings: true, gait: 7.5 },
   { level: 2, kind: 'coyote', name: 'Coyotes', hp: 9, speed: 2.8, len: 0.95, shoulder: 0.58, girth: 0.26, head: 0.15, snout: 0.15,
     ear: 0.09, tail: 0.38, tailR: 0.06, coat: 0x9c8466, belly: 0xc9b89c, dark: 0x3b3128, light: 0xe2d8c6, mask: false, rings: false, gait: 5.2 },
   // the rare one: a black bear, one a night once enough are chased off; a slow walk and a short charge when close
@@ -40,6 +40,8 @@ const _col = new THREE.Color();
 // time it's drawn): fur lit and flat shaded, the town's low-poly look, and eyes that shine unlit. Each colour is in
 // the shape's own vertex colours, a copy of the shape for each colour.
 const furMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+// (a little of their own colour given back, so a grey raccoon on a dark street at night still reads; not a glow)
+furMat.emissiveNode = vertexColor().mul(0.22);
 const eyeMat = new THREE.MeshBasicNodeMaterial({ vertexColors: true });
 const mat = (hex, glow = 0) => ({ hex, glow });
 const geos = {
@@ -122,7 +124,9 @@ export class NightAnimals {
     this.setTime = setTime;
     this.busy = busy || (() => false);
     this.onChange = onChange;
-    this.cap = TOUCH_DEVICE ? 6 : 12;
+    this.cap = 12; // (desktop only for now: one cap for every device)
+    // every body built up front, before any is shown: as many of each kind as can be out at once (the bear one)
+    this.pool = ANIMALS.map((a) => (a ? Array.from({ length: a.boss ? 1 : this.cap }, () => buildAnimal(a)) : null));
     this.list = []; // the animals about: { a (its row), x, z, yaw, hp, body, phase, fleeing, gone }
     this.balls = [];
     this.score = 0;
@@ -262,7 +266,8 @@ export class NightAnimals {
   spawn(x, z, level = 1) {
     const a = ANIMALS[level] || ANIMALS[1];
     if (this.list.length >= this.cap && !a.boss) return null;
-    const body = buildAnimal(a);
+    const body = this.pool[a.level].pop() || buildAnimal(a);
+    body.group.scale.setScalar(1);
     const an = { a, x, z, yaw: 0, hp: a.hp, phase: Math.random() * 6, wobble: Math.random() * 10, fleeing: 0, size: 1,
       speed: a.speed * (0.85 + Math.random() * 0.3), body };
     body.group.position.set(x, this.ground(x, z), z);
@@ -378,7 +383,7 @@ export class NightAnimals {
         an.yaw = Math.atan2(-dx, -dz);
         speed = a.speed * 1.6;
         if (an.fleeing > 1.6) an.size = Math.max(0, an.size - dt * 2.5);
-        if (an.size <= 0) { b.group.removeFromParent(); this.list.splice(i, 1); continue; }
+        if (an.size <= 0) { this.putAway(an); this.list.splice(i, 1); continue; }
       } else {
         an.wobble += dt;
         // a scurry: dashes and pauses, weaving a little
@@ -437,6 +442,33 @@ export class NightAnimals {
     if (this.ballMesh.instanceColor) this.ballMesh.instanceColor.needsUpdate = true;
   }
 
+  // a body gone back to the pool, its paint washed off
+  putAway(an) {
+    const b = an.body;
+    b.group.removeFromParent();
+    for (let i = b.group.children.length - 1; i >= 0; i--) if (b.group.children[i].userData.paint) b.group.remove(b.group.children[i]);
+    this.pool[an.a.level].push(b);
+  }
+
+  // one of each shader this draws, in meshes of their own made only to compile ahead of the first night (main.js
+  // compileLater, detached: it disposes their shapes after)
+  *toPrepare() {
+    const one = (geo, m) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; o.position.set(0, -1000, 0); o.updateMatrixWorld(); return o; };
+    const g = geos.ball.clone();
+    g.setAttribute('color', colouredGeo(geos.ball, 0xffffff).attributes.color.clone());
+    yield one(g, furMat);
+    const e = geos.ball.clone();
+    e.setAttribute('color', colouredGeo(geos.ball, 0xffffff).attributes.color.clone());
+    yield one(e, eyeMat);
+    for (const im of [this.ballMesh, this.splats]) {
+      const o = new THREE.InstancedMesh(im.geometry.clone(), im.material, 1);
+      o.setMatrixAt(0, _m.makeTranslation(0, -1000, 0));
+      o.setColorAt(0, _col.set(0xffffff));
+      o.updateMatrixWorld();
+      yield o;
+    }
+  }
+
   // where a ball bursts: on an animal a blob of paint that stays on it, on the ground a splat
   splatted(b, an) {
     // a soft thud where it bursts (the game's own collision sound, audio-system.js cue)
@@ -445,6 +477,7 @@ export class NightAnimals {
       const body = an.body.group;
       if (body.children.length > 40) return;
       const blob = mesh(geos.ball, mat(b.paint));
+      blob.userData.paint = true;
       body.worldToLocal(_v.set(b.x, b.y, b.z));
       // on the body's skin rather than in the air beside it
       const r = an.a.girth * 0.9, hy = Math.min(Math.max(_v.y, an.a.shoulder * 0.4), an.a.shoulder + 0.1);
@@ -487,6 +520,14 @@ export class NightAnimals {
       spawnBoss(d = 12) { self.bossDone = true; return self.spawnNear(d, 3) ? self.list.length - 1 : -1; },
       get minimapDots() { return self.mapDots; },
       get balls() { return self.balls.length; },
+      // test helpers: every animal put away at once, and where one is on the screen (CSS pixels)
+      clear() { for (const an of self.list) self.putAway(an); self.list.length = 0; },
+      screenOf(i = 0) {
+        const an = self.list.filter((x) => !x.fleeing)[i];
+        if (!an) return null;
+        const v = new THREE.Vector3(an.x, an.gy + an.a.shoulder * 0.6, an.z).project(self.cameraSystem.camera), r = self.canvas.getBoundingClientRect();
+        return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+      },
       debug() {
         const c = self.cameraSystem.camera, p = self.cm.entities.person.position, d = c.getWorldDirection(new THREE.Vector3());
         return { player: [p.x, p.y, p.z], cam: [c.position.x, c.position.y, c.position.z], dir: [d.x, d.y, d.z], groupVisible: self.group.visible, children: self.group.children.length };

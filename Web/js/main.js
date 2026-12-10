@@ -3869,6 +3869,8 @@ async function initApp() {
         compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
         // and the squirrels' and the deer's skinned bodies (animals.js; none on the Xbox)
         if (!XBOX && animalsPart.made?.toPrepare) compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
+        // and the night animals, their paintballs and splats (night-animals.js), before the first night
+        compileLater([nightAnimals.toPrepare()], { detached: true, what: 'night animals' });
         audioSystem.ready = true;
         // Lamp: the Mac app lets the page play sound unasked, so the city is heard as it appears, not at the first key
         audioSystem.unlock();

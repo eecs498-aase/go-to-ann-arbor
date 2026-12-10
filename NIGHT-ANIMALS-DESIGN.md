@@ -30,10 +30,14 @@ Hackathon 3 design, EECS 498, Dec 10 2026. This replaces the zombie design of th
 | night test | `lightingSystem.lookId === 'midnight'`, as main.js already uses for the night sounds |
 | `Web/js/city-map.js` | a dot per animal on the minimap, drawn where the police cruiser's dot is (`drawAnimal`) |
 | `Web/css/style.css` | `.animals-line`, copying the `.golf-line` look |
-| helpers reused | the walking ground `cm.getGroundHeight(x, z, 'person')` (controllers.js, roads and decks), `groundHeight` (terrain.js) as a fallback, `showNotice` (main.js), `save`/`load` (lamp-game.js), `TOUCH_DEVICE` (device-tier.js) |
+| helpers reused | the walking ground `cm.getGroundHeight(x, z, 'person')` (controllers.js, roads and decks), `groundHeight` (terrain.js) as a fallback, `showNotice` (main.js), `save`/`load` (lamp-game.js) |
 
 Bodies are built in code from low-poly three.js shapes (body, head, snout, ears, four legs on hip
-and shoulder pivots for a run cycle, tail). No textures, no downloaded models.
+and shoulder pivots for a run cycle, tail). No textures, no downloaded models. Every body is built
+up front into a pool (12 raccoons, 12 coyotes, 1 bear) and reused, and all colours share two
+materials (lit fur with a slight lift of its own colour so it reads at night, and unlit eyes), so
+their shaders are compiled with the game's own `compileLater` (main.js) a few seconds into play,
+before the first night: nothing is built or compiled mid-chase.
 
 ## State
 
@@ -70,8 +74,7 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 - `update()` starts with a cheap check: not night, nothing about, nothing in the air, return.
 - New animals only at night and on foot (`cm.activeMode === 'person'`), never while golfing or
   fishing. Waves grow slowly: 2 about at first, one more for each 3 chased off, a new one every
-  2.5 to 5 s while there is room. Cap 12 about, 6 on a touch device (`TOUCH_DEVICE` in device-tier.js: phones and tablets,
-  an iPad included, and a Mac with a touch screen).
+  2.5 to 5 s while there is room. Cap 12 about, the same on every device.
 - Not night: none new; those about run off and vanish within about 2 s.
 - In a car, on a bike, flying or paddling: animals keep coming at the player's position, none new
   come out, and the gun is foot only.
@@ -95,6 +98,8 @@ growl was added: the game has no animal sound to reuse.
 
 ## Out of scope
 
+Desktop only for now: Chrome with keyboard and mouse. No touch input, phone layout or low-memory
+tiers (what already works there is left as it is).
 Other animals beyond the table, multiplayer, pointer lock, downloaded assets, changes to map data
 or the three.js copies, refactors of existing code. Wall splats were left out: the game has no
 ray test against walls, so splats land on the ground and on the animals only.
