@@ -197,7 +197,7 @@ class CityAudioSources {
 
     for (let i = 0; i < this.players.length; i++) {
       const entity = this.players[i];
-      if (entity.mesh.visible === false || aboveGround(entity.position) < -0.05) continue;
+      if (entity.type === 'squirrel' || entity.mesh.visible === false || aboveGround(entity.position) < -0.05) continue;
       const { x, y, z } = entity.position;
       const player = entity === active;
       if (entity.type === 'person') {

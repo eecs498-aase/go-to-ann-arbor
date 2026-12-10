@@ -10,6 +10,8 @@ import { fsr1 } from 'three/addons/tsl/display/FSR1Node.js';
 import { createPostProcessing } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
+import { SquirrelMissions } from './squirrel-missions.js';
+import { syncSquirrelClimb, clearSquirrelMeals } from './player-squirrel.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
 import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
 import { buildKayakLaunches } from './kayak-launches.js';
@@ -1099,6 +1101,7 @@ async function initApp() {
   }
   // Where each way of getting around starts, a view of the city at each (heading 0 faces south, PI north)
   const SCENIC_STARTS = {
+    squirrel: { x: 851, z: 242, heading: Math.atan2(797 - 851, 23 - 242) },
     // on the Diag, looking up Ingalls Mall to Burton Tower and Hill Auditorium
     person: { x: 845, z: 242, heading: Math.atan2(797 - 845, 23 - 242) },
     // Main St at William, in the northbound lane, looking up downtown's shopfronts
@@ -1234,6 +1237,9 @@ async function initApp() {
   // a camera kept from an earlier run takes this tier's reach (the Xbox's is shorter: device-tier.js)
   if (keptCamera.far !== (TIER.far || 60000)) { keptCamera.far = TIER.far || 60000; keptCamera.updateProjectionMatrix(); }
   const cameraSystem = new CameraSystem(renderer.domElement, controllerManager, keptCamera);
+  const squirrelMissions = new SquirrelMissions({ scene, cm: controllerManager, cameraSystem, notice: (text, secs) => showNotice(text, secs) });
+  controllerManager.squirrelPeople = trafficSystem.peds;
+  controllerManager.squirrelStudent = () => squirrelMissions.wasActive && squirrelMissions.phase !== 'complete' ? squirrelMissions.student : null;
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
@@ -1425,6 +1431,7 @@ async function initApp() {
   // Initialize static world matrices once, including the chunks and shadow proxies created above.
   // Crowd, tree and building-detail animation changes instance/pose buffers, not Object3D transforms.
   const dynamicRoots = [
+    squirrelMissions.group,
     trafficSystem.group,
     highwayTraffic.group,
     railways.group.getObjectByName('Trains'),
@@ -1581,7 +1588,7 @@ async function initApp() {
   const elControlsHint = document.getElementById('hud-controls-hint');
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
-      const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
+      const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak', 'squirrel'];
       travelBy(modes[(modes.indexOf(controllerManager.activeMode) + step + modes.length) % modes.length]);
     },
     onCycleCamera: cycleCamera,
@@ -1626,6 +1633,9 @@ async function initApp() {
   // Lamp's pad). It shows the half for what the player is holding, named and drawn by Lamp's runtime.
   const orbit = { keys: ['Drag'], pad: [STICK.RIGHT], does: 'Orbit' };
   const controlHints = {
+    squirrel: [{ keys: ['KeyW', 'KeyS'], does: 'Scurry / Climb' }, { keys: ['KeyA', 'KeyD'], does: 'Turn / Circle' },
+      { pad: [STICK.LEFT], does: 'Scurry / Climb' }, { keys: ['ShiftLeft'], pad: [BUTTON.RSTICK], does: 'Sprint' },
+      { keys: ['Space'], pad: [BUTTON.A], does: 'Jump / Tree glide' }, orbit],
     person: [{ keys: ['KeyW', 'KeyS'], does: 'Walk' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
       { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
@@ -1655,7 +1665,7 @@ async function initApp() {
     { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }];
   // Getting in and out, in every mode
   for (const [mode, hints] of Object.entries(controlHints)) {
-    hints.push({ keys: ['KeyF'], pad: [BUTTON.X], does: mode === 'person' ? '' : 'Get out', getOut: mode !== 'person', getIn: mode === 'person' });
+    if (mode !== 'squirrel') hints.push({ keys: ['KeyF'], pad: [BUTTON.X], does: mode === 'person' ? '' : 'Get out', getOut: mode !== 'person', getIn: mode === 'person' });
     // View: into the toolbar (gamepad-controls.js)
     hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
   }
@@ -1733,7 +1743,7 @@ async function initApp() {
   }
 
   // Top speeds in mph (controllers.js caps them at 8.2, 36, 19 & 52 m/s): full scale of the speed meter
-  const topSpeedMph = { person: 18, car: 160, cyclist: 28, helicopter: 167, kayak: 12 };
+  const topSpeedMph = { squirrel: 17, person: 18, car: 160, cyclist: 28, helicopter: 167, kayak: 12 };
 
   // The gear and revs on the dial in a car come from the same gearbox as the engine sound (gearbox.js), fed the
   // road speed and a throttle worked out from how fast the speed is changing: R in reverse, N at rest
@@ -1834,6 +1844,7 @@ async function initApp() {
     selectingMode = true;
     try { controllerManager.setMode(mode); } finally { selectingMode = false; }
     showMode(mode);
+    if (mode === 'squirrel') { cameraSystem.resetOrbit(); selectCamera('chase', true); }
 
     // If currently on a static scenic camera, switch to 3rd-Person Chase so user sees their selected character/vehicle
     const currentCam = cameraSystem.getActivePreset();
@@ -1863,7 +1874,7 @@ async function initApp() {
     renderControlHints(mode);
   }
 
-  // 1 to 5 (the mode buttons, the bumpers): another way of getting around starts at its own view of the city, unless
+  // 1 to 6 (the mode buttons, the bumpers): another way of getting around starts at its own view of the city, unless
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
     const cm = controllerManager;
@@ -1889,6 +1900,8 @@ async function initApp() {
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
+    squirrelMissions.reset();
+    clearSquirrelMeals(controllerManager.entities.squirrel);
     const cm = controllerManager;
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -2154,6 +2167,7 @@ async function initApp() {
     if (mapSystem.isFullMapOpen) return;
     const cm = controllerManager;
     const was = cm.activeMode;
+    if (was === 'squirrel') return;
     cm.traffic = trafficSystem;
     // a bus: on at a stop, where its driver waits for the player, and off at the next one
     const p = cm.entities.person;
@@ -3005,7 +3019,7 @@ async function initApp() {
         travelBy('kayak');
         break;
       case 'Digit6':
-        selectCamera('chase', true);
+        travelBy('squirrel');
         break;
       case 'Digit7':
         selectCamera('action', true);
@@ -3562,6 +3576,7 @@ async function initApp() {
       waterSplash.update(dt, cameraSystem.camera);
     }
     cameraSystem.update(dt, elapsed);
+    squirrelMissions.update(dt, elapsed, mapSystem.isFullMapOpen);
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
@@ -3757,6 +3772,8 @@ async function initApp() {
       }
     }
     // Traffic collisions can move the player after controller updates; finalize moving hierarchies here.
+    syncSquirrelClimb(controllerManager);
+    if (split.drawn) syncSquirrelClimb(split.second.cm);
     for (const root of dynamicRoots) root.updateMatrixWorld();
     mark('culling');
 
@@ -4026,7 +4043,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); squirrelMissions.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

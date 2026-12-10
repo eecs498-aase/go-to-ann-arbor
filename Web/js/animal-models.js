@@ -569,6 +569,20 @@ function poseSquirrel(bones, p) {
   r('tail4').x = -0.25 * g + 0.15 * sit + wave(4) * 0.55;
   r('tail2').z = 0.06 * Math.sin(t * 1.3 + p.seed) * (1 - g);
 
+  // The player can glide after a tree leap; wildlife poses default to zero glide.
+  const glide = Math.max(0, Math.min(1, p.glide || 0));
+  if (glide > 0) {
+    for (const [side, k] of [['L', 1], ['R', -1]]) {
+      r('shoulder' + side).z += k * 1.15 * glide;
+      r('thigh' + side).z += k * 0.7 * glide;
+      r('elbow' + side).x *= 1 - glide;
+      r('hand' + side).x *= 1 - glide;
+    }
+    for (const [bone, angle] of [['tail0', 0.45], ['tail1', -0.15], ['tail2', -0.65], ['tail3', -0.5], ['tail4', -0.25]]) {
+      r(bone).x += (angle - r(bone).x) * glide;
+    }
+  }
+
   return (0.03 + 0.03 * g) * Math.pow(stretch, 0.8) - 0.022 * sit;
 }
 

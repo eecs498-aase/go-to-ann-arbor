@@ -84,10 +84,26 @@ class CameraSystem {
     this.followLookOffset = new THREE.Vector3();
     this.followBaseY = 0;
     this.smoothedSpeed = 0;
+    this.squirrelGlide = 0;
     this._desiredPos = new THREE.Vector3();
     this._desiredLook = new THREE.Vector3();
 
     this.bindPointerControls();
+    controllerManager.squirrelJumpHeading = () => this.squirrelLeapHeading();
+  }
+
+  squirrelLeapHeading() {
+    const entity = this.controllerManager.entities.squirrel;
+    if (!['chase', 'action', 'pov'].includes(this.activePresetId)) return entity.heading;
+    const look = this._squirrelLeapLook ??= new THREE.Vector3();
+    this.camera.getWorldDirection(look);
+    if (Math.hypot(look.x, look.z) < 0.01) return entity.heading;
+    const heading = Math.atan2(look.x, look.z);
+    // Rebase orbit to preserve its world direction as the squirrel takes the new heading.
+    this.orbitYawOffset += entity.heading - heading;
+    this.userOrbitTimer = 0.9;
+    this.followEntity = null;
+    return heading;
   }
 
   bindPointerControls() {
@@ -188,6 +204,7 @@ class CameraSystem {
     this.isDragging = false;
     this.resetOrbit();
     this.smoothedSpeed = 0;
+    this.squirrelGlide = 0;
     this.followEntity = null;
     this.followOffset.set(0, 0, 0);
     this.followLookOffset.set(0, 0, 0);
@@ -569,7 +586,7 @@ class CameraSystem {
     let clear = 1;
     const parking = cm.parking;
     if (cm.solidAt && entity.type !== 'helicopter' && !(parking && parking.inside(entity.position.x, entity.position.z))) {
-      const hx = entity.position.x, hy = entity.position.y + 1.2, hz = entity.position.z;
+      const hx = entity.position.x, hy = entity.position.y + (entity.type === 'squirrel' ? 0.2 : 1.2), hz = entity.position.z;
       const dx = this.currentPos.x - hx, dy = this.currentPos.y - hy, dz = this.currentPos.z - hz;
       // a sample every meter or so, and the camera's own spot last
       const n = Math.max(3, Math.min(10, Math.ceil(Math.hypot(dx, dz))));
@@ -580,7 +597,7 @@ class CameraSystem {
     }
     this.wallPull = clear < (this.wallPull ?? 1) ? clear : (this.wallPull ?? 1) + (clear - (this.wallPull ?? 1)) * (1 - Math.exp(-dt * 2.5));
     if (this.wallPull >= 0.999) return;
-    const hy = entity.position.y + 1.2, k = this.wallPull;
+    const hy = entity.position.y + (entity.type === 'squirrel' ? 0.2 : 1.2), k = this.wallPull;
     this.currentPos.set(
       entity.position.x + (this.currentPos.x - entity.position.x) * k,
       hy + (this.currentPos.y - hy) * k,
@@ -671,6 +688,9 @@ class CameraSystem {
     // slows down); speedLag is about how far their former world-space smoothing left them trailing at 60 FPS
     this.smoothedSpeed += (Math.abs(entity.speed) - this.smoothedSpeed) * (1 - Math.exp(-dt * 3.0));
     const speedLag = this.smoothedSpeed * 0.1;
+    // Ease into a wider landing view, then settle back into the original rear chase.
+    const glideTarget = entity.type === 'squirrel' && entity.gliding ? 1 : 0;
+    this.squirrelGlide += (glideTarget - this.squirrelGlide) * (1 - Math.exp(-dt * 3.5));
 
     // looking back (X, the left stick's click, held: controllers.js keys.lookBack): every follow view turned to see
     // what's behind, at once (a glance, not a pan), and back as it's let go
@@ -683,6 +703,8 @@ class CameraSystem {
 
     if (this.updateOverride(dt)) return;
     if (this.updateJumpCam(entity, dt)) return;
+    const near = entity.type === 'squirrel' ? 0.04 : 0.35;
+    if (this.camera.near !== near) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
     if (this.updateFlyover(dt)) return;
     if (this.updateSwingCam(entity, dt)) return;
 
@@ -692,8 +714,9 @@ class CameraSystem {
         // backing up it rises and pulls back over the trailer's end to show where it's going (rigChase)
         if (entity.trailer?.placed) { this.rigChase(entity, dt, back); break; }
         // (back a little further on a car's nitrous, as it pulls away from the view)
-        const dist = entity.chaseDistance * this.zoomMultiplier * (1 + Math.min(0.25, this.smoothedSpeed * 0.01) + (entity.nos?.on || 0) * 0.1);
-        const height = entity.chaseHeight * this.zoomMultiplier + Math.sin(this.orbitPitchOffset) * dist * 0.85;
+        const glide = entity.type === 'squirrel' ? this.squirrelGlide : 0;
+        const dist = entity.chaseDistance * this.zoomMultiplier * (1 + glide * 0.75) * (1 + Math.min(0.25, this.smoothedSpeed * 0.01) + (entity.nos?.on || 0) * 0.1);
+        const height = (entity.chaseHeight + glide * 0.75) * this.zoomMultiplier + Math.sin(this.orbitPitchOffset) * dist * 0.85;
         const horizDist = Math.cos(this.orbitPitchOffset) * dist + speedLag;
 
         desiredPos.set(
@@ -702,19 +725,19 @@ class CameraSystem {
           entity.position.z - Math.cos(totalYaw) * horizDist
         );
 
-        const lookUpBias = entity.type === 'helicopter' ? 0.2 : (entity.type === 'car' ? 0.52 : 1.55);
+        const lookUpBias = entity.type === 'squirrel' ? 0 : entity.type === 'helicopter' ? 0.2 : (entity.type === 'car' ? 0.52 : 1.55);
         desiredLook.set(
-          entity.position.x + Math.sin(ahead) * 5.2,
-          entity.position.y + entity.cameraTargetOffset.y + lookUpBias + (this.lookUp || 0),
-          entity.position.z + Math.cos(ahead) * 5.2
+          entity.position.x + Math.sin(ahead) * (entity.type === 'squirrel' ? 0.45 + glide * 1.6 : 5.2),
+          entity.position.y + entity.cameraTargetOffset.y - glide * 0.2 + lookUpBias + (this.lookUp || 0),
+          entity.position.z + Math.cos(ahead) * (entity.type === 'squirrel' ? 0.45 + glide * 1.6 : 5.2)
         );
         break;
       }
 
       case 'action': {
-        const sideOffset = entity.type === 'car' ? 2.65 : (entity.type === 'helicopter' ? 4.2 : 0.95);
-        const backDist = (entity.type === 'car' ? 3.6 : (entity.type === 'helicopter' ? 8.5 : 2.8)) + speedLag;
-        const lowY = entity.type === 'helicopter' ? entity.position.y + 1.2 : entity.position.y + 0.92;
+        const sideOffset = entity.type === 'squirrel' ? 0.5 : entity.type === 'car' ? 2.65 : (entity.type === 'helicopter' ? 4.2 : 0.95);
+        const backDist = (entity.type === 'squirrel' ? 1.1 : entity.type === 'car' ? 3.6 : (entity.type === 'helicopter' ? 8.5 : 2.8)) + speedLag;
+        const lowY = entity.type === 'squirrel' ? entity.position.y + 0.4 : entity.type === 'helicopter' ? entity.position.y + 1.2 : entity.position.y + 0.92;
 
         desiredPos.set(
           entity.position.x - Math.sin(ahead) * backDist + Math.cos(ahead) * sideOffset,
@@ -722,9 +745,9 @@ class CameraSystem {
           entity.position.z - Math.cos(ahead) * backDist - Math.sin(ahead) * sideOffset
         );
         desiredLook.set(
-          entity.position.x + Math.sin(ahead) * 3.2,
-          entity.position.y + 1.05,
-          entity.position.z + Math.cos(ahead) * 3.2
+          entity.position.x + Math.sin(ahead) * (entity.type === 'squirrel' ? 0.4 : 3.2),
+          entity.position.y + (entity.type === 'squirrel' ? 0.18 : 1.05),
+          entity.position.z + Math.cos(ahead) * (entity.type === 'squirrel' ? 0.4 : 3.2)
         );
         break;
       }
@@ -732,6 +755,7 @@ class CameraSystem {
       case 'pov': {
         let fwdOffset = 0.35;
         let eyeY = 1.68;
+        if (entity.type === 'squirrel') { fwdOffset = 0.16; eyeY = 0.13; }
         if (entity.type === 'car') {
           fwdOffset = 0.55;
           eyeY = 1.52;
