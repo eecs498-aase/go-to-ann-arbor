@@ -1,3 +1,4 @@
+import { student } from './backpack-quest.js';
 import { GEO } from './city-geodata.js';
 import {
   ROADS,
@@ -680,6 +681,30 @@ function findRoute(fx, fz, tx, tz) {
 }
 
 // GPS route from the player to the waypoint (world points, `findRoute`): maize on a dark casing
+function drawBackpackQuest(ctx, quest, position, toX, toY, bounds) {
+  if (!quest) return;
+  const target = quest.destination;
+  if (target) {
+    drawRoute(ctx, [position, target], toX, toY, 3);
+    drawWaypoint(ctx, toX(target.x), toY(target.z), 5);
+  }
+  if (!quest.studentMarked) return;
+  let x = toX(student.x), y = toY(student.z);
+  if (bounds) {
+    const divisor = Math.max(1, Math.abs(x) / bounds.x, Math.abs(y) / bounds.y);
+    x /= divisor; y /= divisor;
+  }
+  ctx.save();
+  ctx.fillStyle = '#ffcb05';
+  ctx.strokeStyle = '#17202a';
+  ctx.lineWidth = 3;
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeText('!', x, y - 5);
+  ctx.fillText('!', x, y - 5);
+  ctx.restore();
+}
+
 function drawRoute(ctx, pts, toX, toY, width) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -1740,6 +1765,8 @@ class CityMapSystem {
     }
 
 
+    drawBackpackQuest(ctx, this.backpackQuest, ent.position, toX, toY, { x: w * .44, y: h * .40 });
+
     // Camera FOV Cone & Player Arrow at center (0, 0)
     const look = r.cameraSystem.currentLookAt, from = r.cameraSystem.currentPos;
     const camAngle = Math.atan2(look.x - from.x, look.z - from.z);
@@ -1853,6 +1880,7 @@ class CityMapSystem {
     }
 
 
+    drawBackpackQuest(ctx, this.backpackQuest, ent.position, toX, toY);
     // Road work: an orange diamond at each closed block
     for (const site of this.workSites || []) {
       const sx = toX(site.x), sy = toY(site.z);
