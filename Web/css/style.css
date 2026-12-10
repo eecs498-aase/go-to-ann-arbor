@@ -130,6 +130,22 @@ kbd {
   cursor: grabbing;
 }
 
+#paintball-reticle {
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #15212b;
+  pointer-events: none;
+}
+
+body.split #paintball-reticle { left: 25%; }
+
 /* Soft scrims behind the HUD: keep small type legible over a bright midday street */
 body::before,
 body::after {

@@ -3232,7 +3232,7 @@ class ThirdPersonControllerManager {
         else if (p.swimming) p.rig.swim(dt, p.position.x, (waterLevel(p.position.x, p.position.z) ?? p.position.y + 1) + Math.min(0, p.position.y + 1 - (waterLevel(p.position.x, p.position.z) ?? p.position.y + 1)), p.position.z, p.heading, Math.min(1, Math.abs(p.speed) / 1.8));
         else if (!p.fallen) {
           p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, jumpAir);
-          if (this.paintball && this.isFreeWalking()) this.paintball.pose(p);
+          if (this.paintball && this.isFreeWalking()) this.paintball.pose(p, dt);
         }
         p.crowd.begin();
         p.crowd.add(p.rig, 0);
@@ -4021,15 +4021,25 @@ class ThirdPersonControllerManager {
     }
     // in water over their head they swim: slower, turning slower, held at the surface; out where it's shallow again
     const swimming = !!p.swimming;
-    const maxSpeed = swimming ? 2.6 : 8.2;
+    const aiming = this.paintball?.aiming && this.isFreeWalking();
+    const maxSpeed = swimming ? 2.6 : aiming ? 3.4 : 8.2;
     const turnRate = swimming ? 1.7 : 2.6;
 
     let targetSpeed = 0;
     if (this.keys.forward) targetSpeed = maxSpeed * this.keys.forward;
     else if (this.keys.backward) targetSpeed = -maxSpeed * 0.65 * this.keys.backward;
 
-    if (this.keys.left) p.heading += turnRate * dt * this.keys.left;
-    if (this.keys.right) p.heading -= turnRate * dt * this.keys.right;
+    let strafe = 0;
+    if (aiming) {
+      p.heading = this.paintball.yaw;
+      strafe = (this.keys.left || 0) - (this.keys.right || 0);
+      const scale = Math.max(1, Math.hypot(targetSpeed / maxSpeed, strafe));
+      targetSpeed /= scale;
+      strafe *= maxSpeed / scale;
+    } else {
+      if (this.keys.left) p.heading += turnRate * dt * this.keys.left;
+      if (this.keys.right) p.heading -= turnRate * dt * this.keys.right;
+    }
 
     const accelerating = Math.abs(targetSpeed) > Math.abs(p.speed) && p.speed * targetSpeed >= 0;
     const acceleration = accelerating ? 5.5 * Math.abs(targetSpeed) / maxSpeed : 12;
@@ -4043,8 +4053,8 @@ class ThirdPersonControllerManager {
     p.prevZ = prevZ;
     const sinH = Math.sin(p.heading);
     const cosH = Math.cos(p.heading);
-    const nextX = prevX + sinH * p.speed * dt;
-    const nextZ = prevZ + cosH * p.speed * dt;
+    const nextX = prevX + (sinH * p.speed + cosH * strafe) * dt;
+    const nextZ = prevZ + (cosH * p.speed - sinH * strafe) * dt;
     p.position.x = nextX;
     p.position.z = nextZ;
     this.resolveHorizontalCollision(p.position, 0.48, null, p);

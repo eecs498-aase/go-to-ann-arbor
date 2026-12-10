@@ -96,7 +96,7 @@ class CameraSystem {
     canvas.style.touchAction = 'none';
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || pointers.size >= 2) return;
+      if (document.pointerLockElement === canvas || e.button !== 0 || pointers.size >= 2) return;
       // Only two touch pointers may share a gesture; mouse and pen drags stay independent.
       if (pointers.size && (e.pointerType !== 'touch' || pointers.values().next().value.type !== 'touch')) return;
       e.preventDefault();
@@ -652,6 +652,30 @@ class CameraSystem {
     const entity = this.controllerManager.getActiveEntity();
     const desiredPos = this._desiredPos;
     const desiredLook = this._desiredLook;
+    const paintball = this.controllerManager.paintball;
+    if (paintball?.aiming) {
+      if (this.aimFov == null) {
+        this.aimFov = this.baseFov ?? this.camera.fov;
+        this.setFov(49);
+        this.wallPull = 1;
+      }
+      const { x, y, z } = entity.position;
+      const sin = Math.sin(paintball.yaw), cos = Math.cos(paintball.yaw);
+      const height = 1.54 + Math.max(0, -paintball.pitch) * 0.65;
+      this.currentPos.set(x - sin * 1.85 - cos * 0.54, y + height, z - cos * 1.85 + sin * 0.54);
+      this.pullClear(entity, dt);
+      const flat = Math.cos(paintball.pitch);
+      this.currentLookAt.copy(this.currentPos).add(desiredLook.set(sin * flat, Math.sin(paintball.pitch), cos * flat));
+      this.camera.position.copy(this.currentPos);
+      this.camera.lookAt(this.currentLookAt);
+      this.controllerManager.viewInside = false;
+      return;
+    }
+    if (this.aimFov != null) {
+      this.setFov(this.getActivePreset().fov ?? this.aimFov);
+      this.aimFov = null;
+      this.followEntity = null;
+    }
 
     if (this.userOrbitTimer > 0 && !this.isDragging) {
       this.userOrbitTimer = Math.max(0, this.userOrbitTimer - dt);
