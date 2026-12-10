@@ -38,6 +38,7 @@ import {
   TAIL_ROTOR
 } from './helicopter.js';
 import { PersonCrowd, PersonRig, PEDESTRIAN_DIVE_DURATION, PERSON_BONES } from './pedestrians.js';
+import { PlayerCharacter, createCostume } from './characters.js';
 import { HEADLIGHTS, createVehicleHeadlight, placeVehicleHeadlight } from './vehicle-lights.js';
 import { SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepSpecial, liftAction, liftStep, reseatLift, bladeShove, specialsToPrepare } from './special-vehicles.js';
 import { bryantParkLawn } from './landmarks.js';
@@ -256,6 +257,10 @@ const TRAIN_STEP_DOWN = 3;
 const CHUTE_HEIGHT = 7;
 // The helicopter's ceiling: high enough for a long skydive (about half a minute of free fall); audio-sources.js has it too
 const HELI_CEILING = 1500;
+// An angel's flight (m/s): up, down, the glide with neither held, and across; and how high above the ground it goes
+const FLIGHT = { rise: 8, sink: 10, glide: 1.6, speed: 16, ceiling: 150 };
+// Changed back to someone who can't fly higher than this (m) up, they come down under the parachute
+const CHUTE_FROM = 8;
 // The player as they look on foot, on the bike and in the kayak alike (pedestrians.js: the seed dresses them)
 const PLAYER_LOOK = { seed: 4.2, scale: 1.0, girth: 1.02, hair: 0.18 };
 
@@ -634,6 +639,7 @@ class ThirdPersonControllerManager {
       up: ['Space', 'KeyE'],
       down: ['KeyQ', 'KeyC'],
       lookBack: ['KeyX'],
+      power: ['KeyZ'],
       boost: ['ShiftLeft', 'ShiftRight']
     };
     const actionsByCode = new Map(Object.entries(bindings).flatMap(([action, codes]) => codes.map((code) => [code, action])));
@@ -930,9 +936,11 @@ class ThirdPersonControllerManager {
     root.name = 'PlayerPerson';
 
     // One skinned person, posed in world space every frame by its rig (walk, run, turn, jump)
-    const crowd = new PersonCrowd(1, { farDistance: Infinity });
+    const costume = createCostume();
+    const crowd = new PersonCrowd(1, { farDistance: Infinity, costume });
     crowd.meshes.forEach((m) => this.scene.add(m));
     const rig = new PersonRig({ ...PLAYER_LOOK, armSwing: 1.0 });
+    this.character = new PlayerCharacter(this.scene, costume);
 
     // Soft Under-Foot Contact Shadow (AO)
     const shadowGeo = new THREE.PlaneGeometry(0.85, 0.85);
@@ -2756,6 +2764,8 @@ class ThirdPersonControllerManager {
       // a trailer's ramp's edge is a wall to a car beside it, not to one up on it with a wheel or two over the edge
       if (carEntity && c.rampSide && this.onTrailerRamp(pos.x, pos.z, pos.y, sinH, cosH)) continue;
       if (mode === 'person' && this._personStanding?.has(c)) continue;
+      // flying over it
+      if (mode === 'person' && entity?.flying && pos.y > c.maxY) continue;
       // a parked car is a body of its own: the two trade momentum, and it's shoved along and spun (parked-cars.js)
       if (carEntity && c.parked && this.parkedCars) {
         // (its box first: most of those gathered are metres away)
@@ -3242,6 +3252,11 @@ class ThirdPersonControllerManager {
           p._charHidden = true;
         }
       }
+    }
+
+    if (p) {
+      this.character.update(dt, p, !p._charHidden && this.activeMode === 'person' && !p.riding && !p.onBus, !!this.keys.power);
+      if (this.character.breathing) this.scorch(p);
     }
 
     const b = this.entities.cyclist;
@@ -4012,7 +4027,7 @@ class ThirdPersonControllerManager {
     }
     // in water over their head they swim: slower, turning slower, held at the surface; out where it's shallow again
     const swimming = !!p.swimming;
-    const maxSpeed = swimming ? 2.6 : 8.2;
+    const maxSpeed = swimming ? 2.6 : p.flying ? FLIGHT.speed : this.character.current.run || 8.2;
     const turnRate = swimming ? 1.7 : 2.6;
 
     let targetSpeed = 0;
@@ -4065,6 +4080,11 @@ class ThirdPersonControllerManager {
       return;
     }
     if (swimming) { p.swimming = false; p.position.y = Math.max(p.position.y, groundY); log('[swim] the player stood up in the shallows'); }
+    if (this.character.canFly && (p.flying || this.keys.up)) {
+      this.flyPerson(p, groundY, dt);
+      return;
+    }
+    p.flying = false;
     const JumpLeadTime = 0.085;
     // on their feet (within the step the fall below allows for: running down a hill the body trails the ground a
     // little, eased down to it)
@@ -4076,7 +4096,7 @@ class ThirdPersonControllerManager {
       p.position.y += (groundY - p.position.y) * (1 - Math.exp(-dt * 18));
       if (Math.abs(groundY - p.position.y) < 1e-3) p.position.y = groundY;
       if (p.jumpPrep === 0) {
-        p.verticalVel = 5.2;
+        p.verticalVel = this.character.current.jump || 5.2;
         p.jumping = true;
       }
     }
@@ -4101,6 +4121,46 @@ class ThirdPersonControllerManager {
     }
     this.groundShadow(p, groundY);
     p.grounded = !p.jumping && !(p.jumpPrep > 0);
+  }
+
+  // In the air as the angel (updatePerson): Space rises, Q sinks, neither glides slowly down, till their feet touch
+  flyPerson(p, groundY, dt) {
+    const want = this.keys.up ? FLIGHT.rise : this.keys.down ? -FLIGHT.sink : -FLIGHT.glide;
+    p.verticalVel += (want - p.verticalVel) * Math.min(1, dt * 5);
+    const ceiling = this.getGroundHeight(p.position.x, p.position.z, 'person') + FLIGHT.ceiling;
+    p.position.y = Math.min(p.position.y + p.verticalVel * dt, Math.max(ceiling, groundY));
+    p.flying = p.position.y > groundY || p.verticalVel > 0;
+    if (!p.flying) {
+      p.position.y = groundY;
+      p.verticalVel = 0;
+    }
+    p.jumping = p.flying;
+    p.jumpPrep = 0;
+    p.grounded = !p.flying;
+    this.groundShadow(p, groundY);
+  }
+
+  // Whoever's in the devil's fire, up to about 4 m ahead, is knocked off their feet
+  scorch(p) {
+    const sin = Math.sin(p.heading), cos = Math.cos(p.heading);
+    for (const reach of [1.2, 2.6, 4]) {
+      this.knockPeople?.(p.position.x + sin * reach, p.position.y, p.position.z + cos * reach, 1, sin * 6, cos * 6);
+    }
+  }
+
+  // On to the next character (P). Changed high in the air to one who can't fly, they're given the parachute, open.
+  nextCharacter() {
+    const p = this.entities.person;
+    const c = this.character.next(p.position);
+    if (!c.fly && p.flying) {
+      p.flying = false;
+      if (this.activeMode === 'person' && p.position.y - this.personFloor(p.position.x, p.position.z) > CHUTE_FROM) {
+        p.chute = { t: 1, open: 0, pulled: true, held: !!this.keys.up, vx: Math.sin(p.heading) * p.speed, vz: Math.cos(p.heading) * p.speed, sway: 0 };
+        p.walkCamera = true;
+        p.jumping = false;
+      }
+    }
+    return c;
   }
 
   updateCar(dt) {
