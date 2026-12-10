@@ -1,6 +1,7 @@
 // Quests: goals that send the player across town and know when they are done (QUESTS.md). A quest is a list of
 // stops, each a landmark's id from city-config.js with the radius within which it counts. A stop is reached on the
-// ground: flying over it doesn't count. First version: one quest of one stop, started from the console with
+// ground: flying over it doesn't count. While one is on, a panel under the street signs says which stop and how far,
+// and the stop is the GPS route. First version: one quest of one stop, started from the console with
 // `quests.start('campus')`.
 import { log } from '../lamp-game.js';
 import { LANDMARKS } from './city-config.js';
@@ -11,10 +12,29 @@ const QUESTS = {
 };
 const MAX_HEIGHT = 5; // metres over the ground
 
+const away = (m) => {
+  const feet = m * 3.281;
+  return feet < 1000 ? `${Math.round(feet / 10) * 10} ft` : `${(m / 1609.34).toFixed(1)} mi`;
+};
+
 export class QuestSystem {
-  constructor({ notice }) {
+  // `setRoute(to)` sets the GPS route to { x, z, name }; `clearRoute(to)` removes it if it is still the one to `to`.
+  // `panel` is the HUD's quest card (index.html).
+  constructor({ notice, setRoute, clearRoute, panel }) {
     this.notice = notice;
+    this.setRoute = setRoute;
+    this.clearRoute = clearRoute;
+    this.panel = panel;
+    this.title = panel.querySelector('.quest-title');
+    this.step = panel.querySelector('.quest-step');
+    const quit = panel.querySelector('.quest-quit');
+    // (the click mustn't leave the button focused: Space, the handbrake, would press it again)
+    quit.onmousedown = (e) => e.preventDefault();
+    quit.onclick = () => this.quit();
     this.active = null; // { id, stop }
+    this.route = null; // the GPS route's end, as set for the stop
+    this.shown = '';
+    panel.classList.add('hidden');
   }
 
   // The stop being headed for, with its landmark's name and place
@@ -27,8 +47,9 @@ export class QuestSystem {
 
   start(id) {
     if (!QUESTS[id]) return false;
+    this.drop();
     this.active = { id, stop: 0 };
-    const to = this.target();
+    const to = this.head();
     log(`[quest] started ${id}: ${to?.name} at ${to?.x.toFixed(0)}, ${to?.z.toFixed(0)}`);
     this.notice(`${QUESTS[id].name}: go to ${to?.name}`, 4);
     return true;
@@ -38,18 +59,52 @@ export class QuestSystem {
   update(position) {
     const to = this.target();
     if (!to) return;
-    if (Math.hypot(position.x - to.x, position.z - to.z) > to.radius) return;
+    const distance = Math.hypot(position.x - to.x, position.z - to.z);
+    this.show(to, distance);
+    if (distance > to.radius) return;
     if (position.y - groundHeight(position.x, position.z) > MAX_HEIGHT) return;
     const quest = QUESTS[this.active.id];
     log(`[quest] reached ${to.name}`);
     if (++this.active.stop < quest.stops.length) {
-      this.notice(`Reached ${to.name}. Next: ${this.target().name}`, 4);
+      this.notice(`Reached ${to.name}. Next: ${this.head().name}`, 4);
     } else {
-      this.active = null;
+      this.drop();
       this.notice(`Quest complete: ${quest.name}`, 5);
     }
   }
 
+  quit() {
+    if (!this.active) return;
+    log(`[quest] quit ${this.active.id}`);
+    this.notice(`Quit: ${QUESTS[this.active.id].name}`, 3);
+    this.drop();
+  }
+
+  // The GPS route to the stop being headed for
+  head() {
+    const to = this.target();
+    if (to) this.setRoute(this.route = { x: to.x, z: to.z, name: to.name });
+    return to;
+  }
+
+  // No quest on any more: its route and card go
+  drop() {
+    if (this.route) this.clearRoute(this.route);
+    this.route = this.active = null;
+    this.shown = '';
+    this.panel.classList.add('hidden');
+  }
+
+  show(to, distance) {
+    const quest = QUESTS[this.active.id];
+    const step = `Stop ${this.active.stop + 1} of ${quest.stops.length} · ${to.name} · ${away(distance)}`;
+    if (step === this.shown) return;
+    this.shown = step;
+    this.title.textContent = quest.name;
+    this.step.textContent = step;
+    this.panel.classList.remove('hidden');
+  }
+
   snapshot() { return this.active && { ...this.active }; }
-  restore(s) { if (s && QUESTS[s.id]?.stops[s.stop]) this.active = { ...s }; }
+  restore(s) { if (s && QUESTS[s.id]?.stops[s.stop]) { this.active = { ...s }; this.head(); } }
 }

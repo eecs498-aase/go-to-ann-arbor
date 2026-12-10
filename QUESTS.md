@@ -5,7 +5,7 @@ Give the player goals that send them across town and know when they are done. Th
 
 ## What the player sees
 - A **Quests** button in the top toolbar (key **J**) opens a list: name, number of stops, and a check mark once finished.
-- Picking one starts it. A small panel under the street signs shows `Campus Welcome · Stop 1 of 3 · Burton Tower · 240 m`.
+- Picking one starts it. A small panel under the street signs shows `Campus Welcome · Stop 1 of 3 · Burton Tower · 790 ft`.
 - The next stop is set as the GPS route on the minimap and full map.
 - Reaching a stop shows a notice and moves to the next. The last one shows "Quest complete". A button on the panel quits.
 
