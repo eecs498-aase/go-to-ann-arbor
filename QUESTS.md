@@ -58,5 +58,5 @@ The sections above are the design, with two lines edited while building (below).
 - A stop counts only once the player has been outside its radius since it began. The playtest found that the Teleport menu lands inside some radii, so a player could teleport, start, and get a free stop. A player already at a stop sees "move away and come back" on the panel, including one who walked there.
 
 **Not done or not verified**
-- Most radii are still estimates. Argo Cascades and Gallup Park were not reached by travelling all the way there.
+- Most radii are still estimates. Argo Cascades and Gallup Park, which the scripted playtest did not reach, were reached when played by hand.
 - Walking, car, bicycle, kayak and helicopter each reached a stop in the playtest. The other open problems are listed in [PLAYTEST.md](PLAYTEST.md).
