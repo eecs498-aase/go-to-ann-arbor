@@ -20,7 +20,9 @@ Choose **Start shift** in the Deliveries card. Follow the GPS to a restaurant, g
 
 The active building is highlighted in yellow for pickup and green for drop-off. An arrow marks the destination above the roof, and a ground ring marks the interaction point.
 
-The first round requires two deliveries in three minutes. Each cleared round adds one order; **Retry round** restarts the same round after a timeout. **End shift** restores your previous GPS waypoint. Shifts last only for the current session.
+A shift starts with two orders. Each order gets two minutes to reach pickup, then a fresh two minutes to deliver the meal. Carry several meals at once, or collect all waiting orders at one restaurant with one action. Choose an order in the card to change its GPS route and building highlight.
+
+New orders arrive continuously: the interval starts at 30 seconds, decreases by 2 seconds per arrival interval, and bottoms out at 8 seconds. An expired pickup or delivery fails only that order; the shift keeps running. **End shift** restores your previous GPS waypoint. Shifts last only for the current session.
 
 Run the delivery rules, building selection, and city data checks with `node --test tests/*.test.mjs` (Node.js 22 or newer).
 

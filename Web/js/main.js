@@ -34,7 +34,7 @@ import { buildTrafficControls } from './traffic-controls.js';
 import { buildPedSignals } from './ped-signals.js';
 import { buildMidblockBeacons } from './midblock-crossings.js';
 import { buildShopSigns } from './shop-signs.js';
-import { setShopTypes, signType, signPlace, SHOP_TYPES } from './shop-types.js';
+import { setShopTypes, signType, signPlace, SHOP_TYPES, shopBays } from './shop-types.js';
 import { createShopInteriors } from './shop-interiors.js';
 import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js';
 import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
@@ -2949,7 +2949,7 @@ async function initApp() {
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
 
   const foodDeliveryHighlight = new FoodDeliveryHighlight({ scene,
-    colliders: [...cityBlocks.colliders, ...landmarkColliders], groundHeight });
+    colliders: [...cityBlocks.colliders, ...landmarkColliders], shopBays: shopBays(), groundHeight });
   const foodDelivery = new FoodDelivery({
     restaurants: deliveryRestaurants(GEO.signs, (i) => SHOP_TYPES[signType(i)], signPlace, inTown),
     loadAddresses: () => loadDeliveryAddresses(asset, inTown),

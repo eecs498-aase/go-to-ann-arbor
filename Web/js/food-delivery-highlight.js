@@ -1,11 +1,36 @@
 import * as THREE from 'three/webgpu';
-import { deliveryBuildingTargets, findDeliveryBuilding } from './food-delivery-buildings.js';
+import { deliveryBuildingTargets, deliveryShopBuildings, findDeliveryBuilding } from './food-delivery-buildings.js';
+
+export function deliveryHighlightGeometry(building) {
+  // The city's building meshes use world coordinates. Build the overlay in that same frame directly.
+  const vertices = [], rings = [building.polygon.outer, ...building.polygon.holes];
+  const bottom = building.bottom, top = building.top;
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      vertices.push(a.x, bottom, a.z, b.x, bottom, b.z, b.x, top, b.z,
+        a.x, bottom, a.z, b.x, top, b.z, a.x, top, a.z);
+    }
+  }
+  const contour = rings[0].map((p) => new THREE.Vector2(p.x, p.z));
+  const holes = rings.slice(1).map((ring) => ring.map((p) => new THREE.Vector2(p.x, p.z)));
+  const faces = THREE.ShapeUtils.triangulateShape(contour, holes);
+  const points = contour.concat(...holes);
+  for (const face of faces) {
+    for (const i of face) vertices.push(points[i].x, top, points[i].y);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
 
 // A small overlay independent of the GPS waypoint, which players can clear themselves.
 export class FoodDeliveryHighlight {
-  constructor({ scene, colliders, groundHeight }) {
+  constructor({ scene, colliders, shopBays = [], groundHeight }) {
     this.groundHeight = groundHeight;
     this.buildings = deliveryBuildingTargets(colliders, groundHeight);
+    this.shopBuildings = deliveryShopBuildings(shopBays, groundHeight);
     this.group = new THREE.Group(); this.group.name = 'FoodDeliveryHighlight';
     this.group.visible = false; scene.add(this.group);
     this.fill = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.13,
@@ -29,26 +54,20 @@ export class FoodDeliveryHighlight {
 
   update(status) {
     const stop = status.state === 'active' ? status.stop : null;
-    const key = stop ? `${status.stage}|${stop.x}|${stop.z}` : '';
+    const key = stop ? `${status.stage}|${stop.x}|${stop.z}|${stop.sign ?? ''}` : '';
     if (key === this.key) return;
     this.key = key; this._clear();
     if (!stop) return;
     const color = status.carrying ? 0x66ffc4 : 0xffd24a;
     for (const material of [this.fill, this.outline, this.marker]) material.color.setHex(color);
-    const building = findDeliveryBuilding(this.buildings, stop);
+    const building = this.shopBuildings.get(stop.sign) || findDeliveryBuilding(this.buildings, stop);
     const ground = this.groundHeight(stop.x, stop.z);
     let top = ground + 6;
     if (building) {
-      // Local coordinates keep a distant building's outline precise on the GPU.
-      const origin = new THREE.Vector3(building.polygon.outer[0].x, building.bottom, building.polygon.outer[0].z);
-      const points = (ring) => ring.map((p) => new THREE.Vector2(p.x - origin.x, -(p.z - origin.z)));
-      const shape = new THREE.Shape(points(building.polygon.outer));
-      for (const ring of building.polygon.holes) shape.holes.push(new THREE.Path(points(ring)));
-      const geometry = new THREE.ExtrudeGeometry(shape, { depth: building.top - building.bottom, bevelEnabled: false, steps: 1 });
-      geometry.rotateX(-Math.PI / 2);
-      this._mesh(geometry, this.fill, origin);
+      const geometry = deliveryHighlightGeometry(building);
+      this._mesh(geometry, this.fill, new THREE.Vector3());
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry), this.outline);
-      edges.position.copy(origin); edges.renderOrder = 1001; this.group.add(edges);
+      edges.renderOrder = 1001; this.group.add(edges);
       top = Math.max(top, building.top + 4);
     }
     // The ring marks the exact interaction anchor; the downward arrow is visible above the roof.

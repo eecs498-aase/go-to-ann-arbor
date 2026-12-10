@@ -278,17 +278,25 @@ html.flat-glass .panel, html.flat-glass .popover {
   left: max(var(--edge), env(safe-area-inset-left));
 }
 
-/* Delivery activity: one stop at a time, with the same contextual action as getting into a vehicle. */
+/* Delivery activity: select a stop while carrying multiple independently timed orders. */
 .delivery-card { margin-top: 12px; padding: 12px 14px; width: 290px; max-width: calc(100vw - 2 * var(--edge)); font-size: 13px; }
 .delivery-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.delivery-heading [data-delivery="timer"] { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; }
+.delivery-heading [data-delivery="carried"] { font-size: 12px; }
 .delivery-progress { display: grid; gap: 3px; margin-top: 8px; font-size: 12px; opacity: 0.8; }
 .delivery-stage { margin-top: 12px; color: #ffdc78; font-weight: 600; }
 .delivery-stop { margin-top: 4px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .delivery-distance { margin-top: 5px; font-size: 12px; line-height: 1.5; opacity: 0.8; }
 .delivery-actions { display: flex; gap: 8px; margin-top: 8px; }
 .delivery-actions .tool-btn { min-height: 40px; padding: 6px 10px; }
-.delivery-heading .delivery-urgent { color: #ff8e82; }
+.delivery-orders { display: grid; gap: 5px; max-height: 210px; overflow-y: auto; margin-top: 10px; }
+.delivery-order { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px;
+  padding: 7px 9px; text-align: left; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; }
+.delivery-order[aria-pressed="true"] { border-color: #ffdc78; background: rgba(255, 220, 120, 0.1); }
+.delivery-order:disabled { opacity: 0.55; }
+.delivery-order:focus-visible { outline: 2px solid #ffdc78; outline-offset: -2px; }
+.delivery-order-name { font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.delivery-order-timer { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.delivery-order-timer.delivery-urgent { color: #ff8e82; }
 .delivery-card [hidden] { display: none; }
 body.delivery-map-open .hud-top-left:has(.delivery-card [data-delivery="details"]:not([hidden])) {
   z-index: 91; top: auto; left: auto; right: var(--edge); bottom: var(--edge);

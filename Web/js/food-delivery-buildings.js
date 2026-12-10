@@ -25,7 +25,7 @@ function edgeDistanceSquared(p, a, b) {
   return (p.x - a.x - t * dx) ** 2 + (p.z - a.z - t * dz) ** 2;
 }
 
-export function findDeliveryBuilding(buildings, stop, radius = 60) {
+export function findDeliveryBuilding(buildings, stop, radius = 25) {
   let best = null, bestDistance = radius * radius;
   for (const b of buildings) {
     if (stop.x < b.minX - radius || stop.x > b.maxX + radius || stop.z < b.minZ - radius || stop.z > b.maxZ + radius) continue;
@@ -39,4 +39,20 @@ export function findDeliveryBuilding(buildings, stop, radius = 60) {
     }
   }
   return best;
+}
+
+// Shop bays retain the building that actually owns each sign. Avoid guessing across adjacent storefronts.
+export function deliveryShopBuildings(bays, groundHeight) {
+  const result = new Map();
+  for (const bay of bays) {
+    if (!bay.own || !bay.polygon || result.has(bay.sign)) continue;
+    const r = bay.record, ring = bay.polygon.outer;
+    const ground = r.ground ?? groundHeight(r.cx, r.cz);
+    const collider = { polygon: bay.polygon, minX: Math.min(...ring.map((p) => p.x)), maxX: Math.max(...ring.map((p) => p.x)),
+      minZ: Math.min(...ring.map((p) => p.z)), maxZ: Math.max(...ring.map((p) => p.z)),
+      minY: ground, maxY: ground + r.height + 0.22 };
+    const building = deliveryBuildingTargets([collider], groundHeight)[0];
+    if (building) result.set(bay.sign, building);
+  }
+  return result;
 }

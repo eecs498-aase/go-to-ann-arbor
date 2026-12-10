@@ -7,7 +7,7 @@ import { GEO } from '../Web/js/city-geodata.js';
 import { inTown } from '../Web/js/city-config.js';
 
 const restaurants = [{ name: 'Restaurant A', x: 0, z: 0 }, { name: 'Restaurant B', x: 400, z: 0 }];
-const addresses = [300, 350, 700, 800, 850, 900].map((x) => ({ name: `${x} Main St`, x, z: 0 }));
+const addresses = [300, 700].map((x) => ({ name: `${x} Main St`, x, z: 0 }));
 function setup(options = {}) {
   let position = { x: 0, z: 0 }, able = true;
   const map = { waypoint: { name: 'Original route', x: 12, z: 20 } }, notices = [];
@@ -15,115 +15,161 @@ function setup(options = {}) {
     canInteract: () => able, map, random: () => 0, notice: (text) => notices.push(text), ...options });
   return { activity, map, notices, move: (p) => { position = p; }, able: (value) => { able = value; } };
 }
-function deliver(ctx) {
-  ctx.move(ctx.map.waypoint); assert.equal(ctx.activity.interact(), true);
+function deliver(ctx, id = 1) {
+  ctx.activity.selectOrder(id);
+  const order = ctx.activity.status().orders.find((o) => o.id === id);
+  if (order.stage === 'to-pickup') {
+    ctx.move(ctx.map.waypoint); assert.equal(ctx.activity.interact(), true); ctx.activity.selectOrder(id);
+  }
   ctx.move(ctx.map.waypoint); assert.equal(ctx.activity.interact(), true);
 }
 
-test('pickup hides the address, requires proximity and permission, then drop-off requires its assigned address', async () => {
+test('orders start with pickup clocks, hide addresses, and require proximity and permission', async () => {
   const ctx = setup(), { activity, map } = ctx;
   await activity.startShift();
+  assert.equal(activity.status().orders.length, 2);
   assert.equal(activity.status().stop.name, 'Restaurant A');
-  assert.equal(activity.status().carrying, false);
   assert.equal(JSON.stringify(activity.status()).includes('Main St'), false);
-  assert.equal(activity.interactionLabel(), 'Pick up food');
-  ctx.able(false); assert.equal(activity.interact(), false); // riding, fallen, sitting, or otherwise unavailable
-  ctx.able(true); ctx.move({ x: 16, z: 0 }); assert.equal(activity.interact(), false);
-  ctx.move({ x: 15, z: 0 }); assert.equal(activity.interact(), true);
-  assert.equal(activity.status().carrying, true);
+  activity.update(25); assert.equal(activity.status().remaining, 95);
+  ctx.able(false); assert.equal(activity.interact(), false);
+  ctx.able(true); ctx.move({x:16,z:0}); assert.equal(activity.interact(), false);
+  ctx.move({x:15,z:0}); assert.equal(activity.interact(), true);
+  assert.equal(activity.status().remaining, 120);
   assert.equal(map.waypoint.name, '300 Main St');
-  assert.equal(activity.interact(), false);
-  ctx.move({ x: 313, z: 0 }); assert.equal(activity.interact(), false);
-  ctx.move({ x: 312, z: 0 }); assert.equal(activity.interact(), true);
+  ctx.move({x:313,z:0}); assert.equal(activity.interact(), false);
+  ctx.move({x:312,z:0}); assert.equal(activity.interact(), true);
   assert.equal(activity.status().delivered, 1);
-  assert.equal(activity.status().carrying, false);
-  assert.equal(map.waypoint.name, 'Restaurant B');
 });
 
-test('round clear pauses the timer; next round adds an order and restores the full timer', async () => {
+test('pickup resets only that meal to a fresh delivery timer; selection never resets clocks', async () => {
   const ctx = setup(), { activity, map } = ctx;
-  await activity.startShift(); activity.update(25);
-  deliver(ctx); deliver(ctx);
-  assert.equal(activity.status().state, 'round-clear');
-  assert.equal(activity.status().total, 2);
-  assert.equal(map.waypoint, null);
-  activity.update(200); assert.equal(activity.status().remaining, 155);
-  assert.equal(activity.interact(), false);
-  assert.equal(activity.startRound(), true);
-  assert.equal(activity.status().round, 2);
-  assert.equal(activity.status().required, 3);
-  assert.equal(activity.status().remaining, 180);
-  assert.equal(activity.status().delivered, 0);
-  deliver(ctx); deliver(ctx); deliver(ctx);
-  assert.equal(activity.status().total, 5);
-  activity.endShift(); assert.equal(map.waypoint.name, 'Original route');
+  await activity.startShift(); activity.update(25); activity.interact();
+  assert.deepEqual(activity.status().orders.map((o)=>o.remaining), [120,95]);
+  activity.update(5); activity.selectOrder(2); ctx.move(map.waypoint); activity.interact();
+  assert.equal(activity.status().carried,2);
+  assert.deepEqual(activity.status().orders.map((o)=>o.remaining), [115,120]);
+  activity.selectOrder(2); activity.selectOrder(1); activity.update(10);
+  assert.deepEqual(activity.status().orders.map((o)=>o.remaining), [105,110]);
 });
 
-test('timeout clears carried food, blocks interaction, preserves progress, and allows retry of the same round', async () => {
-  const ctx = setup(), { activity, map } = ctx;
-  await activity.startShift(); deliver(ctx);
-  ctx.move(map.waypoint); activity.interact(); activity.update(180);
-  assert.equal(activity.status().state, 'timeout');
-  assert.equal(activity.status().carrying, false);
-  assert.equal(activity.status().delivered, 1);
-  assert.equal(activity.interact(), false);
-  assert.equal(map.waypoint.name, 'Original route');
-  map.waypoint = { name: 'New route', x: 100, z: 100 };
-  activity.startRound();
-  assert.equal(activity.status().round, 1);
-  assert.equal(activity.status().remaining, 180);
-  assert.equal(activity.status().delivered, 0);
-  assert.equal(activity.status().total, 1);
-  activity.endShift(); assert.equal(map.waypoint.name, 'New route');
+test('batch pickup collects all meals at one restaurant and allows deliveries in any sequence', async () => {
+  const ctx = setup({restaurants:[restaurants[0]]}), {activity}=ctx;
+  await activity.startShift(); activity.update(15);
+  assert.equal(activity.interactionLabel(),'Pick up 2 orders'); activity.interact();
+  assert.equal(activity.status().carried,2);
+  assert.ok(activity.status().orders.every((o)=>o.remaining===120 && o.stage==='to-drop-off'));
+  deliver(ctx,2); assert.equal(activity.status().carried,1); deliver(ctx,1);
+  assert.equal(activity.status().state,'active'); assert.equal(activity.status().delivered,2);
+  assert.equal(activity.status().stop,null);
 });
 
-test('manually clearing GPS does not remove the objective; end restores the original route exactly once', async () => {
-  const ctx = setup(), { activity, map } = ctx;
-  await activity.startShift(); map.waypoint = null;
-  assert.equal(activity.status().stop.name, 'Restaurant A');
-  assert.equal(activity.interact(), true);
-  assert.equal(map.waypoint.name, '300 Main St');
-  activity.endShift(); assert.equal(map.waypoint.name, 'Original route');
-  map.waypoint = null; activity.endShift(); assert.equal(map.waypoint, null);
+test('a nearby unselected order can be collected while another meal is carried', async () => {
+  const ctx=setup(), {activity}=ctx; await activity.startShift(); activity.interact();
+  ctx.move(restaurants[1]); assert.equal(activity.interactionLabel(),'Pick up food'); activity.interact();
+  assert.equal(activity.status().carried,2); assert.equal(activity.selectOrder(99),false);
 });
 
-test('destinations are unique within a round and in the preferred distance band', async () => {
-  const ctx = setup(), { activity, map } = ctx, stops = [];
-  await activity.startShift(); deliver(ctx); deliver(ctx); activity.startRound();
-  for (let i = 0; i < 3; i++) {
-    const pickup = { ...map.waypoint };
-    ctx.move(pickup); activity.interact();
-    const drop = { ...map.waypoint };
-    const d = Math.hypot(drop.x - pickup.x, drop.z - pickup.z);
-    assert.ok(d >= 250 && d <= 900); stops.push(drop.name);
-    ctx.move(drop); activity.interact();
+test('pickup expiration fails only that order, keeps its address hidden, and continues the shift', async () => {
+  const ctx=setup(), {activity,map}=ctx; await activity.startShift(); activity.update(120);
+  const first=activity.status().orders.find((o)=>o.id===1);
+  assert.equal(first.stage,'expired'); assert.equal(first.expiredStage,'to-pickup');
+  assert.equal(first.stop.name,'Restaurant A'); assert.equal(activity.status().state,'active');
+  assert.ok(activity.status().failed>=2); assert.equal(activity.selectOrder(1),false);
+  assert.notEqual(map.waypoint?.name,'Original route');
+  activity.update(10);
+  assert.ok(activity.status().orders.some((o)=>o.stage==='to-pickup'));
+});
+
+test('delivery expiration leaves other orders live and never restores the original route', async () => {
+  const ctx=setup(), {activity,map}=ctx; await activity.startShift(); activity.interact(); activity.update(30);
+  activity.selectOrder(2); ctx.move(map.waypoint); activity.interact(); activity.update(90);
+  const orders=activity.status().orders;
+  assert.equal(orders.find((o)=>o.id===1).stage,'expired');
+  assert.equal(orders.find((o)=>o.id===1).expiredStage,'to-drop-off');
+  assert.equal(orders.find((o)=>o.id===2).remaining,30);
+  assert.equal(activity.status().state,'active'); deliver(ctx,2);
+  assert.equal(activity.status().delivered,1); assert.equal(activity.status().state,'active');
+  assert.notEqual(map.waypoint?.name,'Original route');
+});
+
+test('continuous arrivals accelerate, preserve selected routes, and keep independent assignment times', async () => {
+  const many=Array.from({length:100},(_,i)=>({x:300+i,z:0,name:`${i+1} Test St`}));
+  const {activity,map}=setup({loadAddresses:async()=>many}); await activity.startShift();
+  const route=map.waypoint; activity.update(29);
+  assert.equal(activity.status().issued,2); assert.equal(activity.status().nextArrival,1);
+  activity.update(1); assert.equal(activity.status().issued,3);
+  assert.equal(activity.status().arrivalInterval,28); assert.equal(map.waypoint,route);
+  assert.equal(activity.status().orders.find(o=>o.id===3).remaining,120);
+  activity.update(28); assert.equal(activity.status().issued,4);
+  assert.equal(activity.status().arrivalInterval,26);
+  assert.equal(activity.status().orders.find(o=>o.id===3).remaining,92);
+  assert.equal(activity.status().orders.find(o=>o.id===4).remaining,120);
+  activity.update(500); assert.equal(activity.status().arrivalInterval,8);
+  assert.ok(activity.status().nextArrival>0 && activity.status().nextArrival<=8);
+  assert.equal(activity.status().state,'active');
+});
+
+test('one large frame and many smaller frames produce the same arrivals and clocks', async () => {
+  const many=Array.from({length:80},(_,i)=>({x:300+i,z:0,name:`${i} Test St`}));
+  const a=setup({loadAddresses:async()=>many}).activity,b=setup({loadAddresses:async()=>many}).activity;
+  await a.startShift(); await b.startShift(); a.update(200);
+  for(let i=0;i<200;i++) b.update(1);
+  assert.deepEqual(a.status(),b.status());
+});
+
+test('after all meals are delivered, new orders continue arriving without a round transition', async () => {
+  const ctx=setup(), {activity,map}=ctx; await activity.startShift(); deliver(ctx,1); deliver(ctx,2);
+  assert.equal(activity.status().active,0); assert.equal(activity.status().state,'active'); assert.equal(map.waypoint,null);
+  activity.update(30); assert.equal(activity.status().active,1); assert.equal(activity.status().issued,3);
+  assert.ok(map.waypoint); activity.endShift(); assert.equal(map.waypoint.name,'Original route');
+});
+
+test('active destinations stay unique and in the preferred band; completed addresses can be recycled',async()=>{
+  const ctx=setup(),{activity}=ctx; await activity.startShift();
+  const orders=activity.status().orders;
+  for(const o of orders){
+    activity.selectOrder(o.id); const pickup={...ctx.map.waypoint}; ctx.move(pickup); activity.interact();
+    activity.selectOrder(o.id); const drop=ctx.map.waypoint;
+    assert.ok(Math.hypot(drop.x-pickup.x,drop.z-pickup.z)>=250);
+    assert.ok(Math.hypot(drop.x-pickup.x,drop.z-pickup.z)<=900);
   }
-  assert.equal(new Set(stops).size, 3);
+  assert.equal(new Set(activity.status().orders.map(o=>o.stop.name)).size,2);
+  activity.update(30); assert.equal(activity.status().issued,2);
+  deliver(ctx,1); activity.update(28); assert.equal(activity.status().issued,3);
+  const live=activity.status().orders.filter(o=>['to-pickup','to-drop-off'].includes(o.stage));
+  assert.equal(live.length,2);
 });
 
-test('address fallback widens the band then uses the nearest unused address', async () => {
-  for (const x of [1500, 3000]) {
-    const ctx = setup({ loadAddresses: async () => [{ x, z: 0, name: `${x} Test St` }] });
-    await ctx.activity.startShift(); ctx.activity.interact();
-    assert.equal(ctx.map.waypoint.x, x);
-    ctx.activity.endShift();
-  }
+test('manual GPS clearing leaves interaction usable; ending stops arrivals and restores the route once',async()=>{
+  const ctx=setup(),{activity,map}=ctx; await activity.startShift(); map.waypoint=null;
+  assert.equal(activity.status().stop.name,'Restaurant A'); assert.equal(activity.interact(),true);
+  activity.endShift(); assert.equal(map.waypoint.name,'Original route');
+  const issued=activity.status().issued; activity.update(1000); assert.equal(activity.status().issued,issued);
+  map.waypoint=null; activity.endShift(); assert.equal(map.waypoint,null);
 });
 
-test('ending a shift during loading cancels startup; failures can be retried', async () => {
-  let finish;
-  const ctx = setup({ loadAddresses: () => new Promise((resolve) => { finish = resolve; }) });
-  const pending = ctx.activity.startShift();
-  assert.equal(ctx.activity.status().loading, true);
-  assert.equal(await ctx.activity.startShift(), false);
-  ctx.activity.endShift(); finish(addresses); assert.equal(await pending, false);
-  assert.equal(ctx.activity.status().state, 'idle');
-  assert.equal(ctx.map.waypoint.name, 'Original route');
-  let attempts = 0;
-  const retry = setup({ loadAddresses: async () => { if (++attempts === 1) throw new Error('Offline'); return addresses; } });
-  assert.equal(await retry.activity.startShift(), false);
-  assert.equal(retry.activity.status().loading, false);
-  assert.equal(await retry.activity.startShift(), true);
+test('expired history is bounded while all active orders and cumulative scores remain',async()=>{
+  const many=Array.from({length:100},(_,i)=>({x:300+i,z:0,name:`${i} Test St`}));
+  const {activity}=setup({loadAddresses:async()=>many}); await activity.startShift(); activity.update(2000);
+  assert.ok(activity.status().failed>8);
+  assert.ok(activity.status().orders.filter(o=>o.stage==='expired').length<=8);
+  assert.equal(activity.status().orders.length,activity.status().active+8);
+});
+
+test('ending during loading cancels startup; loading failures allow a fresh start',async()=>{
+  let finish; const ctx=setup({loadAddresses:()=>new Promise(resolve=>{finish=resolve;})});
+  const pending=ctx.activity.startShift(); assert.equal(await ctx.activity.startShift(),false);
+  ctx.activity.endShift(); finish(addresses); assert.equal(await pending,false);
+  assert.equal(ctx.activity.status().state,'idle'); assert.equal(ctx.map.waypoint.name,'Original route');
+  let attempts=0; const retry=setup({loadAddresses:async()=>{if(++attempts===1)throw new Error('Offline');return addresses;}});
+  assert.equal(await retry.activity.startShift(),false); assert.equal(await retry.activity.startShift(),true);
+});
+
+test('public status is immutable and uncollected customer addresses never appear',async()=>{
+  const {activity}=setup(); await activity.startShift(); const s=activity.status();
+  assert.ok(Object.isFrozen(s.orders) && Object.isFrozen(s.orders[0]) && Object.isFrozen(s.orders[0].stop));
+  assert.equal(JSON.stringify(s).includes('Main St'),false);
+  assert.throws(()=>{s.orders[0].remaining=1;},TypeError);
 });
 
 test('address loading accepts gzip and already decompressed bytes, rejects invalid and duplicate targets', async () => {
@@ -160,7 +206,7 @@ test('restaurant extraction pairs names with their placed signs and excludes non
     999, 0, 0, 1, 0, 2, 0, NaN, 0, 0, 1, 0, 2, 0 ] };
   const types = ['cafe', 'fast_food', 'restaurant', 'restaurant', 'restaurant', 'restaurant'];
   const result = deliveryRestaurants(signs, (i) => types[i], (i) => i === 1 ? { x: 30, z: 40 } : null, (x) => x < 100);
-  assert.deepEqual(result, [{ name: 'Burger shop', x: 30, z: 40 }, { name: 'Restaurant', x: 5, z: 6 }]);
+  assert.deepEqual(result, [{ name: 'Burger shop', x: 30, z: 40, sign: 1 }, { name: 'Restaurant', x: 5, z: 6, sign: 2 }]);
 });
 
 test('missing candidates leave the shift idle and preserve a null waypoint', async () => {

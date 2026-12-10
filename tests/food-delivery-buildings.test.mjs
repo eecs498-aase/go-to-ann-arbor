@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deliveryBuildingTargets, findDeliveryBuilding } from '../Web/js/food-delivery-buildings.js';
+import { deliveryBuildingTargets, deliveryShopBuildings, findDeliveryBuilding } from '../Web/js/food-delivery-buildings.js';
 
 const box = (x, z, size = 10) => ({ minX: x, maxX: x + size, minZ: z, maxZ: z + size, minY: 5, maxY: 20,
   polygon: { outer: [{ x, z }, { x: x + size, z }, { x: x + size, z: z + size }, { x, z: z + size }], holes: [] } });
@@ -36,4 +36,18 @@ test('nonbuilding colliders and invalid footprints cannot receive a building hig
   const buildings = deliveryBuildingTargets([{ minX: 0, maxX: 1, minZ: 0, maxZ: 1, maxY: 10 },
     { ...box(0, 0), maxY: NaN }, { ...box(0, 0), maxY: 4 }], () => 0);
   assert.deepEqual(buildings, []);
+});
+
+test('shop signs use their owning footprint and its actual ground elevation', () => {
+  const building = box(500, -120, 20);
+  const targets = deliveryShopBuildings([{ sign: 42, own: true, polygon: building.polygon,
+    record: { ground: 150, height: 12, cx: 510, cz: -110 } }], () => 0);
+  assert.deepEqual(targets.get(42).polygon, building.polygon);
+  assert.equal(targets.get(42).bottom, 150);
+  assert.equal(targets.get(42).top, 162.22);
+});
+
+test('an address without a nearby footprint gets only an exact destination marker', () => {
+  const buildings = deliveryBuildingTargets([box(0, 0)], () => 0);
+  assert.equal(findDeliveryBuilding(buildings, { x: 45, z: 5 }), null);
 });
