@@ -1788,6 +1788,39 @@ body.split .split-divider {
   pointer-events: auto;
 }
 .golf-controls label { display: inline-flex; align-items: center; gap: 4px; }
+.golf-address, .golf-tools > div, .golf-dialog-actions {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px;
+}
+.golf-tools { position: relative; }
+.golf-tools summary {
+  cursor: pointer; padding: 6px 8px; border: 1px solid #91a99b; border-radius: 5px; background: #253b32;
+}
+.golf-tools > div {
+  position: absolute; z-index: 2; bottom: calc(100% + 6px); right: 0;
+  width: min(280px, 78vw); background: #182a22; border: 1px solid #91a99b; border-radius: 6px; padding: 8px;
+}
+.golf-swing { touch-action: manipulation; }
+.golf-putt-lock { font-size: 14px; }
+.golf-line .golf-meter { margin-bottom: 13px; }
+.golf-line .golf-flight:has(.golf-fast-hint:empty) .golf-fast-hint { display: none; }
+.golf-minimap {
+  position: fixed; z-index: 5; bottom: var(--edge); left: var(--edge);
+  width: min(184px, 25vw); padding: 3px; background: #182a22;
+}
+.golf-minimap[hidden] { display: none; }
+.golf-minimap canvas { display: block; width: 100%; height: auto; border-radius: inherit; }
+.golf-minimap:disabled { cursor: default; }
+body.golf-playing #minimap-card, body.golf-playing [data-touch-action="up"] { display: none; }
+body.split .golf-line { max-width: calc(50% - 20px); }
+body.split .golf-minimap { width: min(152px, 18vw); }
+body.touch-enabled .golf-minimap { bottom: calc(max(var(--edge), env(safe-area-inset-bottom)) + 115px); }
+@media (max-width: 760px) {
+  .golf-minimap { width: min(120px, 23vw); }
+  body.golf-playing .golf-line { bottom: 140px; }
+  body.golf-playing.touch-enabled .golf-line { bottom: 215px; }
+  .golf-tools > div { position: fixed; top: auto; right: 0; bottom: 100%; }
+}
+
 .golf-fast, .golf-controls button, .golf-controls select, .golf-dialog button, .golf-dialog select {
   color: #fff; background: #253b32; border: 1px solid #91a99b; border-radius: 5px;
   padding: 6px 10px; font: inherit;
@@ -1809,6 +1842,9 @@ body.split .split-divider {
 .golf-ticks span:nth-child(2) { left: 50%; }
 .golf-ticks span:nth-child(3) { left: 75%; }
 .golf-ticks span:nth-child(4) { left: 100%; }
+.golf-meter.precision-putt .golf-ticks span:nth-child(1) { left: 63%; }
+.golf-meter.precision-putt .golf-ticks span:nth-child(2) { left: 79.4%; }
+.golf-meter.precision-putt .golf-ticks span:nth-child(3) { left: 90.9%; }
 .golf-dialog {
   position: fixed; inset: 0; margin: auto; box-sizing: border-box;
   max-height: calc(100% - 24px); overflow: auto;
@@ -1821,8 +1857,22 @@ body.split .split-divider {
 .golf-dialog [hidden] { display: none; }
 .golf-dialog .golf-entry { display: block; width: 100%; min-height: 54px; margin-bottom: 10px; font-weight: 700; }
 .golf-dialog button, .golf-dialog select { min-height: 38px; }
+.golf-preview { touch-action: none; }
+body[data-input="controller"] .golf-preview[data-putt] kbd { display: none; }
 .golf-preview[aria-pressed="true"] { border-color: #ffdc75; }
 .golf-dialog canvas { display: block; max-width: 100%; height: auto; margin: auto; }
+.golf-book-map { touch-action: none; cursor: grab; }
+.golf-book-map:active { cursor: grabbing; }
+.golf-dialog-actions { margin-block: 8px; }
+.golf-scorecard-scroll { max-height: min(52vh, 28rem); overflow: auto; }
+.golf-scorecard { width: 100%; border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
+.golf-scorecard thead, .golf-scorecard tfoot { position: sticky; background: #182a22; }
+.golf-scorecard thead { top: 0; }
+.golf-scorecard tfoot { bottom: 0; }
+.golf-scorecard th, .golf-scorecard td { padding: 4px 8px; border-bottom: 1px solid #91a99b40; }
+.golf-scorecard th:first-child { text-align: left; }
+.golf-scorecard .golf-current-hole { background: #5b5d32; }
+.golf-scorecard .golf-current-hole th { color: #ffe287; }
 body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 
 /* Lamp: chased by a cruiser (city-map.js setPursuer): the radar's edge flashes red and blue */
@@ -1917,7 +1967,10 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
   border-radius: 50%;
 }
 .character-editor footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem; }
+.golf-flight { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 .golf-fast { pointer-events: auto; }
+.golf-controls kbd { font-size: 0.8em; }
+body[data-input="controller"] .golf-fast-hint { display: none; }
 
 @media (max-width: 560px) {
   .character-layout { grid-template-columns: 1fr; }

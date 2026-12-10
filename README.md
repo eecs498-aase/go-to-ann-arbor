@@ -14,6 +14,8 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+Run `node scripts/calibrate-golf.mjs --strict` to check the golf physics baseline. See [Golf physics calibration](scripts/golf-calibration.md) for measured shot inputs.
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)
