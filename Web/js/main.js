@@ -14,6 +14,7 @@ import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
 import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS, inTown } from './city-config.js';
 import { GEO } from './city-geodata.js';
 import { FoodDelivery, deliveryRestaurants, loadDeliveryAddresses, deliveryHud } from './food-delivery.js';
+import { FoodDeliveryHighlight } from './food-delivery-highlight.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -2947,6 +2948,8 @@ async function initApp() {
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
 
+  const foodDeliveryHighlight = new FoodDeliveryHighlight({ scene,
+    colliders: [...cityBlocks.colliders, ...landmarkColliders], groundHeight });
   const foodDelivery = new FoodDelivery({
     restaurants: deliveryRestaurants(GEO.signs, (i) => SHOP_TYPES[signType(i)], signPlace, inTown),
     loadAddresses: () => loadDeliveryAddresses(asset, inTown),
@@ -2959,6 +2962,7 @@ async function initApp() {
     map: mapSystem,
     notice: (t, secs) => showNotice(t, secs),
     onChange: () => {
+      foodDeliveryHighlight.update(foodDelivery.status());
       getInWords = getInNow();
       renderControlHints(controllerManager.activeMode);
       touchControls.setGetOutWords(controllerManager.activeMode === 'person' ? getInWords || 'Get in' : 'Get out');
@@ -4054,7 +4058,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); foodDeliveryHud.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split', 'delivery-map-open');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); foodDeliveryHud.dispose(); foodDeliveryHighlight.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split', 'delivery-map-open');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

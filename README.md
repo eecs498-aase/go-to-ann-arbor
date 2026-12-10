@@ -18,9 +18,11 @@ It's a web page with no build step: serve `Web/` with any static web server and 
 
 Choose **Start shift** in the Deliveries card. Follow the GPS to a restaurant, get out, and press **F** (or the controller/touch get-in/out action) to pick up food. The card then reveals the delivery address. Walk within range and use the same action to drop it off.
 
+The active building is highlighted in yellow for pickup and green for drop-off. An arrow marks the destination above the roof, and a ground ring marks the interaction point.
+
 The first round requires two deliveries in three minutes. Each cleared round adds one order; **Retry round** restarts the same round after a timeout. **End shift** restores your previous GPS waypoint. Shifts last only for the current session.
 
-Run the delivery rules and city data checks with `node --test tests/food-delivery.test.mjs` (Node.js 22 or newer).
+Run the delivery rules, building selection, and city data checks with `node --test tests/*.test.mjs` (Node.js 22 or newer).
 
 ## Credits
 
