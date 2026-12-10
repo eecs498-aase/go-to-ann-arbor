@@ -147,3 +147,10 @@ next_step: /goldfish docs/designs/coffee-shop-quest.md
 - The user's fork is `Ruchiraangad/go-to-ann-arbor`; its parent/main project repository is `eecs498-aase/go-to-ann-arbor`. PR target is the parent's `main`, whose checked head is `7d3faa9be43a987f038354075f7ba4bb0e748f72` and matches this checkout's source baseline.
 - `Web/js/README.md` and `Web/README.md` are absent from that target base. Their implementation entries explicitly allow creation at those paths without requiring the separate peanuts drafts; the root README change also works without the local peanuts navigation table.
 - Goldfish validation has not run. `human_review_gate: pending` remains a record of the later gate, not an implementation approval. Next: `/goldfish docs/designs/coffee-shop-quest.md`.
+
+## Future ideas requested — 2026-12-10
+
+- User requested menu integration as a future extension. Preserve it separately from the current fixed $5 doorstep purchase; menu sources, item choice, and future prices remain undesigned.
+- User requested a nighttime variant: if the quest starts at night, choose bars instead of cafes and buy a drink at each stop. A future time-aware variant would use starting world time; this does not change the current agreed forced-midday cafe/tea-shop implementation.
+- Added both to the Technical Plan's Future ideas subsection, explicitly outside the nineteen-file implementation scope for the current version.
+- The design-only PR is now open as https://github.com/eecs498-aase/go-to-ann-arbor/pull/51 . Publish these notes to its existing `codex/coffee-shop-quest-design` branch.

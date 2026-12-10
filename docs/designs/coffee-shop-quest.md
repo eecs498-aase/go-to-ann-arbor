@@ -62,6 +62,11 @@ Purchase interaction uses the existing keyboard/controller interaction path, wit
 
 The architecture is validated with focused checks of state transitions, duplicate input, wallet arithmetic, storage failure, interrupted attempts, and deadline boundaries. Running-game checks cover spawn/entrance accessibility, the downtown catalog, search-area/marker behavior, all input methods, background tabs, midday restoration, and blocked travel paths. File-by-file changes and exact validation responsibilities belong in Detailed Implementation.
 
+### Future ideas (outside this version)
+
+- **Menu integration:** integrate venue menus so a later quest can offer menu-based purchases instead of the single fixed-price doorstep action. Menu sources, item selection, and pricing rules will be designed separately.
+- **Nighttime bar runs:** when a future version of the quest is started at night, select bars instead of cafes and have the player buy a drink at each stop. Daytime runs can use cafes/tea shops. This would use the starting world time rather than forcing every run to midday; the current version still forces midday and uses only cafe/tea-shop destinations.
+
 ## 3. Alternatives
 
 - **Limit eligibility to formal downtown districts.** Rejected because students also walk to South University, central-campus, and nearby neighborhood businesses. The agreed 2 km radius describes this broader area without excluding businesses solely because of district labels.
@@ -78,7 +83,7 @@ The architecture is validated with focused checks of state transitions, duplicat
 - **Measure four minutes by summing animation-frame steps.** Excluded because background tabs throttle frames and the game clamps simulation steps. One elapsed-time deadline continues through maps, panels, and other tabs and is checked before purchases.
 - **Treat an in-place development edit as closing the game.** Excluded because Lamp's hot-edit lifecycle preserves the running game. Keep the same attempt and deadline through that lifecycle; actual page reloads still fail the run.
 - **Enforce restrictions by hiding the transport controls alone.** Excluded because keyboard/controller actions, nearby vehicle entry, map navigation, resets, and flyovers have separate entry paths. Guard the actions before they mutate game state and also reflect their availability in the UI.
-- **Add drink menus, online menu fetching, inventory, or consumption now.** Deferred because the first loop needs only reaching a door and explicitly paying $5. These systems would add unrelated data and interaction work before the basic quest is playable.
+- **Add drink menus, online menu fetching, inventory, or consumption now.** Deferred because the first loop needs only reaching a door and explicitly paying $5. These systems would add unrelated data and interaction work before the basic quest is playable. Menu integration is retained as a future idea above, alongside a time-aware nighttime bar variant; neither is part of this implementation scope.
 - **Support split-screen quests or a shared multiplayer economy in this version.** Rejected for the first implementation. Quests are single-player, with starts and split-screen joining guarded so player ownership, objectives, and spending remain unambiguous.
 - **Build a general quest scripting framework, account backend, or cloud wallet first.** Deferred because the requested foundation is a small local quest lifecycle and persistent money for one activity. Keep the coffee-specific definition separate so another quest can be added without building a scripting platform now.
 
