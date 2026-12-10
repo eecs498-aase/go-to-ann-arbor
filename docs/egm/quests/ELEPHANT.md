@@ -6,7 +6,7 @@ date_opened: 2026-12-10
 current_step: 6
 last_update: 2026-12-10
 human_review_gate: pending
-next_step: human review gate pending; Goldfish round 4 was NOT-READY and post-review edits are unreviewed
+next_step: human review gate pending; Goldfish round 5 was NOT-READY and post-review edits are unreviewed
 
 ## Context loaded
 

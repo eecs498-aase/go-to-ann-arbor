@@ -3,7 +3,7 @@ feature: quests
 design_doc_path: docs/designs/quests.md
 date_opened: 2026-12-10
 human_review_gate: pending
-rounds: [1, 2, 3, 4]
+rounds: [1, 2, 3, 4, 5]
 ---
 
 # GOLDFISH: quests
@@ -757,3 +757,40 @@ Validation trace for `docs/designs/quests.md`. Reviewer reports live in sibling 
 - The reviewer findings are saved in the three Round 4 reports. The user authorized one more review after the earlier three-round cap.
 - Post-review edits clarify the photo shutter and full-canvas split-screen semantics, frustum and camera refresh, timeout and invalidation, target eligibility and state repair, cycle tokens, storage fallback, accessibility, and reset/reinitialization.
 - The Round 4 verdict remains NOT-READY; these edits have not had another reviewer pass. `human_review_gate` remains pending, and only a person can change it.
+
+## Round 5: 2026-12-10
+
+- **round:** 5
+- **date:** 2026-12-10
+- **agent_type:** A `fresh context-free subagent`, B `fresh context-free subagent`, C `fresh context-free subagent`, spawned in parallel in one message.
+- **prompts:** Verbatim task messages as sent (reviewers were also instructed to read the Goldfish skill first):
+
+  ```text
+  A: You are a fresh Goldfish reviewer for the design doc docs/designs/quests.md in the repo. Read .agents/skills/goldfish/SKILL.md first, then follow its comprehension reviewer role and output format. Only inspect docs/designs/quests.md, files it explicitly references, and permitted repo metadata for those named files. Do not inspect docs/egm/ or use prior context. Report full comprehension/system map and any unresolved assumptions as required by the skill. Do not edit files.
+  ```
+
+  ```text
+  B: You are a fresh Goldfish reviewer for docs/designs/quests.md in this repo. Read .agents/skills/goldfish/SKILL.md first and follow its adversarial critic role/output format. Only inspect the design doc, files it explicitly references, and permitted repository metadata to locate those named files. Do not inspect docs/egm/ or use prior context. Find concrete failure modes and ambiguities; full critique, no edits.
+  ```
+
+  ```text
+  C: You are a fresh Goldfish reviewer for docs/designs/quests.md. Read .agents/skills/goldfish/SKILL.md first and follow its implementation-readiness role/output format. Only inspect the design doc, files it explicitly references, and permitted repository metadata to locate those named files. Do not inspect docs/egm/ or use prior context. Return READY or NOT-READY plus every question, with citations; no edits.
+  ```
+
+- **what was under review:** `docs/designs/quests.md` at commit `64b0f1b`.
+- **reports:** `goldfish-A-comprehension-r5.md`, `goldfish-B-critic-r5.md`, `goldfish-C-readiness-r5.md`
+- **comprehension:** A understood the quest pool, verification, UI, storage, and integration; it still questioned whether initial draw is manual and when completion advances.
+- **critic findings, ranked:** B's substantive gaps were captured-frame/render synchronization, focus routing when map/HUD changes through alternate inputs, late/duplicate capture callbacks, empty-pool invariants, front-of-camera framing, and storage recovery scope. B also requested surfacing partially missing landmark configuration; this was resolved by stating invalid entries are omitted while remaining quests stay available.
+- **readiness verdict:** NOT-READY, 5 questions. C asked about drawing a current frame before capture; capture invalidation/timeout state; completion to next-quest transition; cycle-last ID persistence; and the difference between missing `toBlob` at initialization and a per-capture failure.
+- **convergence:** A/C independently asked about initial quest draw and completion transitions. B/C independently questioned render/capture synchronization and the effect of pending capture failure. A/B/C all agreed the overall feature and its code boundaries are understandable.
+- **contract note:** reviewers were fresh and barred from `docs/egm/`, but the task messages directed them to follow role prompts from the skill rather than including the skill's full verbatim preamble and role text. This deviation is recorded; no review output was passed to another reviewer.
+- **human_review_gate:** pending
+- **readiness:** not-yet
+
+### Round 5 disposition: post-review edits applied, verdict unchanged
+
+- Accepted the concrete lifecycle clarifications: initial draw requires Get quest; completed result stays visible until Another quest; the prior completed ID is available for cycle reset; the eligible pool is immutable for the page lifetime.
+- Accepted capture clarifications: render the current primary-camera frame before `toBlob`; snapshot the frame’s camera and viewport; use the near/far frustum rule for behind-camera targets; invalidate on any quest state change and panel/overlay closure; timeout re-enables the shutter and invalidates late/duplicate callbacks.
+- Accepted focus/configuration clarifications: omit invalid configured targets while retaining valid ones; block Quest while map is open or HUD hidden; route focus to the visible map target or canvas when closing for overlays.
+- Accepted storage clarification: memory-only state remains module-scoped across manager reinitialization for the tab, storage is not retried until reload, and unavailable storage on a new page starts empty.
+- The Round 5 verdict remains NOT-READY because C found material questions. These post-review edits have not been reviewed in another Goldfish round. `human_review_gate` remains pending; only a person may change it.
