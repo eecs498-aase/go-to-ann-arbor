@@ -269,8 +269,17 @@
     </aside>
   </div>
 
+  <button id="rps-start" class="tool-btn panel" type="button" hidden>Start Game</button>
+
   <!-- Bottom-Center: Third-Person Mode Switcher & Controls Guide -->
   <footer class="hud hud-bottom-center">
+    <div id="rps-moves" class="rps-moves panel" role="group" aria-label="Rock, Paper, Scissor" hidden>
+      <span id="rps-countdown" class="rps-countdown" aria-label="Seconds remaining"></span>
+      <button class="tool-btn" type="button" data-rps-move="rock">Rock</button>
+      <button class="tool-btn" type="button" data-rps-move="paper">Paper</button>
+      <button class="tool-btn" type="button" data-rps-move="scissor">Scissor</button>
+    </div>
+    <p id="rps-result" class="rps-result panel" role="status" hidden></p>
     <div id="hud-controls-hint" class="controls-hint"></div>
     <nav id="mode-switch" class="panel mode-switch" aria-label="Third-Person Navigation Mode">
       <span class="mode-indicator" aria-hidden="true"></span>
