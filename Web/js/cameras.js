@@ -107,6 +107,7 @@ class CameraSystem {
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (document.pointerLockElement === canvas) return;
       const pointer = pointers.get(e.pointerId);
       if (!pointer) return;
       e.preventDefault();
@@ -148,6 +149,7 @@ class CameraSystem {
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (document.pointerLockElement === canvas) return;
       this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + e.deltaY * 0.001));
     }, { passive: false });
   }
@@ -164,6 +166,7 @@ class CameraSystem {
 
   applyGamepadInput(lookX, lookY, zoom, dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    if (this.controllerManager.paintball?.aiming) return;
     if (this.activePresetId !== 'chase' && this.activePresetId !== 'pov') return;
     // POV uses the orbit angles, but only chase renders a zoomed camera distance.
     if (this.activePresetId !== 'chase') zoom = 0;
@@ -655,6 +658,7 @@ class CameraSystem {
     const paintball = this.controllerManager.paintball;
     if (paintball?.aiming) {
       if (this.aimFov == null) {
+        this._clearPointers();
         this.aimFov = this.baseFov ?? this.camera.fov;
         this.setFov(49);
         this.wallPull = 1;
@@ -675,6 +679,7 @@ class CameraSystem {
       this.setFov(this.getActivePreset().fov ?? this.aimFov);
       this.aimFov = null;
       this.followEntity = null;
+      this.wallPull = 1;
     }
 
     if (this.userOrbitTimer > 0 && !this.isDragging) {
