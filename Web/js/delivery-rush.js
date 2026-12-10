@@ -1,6 +1,6 @@
 // Delivery Rush (DELIVERY-RUSH.md): stop your car at the pickup spot on Main Street to pick up an order, then drive it
-// to the drop-off the GPS route leads to before the countdown runs out.
-import { log, random } from '../lamp-game.js';
+// to the drop-off the GPS route leads to before the countdown runs out. The time left is the score, and the best is saved.
+import { log, random, save, load } from '../lamp-game.js';
 import { TELEPORT_LOCATIONS } from './city-config.js';
 import { findRoute } from './city-map.js';
 
@@ -12,6 +12,7 @@ const WAIT = 1; // seconds stopped there
 const DROPOFF_RADIUS = 25; // metres, as near as the map's own route ends (city-map.js update)
 const BASE_TIME = 20; // seconds for any order,
 const METRES_PER_SECOND = 10; // plus one for every 10 m of its route
+const POINTS_PER_SECOND = 10; // for each whole second left on delivery
 // each where the Teleport menu lands for it
 const DROPOFFS = [['Kerrytown', 'kerrytown'], ['Michigan Union', 'union'], ['Amtrak Station', 'amtrak'], ['Michigan Stadium', 'stadium']]
   .map(([name, id]) => ({ name, x: TELEPORT_LOCATIONS[id].x, z: TELEPORT_LOCATIONS[id].z }));
@@ -33,6 +34,7 @@ export class DeliveryRush {
     this.waited = 0;
     this.timeLeft = 0; // seconds to deliver it in
     this.ready = true; // for an order: not again until the car has left the pickup spot
+    this.best = load('deliveryBest') || 0; // the highest score for one delivery
     // the countdown, under the toolbar (style.css .delivery-timer)
     this.timer = document.createElement('div');
     this.timer.className = 'delivery-timer';
@@ -62,15 +64,18 @@ export class DeliveryRush {
     this.timeLeft = BASE_TIME + routeLength(this.cm.entities.car.position, this.dropoff) / METRES_PER_SECOND;
     this.showTime();
     this.timer.classList.add('show');
-    this.notice(`Order picked up · Deliver to ${this.dropoff.name}`, 3);
+    this.notice(`Order picked up · Deliver to ${this.dropoff.name}${this.best ? ` · Best ${this.best}` : ''}`, 3);
     log(`[delivery] order picked up for ${this.dropoff.name}, ${Math.ceil(this.timeLeft)} s to deliver it`);
   }
 
   deliver(car) {
     if (this.cm.activeMode !== 'car') return;
     if (Math.hypot(car.position.x - this.dropoff.x, car.position.z - this.dropoff.z) >= DROPOFF_RADIUS) return;
-    this.notice(`Delivered to ${this.dropoff.name}`, 3);
-    log(`[delivery] delivered to ${this.dropoff.name} with ${Math.ceil(this.timeLeft)} s left`);
+    const score = Math.floor(this.timeLeft) * POINTS_PER_SECOND;
+    const isBest = score > this.best;
+    if (isBest) { this.best = score; save('deliveryBest', score); }
+    this.notice(`Delivered! ${score} points · ${isBest ? 'New best' : `Best ${this.best}`}`, 4);
+    log(`[delivery] delivered to ${this.dropoff.name} for ${score} points, best ${this.best}`);
     this.end();
   }
 
