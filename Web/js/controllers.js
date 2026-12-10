@@ -4012,7 +4012,7 @@ class ThirdPersonControllerManager {
     }
     // in water over their head they swim: slower, turning slower, held at the surface; out where it's shallow again
     const swimming = !!p.swimming;
-    const maxSpeed = swimming ? 2.6 : 8.2;
+    const maxSpeed = swimming ? 2.6 : p.combatBlocking ? 3.1 : 8.2;
     const turnRate = swimming ? 1.7 : 2.6;
 
     let targetSpeed = 0;
@@ -4034,8 +4034,15 @@ class ThirdPersonControllerManager {
     p.prevZ = prevZ;
     const sinH = Math.sin(p.heading);
     const cosH = Math.cos(p.heading);
-    const nextX = prevX + sinH * p.speed * dt;
-    const nextZ = prevZ + cosH * p.speed * dt;
+    const pushX = (p.combatPushX || 0) * dt;
+    const pushZ = (p.combatPushZ || 0) * dt;
+    if (pushX || pushZ) {
+      const drag = Math.exp(-dt * 6);
+      p.combatPushX = Math.abs(p.combatPushX) > 0.05 ? p.combatPushX * drag : 0;
+      p.combatPushZ = Math.abs(p.combatPushZ) > 0.05 ? p.combatPushZ * drag : 0;
+    }
+    const nextX = prevX + sinH * p.speed * dt + pushX;
+    const nextZ = prevZ + cosH * p.speed * dt + pushZ;
     p.position.x = nextX;
     p.position.z = nextZ;
     this.resolveHorizontalCollision(p.position, 0.48, null, p);
@@ -4044,7 +4051,7 @@ class ThirdPersonControllerManager {
 
     // Prevent phantom speed buildup when blocked head-on by a building or shoreline boundary
     if (Math.abs(p.position.x - nextX) > 1e-6 || Math.abs(p.position.z - nextZ) > 1e-6) {
-      const actualFwd = ((p.position.x - prevX) * sinH + (p.position.z - prevZ) * cosH) / dt;
+      const actualFwd = ((p.position.x - prevX - pushX) * sinH + (p.position.z - prevZ - pushZ) * cosH) / dt;
       if (p.speed > 0 && actualFwd < p.speed) p.speed = Math.max(0, actualFwd);
       else if (p.speed < 0 && actualFwd > p.speed) p.speed = Math.min(0, actualFwd);
     }

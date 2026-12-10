@@ -2429,6 +2429,7 @@ class PersonRig {
   // Bones of the whole body from the feet, pelvis and gait state (world space)
   solve() {
     const s = this.s;
+    const combat = this.combatPose;
     const g = this.gait;
     const run = this.run;
     const sprint = this.sprint;
@@ -2453,7 +2454,14 @@ class PersonRig {
       // a bank or bulkhead a metre up, is held at a high step under them until the body has climbed up after it,
       // rather than folding the leg up past the face
       const ankleCap = _hip.y - ANKLE_REACH_UP * s * (1 - run); // (a sprinter's heel folds up behind to the hips)
-      const ankle = this.solveLeg(i, _hip, _target.set(foot.ax, Math.min(foot.ay, ankleCap), foot.az), footYaw);
+      const kicking = i === 1 && combat?.kind === 'kick' ? combat.amount : 0;
+      _target.set(foot.ax, Math.min(foot.ay, ankleCap), foot.az);
+      if (kicking) {
+        _v.set(-0.12, -0.53 + kicking * 0.26, 0.36 + kicking * 0.45)
+          .multiplyScalar(s).applyQuaternion(_qPelvis).add(_pelvis);
+        _target.lerp(_v, Math.min(1, kicking * 2));
+      }
+      const ankle = this.solveLeg(i, _hip, _target, kicking ? yaw : footYaw);
       const sign = i === 0 ? 1 : -1;
       kneeSplit += sign * ((_knee.x - this.x) * sinY + (_knee.z - this.z) * cosY);
       ankleSplit += sign * ((ankle.x - this.x) * sinY + (ankle.z - this.z) * cosY);
@@ -2474,7 +2482,7 @@ class PersonRig {
           pitch = lerp(pitch, airNatural, airB * airClear);
         }
       }
-      this.writeFoot(i, ankle, qY(_qa, footYaw).multiply(qX(_q, pitch)), toe);
+      this.writeFoot(i, ankle, qY(_qa, kicking ? yaw : footYaw).multiply(qX(_q, kicking ? -0.28 * kicking : pitch)), toe);
     }
     this.thighSplit = clampAbs(0.62 * (kneeSplit / (THIGH * s)) + 0.38 * (ankleSplit / (0.62 * s)), 1.35);
 
@@ -2509,6 +2517,19 @@ class PersonRig {
     const backScale = 1 - 0.42 * this.back;
     for (let i = 0; i < 2; i++) {
       const side = SIDES[i];
+      if (combat) {
+        const punching = i === 1 && combat.kind === 'punch' ? combat.amount : 0;
+        const guard = combat.block ? 1 : 0;
+        this.jointFrom(BONE.CHEST, LIMB.upperArm[i], _qChest, _chest, _shoulder);
+        _target.set(side * lerp(0.29, 0.18, Math.max(punching, guard)),
+          0.14 + 0.17 * guard + 0.05 * punching, 0.26 + 0.43 * punching)
+          .multiplyScalar(s).applyQuaternion(_qChest).add(_chest);
+        _pole.set(side * 0.65, -1, -0.35).applyQuaternion(_qChest);
+        _front.set(0, 0, 1).applyQuaternion(_qChest);
+        this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target,
+          UPPER_ARM * s, (FOREARM + 0.055) * s, _pole, _front, side * ARM_BIND_ABDUCTION);
+        continue;
+      }
       const drive = -side * armSignal * armScale;
       const posD = 0.5 * (drive + Math.sqrt(drive * drive + 0.015));
       const negD = posD - drive;

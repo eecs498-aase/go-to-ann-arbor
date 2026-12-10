@@ -46,6 +46,7 @@ import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
+import { createCombat } from './combat.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
 import { LightingSystem, sunTimes } from './lighting.js';
@@ -510,6 +511,7 @@ async function initApp() {
       && (c.minY ?? 0) - groundHeight((c.minX + c.maxX) * 0.5, (c.minZ + c.maxZ) * 0.5) < 3.5)
   ], details.made.signalIntersections, await closuresReady)), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, details, seatingPart], from: [CITY_MAP, 'data/city-closures.json', 'js/pedestrian-system.js', 'js/road-network.js', 'js/curb-parking.js'] });
   const trafficSystem = traffic.made;
+  let combat = null;
   markInit('traffic');
   // Lamp: the far fleet on the freeways (US-23, I-94, M-14), beyond the near traffic's reach round the player: thinner
   // and not as far out on the lighter tiers
@@ -1210,6 +1212,7 @@ async function initApp() {
   } catch { /* Missing or unavailable storage does not prevent playing. */ }
 
   function savePlayerState() {
+    if (combat?.knockedOut) return;
     try {
       // one sitting down is kept where they stood to sit
       const entities = Object.fromEntries(Object.entries(controllerManager.entities).map(([mode, entity]) => [mode, entity.sitting || entity.swing ? {
@@ -1627,7 +1630,8 @@ async function initApp() {
   const orbit = { keys: ['Drag'], pad: [STICK.RIGHT], does: 'Orbit' };
   const controlHints = {
     person: [{ keys: ['KeyW', 'KeyS'], does: 'Walk' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
-      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
+      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
+      { keys: ['KeyI'], does: 'Fight' }, { keys: ['KeyJ'], does: 'Punch' }, { keys: ['KeyK'], does: 'Kick' }, { keys: ['KeyL'], does: 'Block' }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
       { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
@@ -1866,6 +1870,7 @@ async function initApp() {
   // 1 to 5 (the mode buttons, the bumpers): another way of getting around starts at its own view of the city, unless
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
+    if (combat?.knockedOut) return;
     const cm = controllerManager;
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
@@ -1889,6 +1894,7 @@ async function initApp() {
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
+    combat?.reset();
     const cm = controllerManager;
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -2151,6 +2157,7 @@ async function initApp() {
   }
 
   function getInOrOut() {
+    if (combat?.knockedOut) return;
     if (mapSystem.isFullMapOpen) return;
     const cm = controllerManager;
     const was = cm.activeMode;
@@ -2901,6 +2908,7 @@ async function initApp() {
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp) {
+    if (combat?.knockedOut) return controllerManager.getActiveEntity().position;
     arrival = null;
     endChampionFlyover();
     const destination = controllerManager.teleportActiveTo(x, z, heading);
@@ -2936,6 +2944,66 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
+  const combatHud = document.getElementById('combat-hud');
+  const combatRating = document.getElementById('combat-rating');
+  const combatKnockout = document.getElementById('combat-knockout');
+  const combatHealth = document.getElementById('combat-health');
+  const combatOpponents = [...document.querySelectorAll('.combat-opponent')];
+  const combatMeters = combatOpponents.map((el) => el.querySelector('progress'));
+  const combatPending = document.getElementById('combat-pending');
+  const combatPlayer = controllerManager.entities.person;
+  const canBeHit = () => controllerManager.activeMode === 'person' && !combatPlayer.onBus && !combatPlayer.chute && !combatPlayer.swimming;
+  const canFight = () => canBeHit() && !mapSystem.isFullMapOpen && !combatPlayer.fallen && !combatPlayer.sitting
+    && !combatPlayer.swing && !combatPlayer.golf && !combatPlayer.fishing;
+  combat = createCombat({ player: () => combatPlayer, canFight, canBeHit, traffic: trafficSystem,
+    onRating(value, level) {
+      combatRating.textContent = value;
+      combatRating.dataset.level = level;
+      combatRating.classList.remove('flash');
+      void combatRating.offsetWidth;
+      combatRating.classList.add('flash');
+    },
+    onHit(x, y, z, damage) { audioSystem.cue('thud', { x, y: y + 0.9, z }, damage > 0 ? Math.min(0.65, 0.21 + damage / 80) : 0.18); },
+    onPlayerDown(vx, vy, vz) {
+      controllerManager.resetInput();
+      controllerManager.knockDown(vx, vy, vz, 1.8, 0.75);
+      combatPlayer.fallen.wait = 3;
+    },
+    onRespawn() {
+      const p = combatPlayer.position, heading = combatPlayer.heading;
+      const cm = controllerManager;
+      let point = null;
+      for (let radius = 16; radius <= 40 && !point; radius += 8) {
+        for (let i = 0; i < 12 && !point; i++) {
+          const angle = heading + Math.PI + i * Math.PI / 6;
+          const x = p.x + Math.sin(angle) * radius, z = p.z + Math.cos(angle) * radius;
+          if (cm.isPointOnSidewalk(x, z) && riverDepth(x, z) < 0.1) point = { x, z };
+        }
+      }
+      const destination = point ?? TELEPORT_LOCATIONS.diag;
+      if (mapSystem.isFullMapOpen) mapSystem.toggleFullMap(false);
+      combatPlayer.swimming = false;
+      teleportTo(destination.x, destination.z, heading);
+      combatRating.classList.remove('flash');
+    },
+    onHud({ hp, max, opponents, pending, knockout }) {
+      if (combatKnockout.hidden === knockout) combatKnockout.hidden = !knockout;
+      const show = !knockout && !mapSystem.isFullMapOpen && (opponents.size > 0 || pending > 0 || hp < max);
+      if (combatHud.hidden === show) combatHud.hidden = !show;
+      if (!show) return;
+      const health = Math.ceil(hp);
+      if (combatHealth.value !== health) combatHealth.value = health;
+      let i = 0;
+      for (const npc of opponents) {
+        const meter = combatMeters[i];
+        combatOpponents[i].hidden = false;
+        meter.max = npc.fighter.type.hp;
+        meter.value = Math.ceil(npc.fighter.hp);
+        i++;
+      }
+      for (; i < combatOpponents.length; i++) combatOpponents[i].hidden = true;
+      combatPending.hidden = !pending;
+    } });
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
@@ -2987,7 +3055,7 @@ async function initApp() {
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
-    if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey || combat.knockedOut) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3042,13 +3110,26 @@ async function initApp() {
         if (detachBoat()) towHold.done = true;
         break;
       case 'KeyL':
-        toggleSiren();
+        if (controllerManager.activeMode === 'person') combat.block(true);
+        else toggleSiren();
+        break;
+      case 'KeyI':
+        combat.instigate();
+        break;
+      case 'KeyJ':
+        combat.throwAttack('punch');
+        break;
+      case 'KeyK':
+        combat.throwAttack('kick');
         break;
     }
   });
 
-  window.addEventListener('keyup', (e) => { if (e.code === 'KeyG') towHold.key = false; });
-  window.addEventListener('blur', () => { towHold.key = towHold.pad = towHold.touch = false; });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyG') towHold.key = false;
+    if (e.code === 'KeyL') combat.block(false);
+  });
+  window.addEventListener('blur', () => { towHold.key = towHold.pad = towHold.touch = false; combat.block(false); });
   window.addEventListener('resize', () => {
     placeModeIndicator();
     fitHints();
@@ -3508,6 +3589,7 @@ async function initApp() {
     gamepadControls.update(dt);
     golf.update(dt);
     fishing.update(dt);
+    combat.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -4026,7 +4108,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); combat.reset(); combatKnockout.hidden = true; combatHud.hidden = true; combatRating.classList.remove('flash'); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

@@ -75,6 +75,96 @@ button {
   outline-offset: 2px;
 }
 
+.combat-hud {
+  position: fixed;
+  top: max(90px, 15%);
+  left: 50%;
+  width: min(250px, 55vw);
+  transform: translateX(-50%);
+  padding: 9px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-ctl);
+  background: var(--glass-strong);
+  pointer-events: none;
+}
+
+.combat-meter {
+  display: grid;
+  grid-template-columns: 6em 1fr;
+  align-items: center;
+  gap: 8px;
+  padding-block: 3px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.combat-meter progress { width: 100%; height: 8px; accent-color: var(--ok); }
+.combat-opponent progress { accent-color: var(--bad); }
+#combat-pending { padding-top: 4px; font-size: 12px; color: var(--text-2); }
+.combat-hud[hidden], .combat-meter[hidden], #combat-knockout[hidden] { display: none; }
+
+#combat-rating {
+  position: fixed;
+  z-index: 13;
+  top: 30%;
+  inset-inline: 0;
+  text-align: center;
+  font: 850 clamp(24px, 4.5vw, 64px)/1 var(--font-sign);
+  text-shadow: 0 2px 5px #151109, 0 0 16px #151109;
+  opacity: 0;
+  pointer-events: none;
+}
+
+#combat-rating.flash { animation: combat-rating 0.58s var(--ease-out); }
+#combat-rating[data-level="0"], #combat-rating[data-level="1"] { color: var(--text-2); }
+#combat-rating[data-level="3"], #combat-rating[data-level="4"] { color: var(--taxi); }
+#combat-rating[data-level="4"].flash { animation: combat-boom 0.9s var(--ease-out); }
+
+@keyframes combat-rating {
+  0% { opacity: 0; transform: translateY(6px) scale(0.86); }
+  18%, 60% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-12px); }
+}
+
+@keyframes combat-boom {
+  0% { opacity: 0; transform: scale(0.65) rotate(-5deg); }
+  18% { opacity: 1; transform: scale(1.42) rotate(2deg); }
+  38%, 67% { opacity: 1; transform: scale(1.17) rotate(-2deg); }
+  100% { opacity: 0; transform: translateY(-18px) scale(1.12); }
+}
+
+#combat-knockout {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  display: grid;
+  place-items: center;
+  color: #ffd3c9;
+  background: radial-gradient(ellipse at center, #30141878, #070408ee);
+  pointer-events: none;
+  animation: combat-knockout-in 0.35s ease-out both;
+}
+
+#combat-knockout span {
+  font: 900 clamp(52px, 12vw, 170px)/1 var(--font-sign);
+  letter-spacing: -0.075em;
+  text-shadow: 0 0.065em #650e22, 0 0 0.45em #ff33475e;
+  animation: combat-knockout-text 2.3s var(--ease-out) both;
+}
+
+@keyframes combat-knockout-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes combat-knockout-text {
+  0% { opacity: 0; transform: translateY(28px) scale(1.16); }
+  22%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #combat-rating.flash, #combat-rating[data-level="4"].flash { animation-name: combat-feedback-fade; }
+  #combat-knockout span { animation: none; }
+}
+@keyframes combat-feedback-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
 .icon-sprite {
   position: absolute;
   width: 0;
