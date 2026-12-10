@@ -272,6 +272,10 @@ class Witch {
     const fy = groundHeight(FAIRY_DOOR.x, FAIRY_DOOR.z);
     this.fairy.position.set(FAIRY_DOOR.x, (Number.isFinite(fy) ? fy : gy) + LIFT.curb, FAIRY_DOOR.z);
     this.fairy.rotation.y = FAIRY_DOOR.yaw;
+    // the game stops three.js working out where things are once the city's built (main.js: the scene's
+    // matrixWorldAutoUpdate goes off), so what moves after that says so itself
+    this.group.updateMatrixWorld(true);
+    this.fairy.updateMatrixWorld(true);
     this.placed = true;
   }
 
@@ -715,6 +719,8 @@ class Witch {
       this.head.rotation.y += (want - this.head.rotation.y) * Math.min(1, dt * 3);
       this.tail.rotation.y = Math.sin(t * 1.1) * 0.25;
       if (this.muertos.visible) for (const { flag, seed } of this.picado) flag.rotation.x = Math.sin(t * 2 + seed) * 0.25;
+      // (the candles, her head and the cat's tail moved: see place())
+      this.group.updateMatrixWorld(true);
     }
 
     // the block M: step on it and she calls out
