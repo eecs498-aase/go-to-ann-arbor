@@ -14,6 +14,10 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+## Basketball shootaround
+
+Open the map (**M**) and search **Basketball court** to visit a court on foot. Walking onto one starts shootaround automatically. Hold **Space** and release in the meter's green window to shoot. Use **Q** for a crossover, **E** for a spin, **Shift** for a step-back, **R** to recall the ball, **Tab** to switch hoops, and **F** to stop. On court, **W/S** moves forward/backward and **A/D** turns freely. Steering, acceleration, and braking ease smoothly; the camera follows your direction. Drag to orbit the camera; on a trackpad, two-finger scroll orbits and pinch zooms. Shift+scroll also zooms. Gamepad hints and on-screen touch buttons are also available. See [the feature spec](BASKETBALL_FEATURE.md) for implementation details and checks.
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)
