@@ -6,6 +6,15 @@ Firetruck mode lets the player control a firetruck. Pressing `Z` activates its n
 
 The water stream should exert a strong force on all physics objects in `simulation`, including pedestrians and other cars. It should also apply a backwards force to the firetruck itself, producing recoil that is modelled as acceleration.
 
+## Assets
+
+Required textures and 3D visuals:
+
+1. **Firetruck** — a large red firetruck model/texture. Its nozzle must point forward from the truck so firing water ahead of the player matches the mechanic.
+2. **Nozzle water** — a 3D water-stream visual/texture emitted from the nozzle.
+
+Stretch goal: add a wet-surface texture modifier, comparable to the tire tracks left behind cars, so affected world objects appear wet. This is optional and is not required for the firetruck mechanic to work.
+
 ## Changes
 
 ### Existing files to change
