@@ -1795,6 +1795,10 @@ body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 .golf-line.aiming .golf-meter { height: 9px; }
 .golf-line.aiming .golf-meter i { opacity: 0.35; }
 .golf-line.aiming .golf-meter b, .golf-line.aiming .golf-meter s { display: block; }
+/* baseball's score line (baseball-play.js): up under the top bar instead, clear of the key hints and the notices */
+.golf-line.baseball-line { bottom: auto; top: calc(var(--edge) + var(--bar-h) + 14px); font-size: 18px; }
+html.mac-window .golf-line.baseball-line { top: calc(58px + var(--bar-h) + 14px); }
+body.touch-enabled .golf-line.baseball-line { bottom: auto; font-size: 15px; }
 
 /* Lamp: chased by a cruiser (city-map.js setPursuer): the radar's edge flashes red and blue */
 #minimap-card.chased { animation: chase-flash 0.5s steps(1, end) infinite; }

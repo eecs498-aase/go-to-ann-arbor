@@ -1707,6 +1707,12 @@ async function initApp() {
     const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
     return !c || !!c.sit;
   }
+  // at Ray Fisher's home plate F plays ball, as the tee: not while something to get into is in reach
+  function homeToPlay(p) {
+    if (!baseball.homeNear(p.position.x, p.position.z)) return false;
+    const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
+    return !(c && !c.sit);
+  }
   function getInNow() {
     const cm = controllerManager, p = cm.entities.person;
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
@@ -1718,7 +1724,7 @@ async function initApp() {
     if (p.swing) return 'Jump off';
     if (!p.sitting && teeToPlay(p) >= 0) return 'Play golf';
     if (!p.sitting && spotToFish(p) >= 0) return 'Fish';
-    if (!p.sitting && baseball.homeNear(p.position.x, p.position.z)) return 'Play ball';
+    if (!p.sitting && homeToPlay(p)) return 'Play ball';
     if (!p.sitting && kickHere(p)) return 'Kick a field goal';
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
     if (trafficSystem.boardBus(p.position.x, p.position.z, 5, true)) return 'Board the bus';
@@ -2194,7 +2200,7 @@ async function initApp() {
       if (tee >= 0) { golf.start(tee); return; }
       const spot = spotToFish(p);
       if (spot >= 0) { fishing.start(spot); return; }
-      if (baseball.homeNear(p.position.x, p.position.z)) { baseball.start(); return; }
+      if (homeToPlay(p)) { baseball.start(); return; }
       if (kickHere(p)) { fieldGoal.start(); return; }
     }
     // on a bench, a chair or the bleachers: up again; on a swing, a jump off it

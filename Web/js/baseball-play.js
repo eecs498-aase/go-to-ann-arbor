@@ -11,9 +11,9 @@ import { hot, log, random, rumble } from '../lamp-game.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 
-// Ray Fisher's diamond, as in data/ball-diamonds.json: home plate, the way to second base, and the outfield fence's
-// distance from home
-const FIELD = { x: 543, z: 1308, heading: -0.88, depth: 122 };
+// Ray Fisher's diamond, as in data/ball-diamonds.json: home plate (out in front of the grandstand's inside corner, the
+// stands behind the backstop), the way to second base, and the outfield fence's distance from home
+const FIELD = { x: 523, z: 1307, heading: -0.88, depth: 97 };
 const MOUND = 18.44, FENCE = 1.2, INNINGS = 3;
 const BALL_R = 0.037;
 const AIR_K = 0.5 * 1.2 * Math.PI * BALL_R ** 2 * 0.3 / 0.145; // ½ρA·Cd/m, per metre
@@ -64,9 +64,10 @@ export class BaseballPlay {
     this.bat.castShadow = true;
     g.add(this.ball, this.bat);
     this.scene.add(g);
-    // the inning, outs, count, runners and score, in golf's words line (style.css .golf-line)
+    // the inning, outs, count, runners and score, in golf's words line moved up under the top bar (style.css
+    // .baseball-line), clear of the key hints and the notices
     const line = this.line = document.createElement('div');
-    line.className = 'golf-line';
+    line.className = 'golf-line baseball-line';
     line.innerHTML = '<div class="golf-words"></div>';
     document.body.appendChild(line);
     this.words = line.firstChild;
@@ -173,7 +174,7 @@ export class BaseballPlay {
     const nudge = (Number(k.right) || 0) - (Number(k.left) || 0);
     const ang = (e / WINDOW) * 0.95 + nudge * 0.17;
     // met well it's hit hard and on a line, the best of them up and out; met poorly anywhere from the dirt to straight up
-    const v = 24 + 26 * q, launch = (q > 0.75 ? 8 + random() * 14 + (q - 0.75) * 60 : -15 + random() * 70) * Math.PI / 180;
+    const v = 20 + 24 * q, launch = (q > 0.75 ? 8 + random() * 14 + (q - 0.75) * 60 : -15 + random() * 70) * Math.PI / 180;
     const dx = FX * Math.cos(ang) + RX * Math.sin(ang), dz = FZ * Math.cos(ang) + RZ * Math.sin(ang);
     b.vx = dx * v * Math.cos(launch); b.vz = dz * v * Math.cos(launch); b.vy = v * Math.sin(launch);
     o.phase = 'hit'; o.hang = 0; o.landed = false; o.inPlay = true;
@@ -215,19 +216,20 @@ export class BaseballPlay {
       if (sp <= slow) b.vx = b.vz = 0;
       else { b.vx *= 1 - slow / sp; b.vz *= 1 - slow / sp; }
     }
-    if ((o.landed && Math.hypot(b.vx, b.vy, b.vz) < 0.3) || o.hang > 8) { o.phase = 'wait'; o.t = 1.5; }
+    // settled: a second to see where it went, then the camera back behind home for the next pitch (camera)
+    if ((o.landed && Math.hypot(b.vx, b.vy, b.vz) < 0.3) || o.hang > 8) { o.phase = 'wait'; o.t = 2.5; }
   }
 
   // where a ball in play first comes down (or meets the fence) decides it, by rule while there are no fielders: up
-  // long enough is caught (short of the wall), a quick grounder is thrown out, a line drive now and then caught, the
-  // rest a hit by how far
+  // long enough is caught (well short of the wall), a quick grounder is thrown out, a short line drive now and then
+  // caught, the rest a hit by how far
   land(a, s, fence) {
     const o = this.on, r = Math.hypot(a, s), ang = Math.atan2(s, a), to = toField(ang);
     o.settled = true;
     if (Math.abs(ang) > Math.PI / 4) return this.play('foul', 'Foul ball');
-    if (!fence && o.hang > 3 && r < 105 && random() < 0.85) return this.play('out', r < 40 ? 'Pop out' : `Fly out to ${to}`);
+    if (!fence && o.hang > 3 && r < FIELD.depth - 12 && random() < 0.85) return this.play('out', r < 40 ? 'Pop out' : `Fly out to ${to}`);
     if (!fence && o.hang < 0.8) return random() < 0.7 ? this.play('out', 'Ground out') : this.play(1, `Single to ${to}`);
-    if (!fence && random() < 0.25) return this.play('out', `Lined out to ${to}`);
+    if (!fence && r < 70 && random() < 0.25) return this.play('out', `Lined out to ${to}`);
     const bases = r < 55 ? 1 : r < 90 ? 2 : random() < 0.2 ? 3 : 2;
     this.play(bases, `${HITS[bases]} to ${to}`);
   }
@@ -340,17 +342,18 @@ export class BaseballPlay {
     if (o.swung) o.swingT += dt;
     o.phi = o.swung ? Math.min(1, o.swingT / (2 * SWING)) : 0;
     this.pose(o.phi);
-    // the ball, a little bigger far off so it can still be followed
+    // the ball, a little bigger far off (and in play, behind it) so it can still be followed
     this.ball.position.set(b.x, b.y, b.z);
-    this.ball.scale.setScalar(Math.max(1, Math.min(4, this.cameraSystem.camera.position.distanceTo(this.ball.position) / 12)));
+    this.ball.scale.setScalar(Math.max(o.inPlay ? 2.5 : 1, Math.min(4, this.cameraSystem.camera.position.distanceTo(this.ball.position) / 12)));
   }
 
   // the camera: behind and above home plate looking out at the mound while batting, then after the ball once it's hit
+  // till a second after it settles (fly), then home again in time for the next pitch
   camera(dt, pos, look) {
     const o = this.on;
     if (!o) return false;
     const b = o.ball;
-    if (o.inPlay) {
+    if (o.inPlay && !(o.phase === 'wait' && o.t < 1.5)) {
       if (Math.hypot(b.vx, b.vz) > 0.5) o.camDir = Math.atan2(b.vz, b.vx);
       const cx = Math.cos(o.camDir), cz = Math.sin(o.camDir), px = b.x - cx * 12, pz = b.z - cz * 12;
       pos.set(px, Math.max(turf(px, pz) + 3, b.y + 2.5), pz);
