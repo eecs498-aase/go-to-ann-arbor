@@ -297,7 +297,9 @@ export class NightAnimals {
       const vx = an.x - o.x, vy = cy - o.y, vz = an.z - o.z, L = Math.hypot(vx, vy, vz);
       if (L > 60 || L < 0.5) continue;
       const ang = Math.acos(Math.min(1, (vx * dir.x + vy * dir.y + vz * dir.z) / L));
-      if (ang < Math.max(assist, Math.atan(a.len * 0.6 / L)) && ang < bestAng) { bestAng = ang; tx = an.x; ty = cy; tz = an.z; found = true; }
+      // (led by where it will be when the ball gets there)
+      const lead = an.speed * L / BALL_SPEED * 0.8;
+      if (ang < Math.max(assist, Math.atan(a.len * 0.6 / L)) && ang < bestAng) { bestAng = ang; tx = an.x + Math.sin(an.yaw) * lead; ty = cy; tz = an.z + Math.cos(an.yaw) * lead; found = true; }
     }
     if (!found) {
       // along the ray a metre at a time until it's under the ground
@@ -425,7 +427,8 @@ export class NightAnimals {
     this.group.updateMatrixWorld();
     this.line.classList.toggle('show', night || this.list.length > 0);
     this.aim.classList.toggle('show', this.gunOut() && !this.over);
-    this.line.textContent = `Animals chased off ${this.score} \u00b7 Gun level ${this.tier} \u00b7 Hearts ${this.hearts}`;
+    const text = `Animals chased off ${this.score} \u00b7 Gun level ${this.tier} \u00b7 Hearts ${this.hearts}`;
+    if (text !== this.lineText) this.line.textContent = this.lineText = text; // (only when it changes)
   }
 
   // waves that grow slowly: one more allowed about for each 3 chased off, up to the cap
@@ -504,7 +507,7 @@ export class NightAnimals {
           // the body as a line from tail to head, and the ball near it
           const fx = Math.sin(an.yaw), fz = Math.cos(an.yaw), rx = b.x - an.x, rz = b.z - an.z;
           const along = Math.max(-a.len * 0.5, Math.min(a.len * 0.75, rx * fx + rz * fz));
-          if (Math.hypot(rx - fx * along, rz - fz * along) < a.girth + 0.08) { this.hit(an, b); this.splatted(b, an); gone = true; break; }
+          if (Math.hypot(rx - fx * along, rz - fz * along) < Math.max(a.girth, 0.2) + 0.1) { this.hit(an, b); this.splatted(b, an); gone = true; break; }
         }
         if (!gone && b.y < this.ground(b.x, b.z)) { this.splatted(b, null); gone = true; }
       }
@@ -646,8 +649,9 @@ export class NightAnimals {
     this.listening?.abort();
     this.group.removeFromParent();
     this.splats.removeFromParent();
-    this.splats.geometry.dispose();
-    this.ballMesh.geometry.dispose();
+    // what this game made for itself: the paintballs' and the splats' shapes and materials (the animals' shared
+    // shapes and two materials belong to the module and are kept for the next game)
+    for (const im of [this.splats, this.ballMesh]) { im.geometry.dispose(); im.material.dispose(); im.dispose(); }
     this.line.remove();
     this.panel.remove();
     this.aim.remove();

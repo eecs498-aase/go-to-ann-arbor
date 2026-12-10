@@ -109,6 +109,10 @@ Gun tier and animal level are separate tables; one more row adds a tier.
   brown at the shoulders and hips ending in broad paws, and a short heavy stride.
 - [x] 13. Coyote legs a little thicker and bent at the knee, under its shoulders and hips; raccoon's coat
   lifted so its mask and body read from 10 m.
+- [x] 14. Last review: the HUD line written only when it changes; the paintballs' and splats' shapes and
+  materials freed on dispose; the aim leads a moving animal and the hit body is at least 0.2 m round, so
+  the small raccoon still takes 3 shots. Already in place: Y does nothing while the full map is open
+  (`busy()`), and each animal's ground height is looked up once a frame.
 
 Steps 1 to 3b were first built with zombies, then moved to the animal bodies. No groan or
 growl was added: the game has no animal sound to reuse.
