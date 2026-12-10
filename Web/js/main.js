@@ -118,6 +118,9 @@ import { VideoRecorder } from './recorder.js';
 import { createGroundShade } from './ground-shade.js';
 import { buildFarCity } from './far-city.js';
 import { createFarArterials } from './far-traffic.js';
+import { createExplosions } from './explosions.js';
+import { createApacheWeapons } from './apache-weapons.js';
+import { createApacheHud } from './apache-hud.js';
 
 // the code and its data in (index.html says so on the loading screen when they don't come)
 window.cityCodeLoaded = true;
@@ -1254,6 +1257,14 @@ async function initApp() {
   const audioSystem = new CityAudioSystem({ controllerManager, trafficSystem, highwayTraffic, streetDetails }, {
     onStateChange: updateSoundButton
   });
+  // The Apache's weapons, their explosions and its helmet display (design.md P1: apache-weapons.js, explosions.js,
+  // apache-hud.js), on the first player's helicopter in a view that follows it, one view only (no split screen yet)
+  const explosions = createExplosions(scene, { waterSplash, wallDebris, audio: audioSystem, listener: () => audioSystem.listener });
+  const apacheWeapons = createApacheWeapons({ scene, cm: controllerManager, traffic: trafficSystem, explosions, audio: audioSystem,
+    canvas: renderer.domElement, notice: (t, secs) => showNotice(t, secs),
+    camera: () => (['chase', 'action', 'pov'].includes(cameraSystem.activePresetId) ? cameraSystem.camera : null),
+    enabled: () => !split.drawn && !mapSystem.isFullMapOpen });
+  const apacheHud = createApacheHud();
   // a cone, drum or barricade the player runs into: a knock, a bang (road-work.js)
   roadWork.onHit = (it, speed, who) => {
     audioSystem.cue(it.kind === 'cone' ? 'thud' : 'crash', { x: it.x, y: it.g, z: it.z }, Math.min(1, (it.kind === 'cone' ? 0.25 : 0.4) + speed * 0.02));
@@ -3562,6 +3573,10 @@ async function initApp() {
       waterSplash.update(dt, cameraSystem.camera);
     }
     cameraSystem.update(dt, elapsed);
+    // the Apache's weapons aim along the view just set, then their rounds and explosions move on (design.md P1)
+    apacheWeapons.update(dt);
+    explosions.update(dt, cameraSystem.camera);
+    apacheHud.draw(apacheWeapons.readout(), !document.body.classList.contains('hud-minimized'));
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
