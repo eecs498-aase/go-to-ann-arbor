@@ -313,7 +313,7 @@ export class Paintball {
     this.marker.visible = this.equipped && !document.body.classList.contains('hud-minimized');
     if (this.marker.visible) {
       const kick = this.cooldown * 0.23;
-      this.markerOffset.set(Math.min(0.47, camera.aspect * 0.37), -0.36 - this.reloading * 0.18, -0.84 + kick);
+      this.markerOffset.set(Math.min(0.29, camera.aspect * 0.34), -0.28 - this.reloading * 0.18, -0.84 + kick);
       this.marker.position.copy(this.markerOffset.applyQuaternion(camera.quaternion)).add(camera.position);
       this.marker.quaternion.copy(camera.quaternion);
     }
