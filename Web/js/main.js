@@ -45,6 +45,7 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
+import { NightAnimals } from './night-animals.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1240,6 +1241,10 @@ async function initApp() {
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // feral animals at night, and the paintball gun on foot (night-animals.js)
+  const nightAnimals = new NightAnimals({ scene, cm: controllerManager, cameraSystem, canvas: renderer.domElement, notice: (t, secs) => showNotice(t, secs),
+    isNight: () => lightingSystem.lookId === 'midnight', setTime: (id) => selectTime(id), busy: () => golf.active || fishing.active || mapSystem.isFullMapOpen,
+    onChange: () => renderControlHints(controllerManager.activeMode), cue: (kind, at, loud) => audioSystem?.cue(kind, at, loud) });
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -1627,7 +1632,8 @@ async function initApp() {
   const orbit = { keys: ['Drag'], pad: [STICK.RIGHT], does: 'Orbit' };
   const controlHints = {
     person: [{ keys: ['KeyW', 'KeyS'], does: 'Walk' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
-      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
+      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
+      { keys: ['KeyY'], does: 'Paintball', paintball: true }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
       { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
@@ -1773,7 +1779,7 @@ async function initApp() {
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
     const pad = on.kind === 'controller';
-    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
+    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords) && !(hint.paintball && !nightAnimals.night)).map((hint) => {
       const item = document.createElement('span');
       item.className = 'hint';
       for (const what of pad ? hint.pad : hint.keys) {
@@ -2938,6 +2944,7 @@ async function initApp() {
   });
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
+  mapSystem.animals = nightAnimals;
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
 
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
@@ -3508,6 +3515,7 @@ async function initApp() {
     gamepadControls.update(dt);
     golf.update(dt);
     fishing.update(dt);
+    nightAnimals.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -3858,9 +3866,12 @@ async function initApp() {
         if (loadingOverlay) loadingOverlay.classList.add('hidden');
         warm.compiled = true;
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
-        compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
+        const carsCompiled = compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
         // and the squirrels' and the deer's skinned bodies (animals.js; none on the Xbox)
-        if (!XBOX && animalsPart.made?.toPrepare) compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
+        const animalsCompiled = !XBOX && animalsPart.made?.toPrepare && compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
+        // and the night animals, their paintballs and splats (night-animals.js), before the first night: once those two
+        // are done, never alongside them, and never throwing into the page (at worst a shader is made on first sight)
+        Promise.allSettled([carsCompiled, animalsCompiled]).then(() => compileLater([nightAnimals.toPrepare()], { detached: true, what: 'night animals' })).catch(() => {});
         audioSystem.ready = true;
         // Lamp: the Mac app lets the page play sound unasked, so the city is heard as it appears, not at the first key
         audioSystem.unlock();
@@ -4026,7 +4037,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); nightAnimals.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

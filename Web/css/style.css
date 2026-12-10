@@ -1787,6 +1787,31 @@ body.split .split-divider {
 .golf-line.swinging .golf-meter { opacity: 1; }
 body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 
+/* Feral animals at night (night-animals.js): the count in plain words at the top, as golf's line is written */
+.animals-line {
+  position: fixed; left: 50%; top: calc(var(--edge) + 64px); transform: translateX(-50%); z-index: 6; pointer-events: none;
+  display: none; color: #fff; font: 700 21px/1.2 system-ui, sans-serif; text-align: center; white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.75), 0 0 18px rgba(0, 0, 0, 0.5);
+}
+.animals-line.show { display: block; }
+body.touch-enabled .animals-line { font-size: 15px; }
+.animals-aim {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; pointer-events: none; display: none;
+  color: #fff; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
+}
+.animals-aim .icon { width: 30px; height: 30px; }
+.animals-aim.show { display: block; }
+.animals-over {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40; display: none;
+  flex-direction: column; align-items: center; gap: 12px; padding: 22px 30px; color: #fff; text-align: center;
+  font: 600 18px/1.3 system-ui, sans-serif;
+}
+.animals-over.show { display: flex; }
+.animals-over-title { font-size: 26px; font-weight: 700; }
+.animals-over-btn {
+  font: 700 16px/1 system-ui, sans-serif; color: #111; background: #fff; border: 0; border-radius: 10px; padding: 10px 22px; cursor: pointer;
+}
+
 /* Lamp: chased by a cruiser (city-map.js setPursuer): the radar's edge flashes red and blue */
 #minimap-card.chased { animation: chase-flash 0.5s steps(1, end) infinite; }
 @keyframes chase-flash {

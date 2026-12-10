@@ -557,6 +557,20 @@ function drawPolice(ctx, x, y, r) {
   ctx.fill();
 }
 
+// Lamp: a night animal (night-animals.js): a yellow-green dot in a dark ring, a bigger orange one for a coyote and a
+// bigger red one for a bear
+function drawAnimal(ctx, x, y, level) {
+  const r = level > 2 ? 7.5 : level > 1 ? 4.2 : 3;
+  ctx.fillStyle = 'rgba(8, 10, 16, 0.85)';
+  ctx.beginPath();
+  ctx.arc(x, y, r + 1.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = level > 2 ? '#ff3030' : level > 1 ? '#ff9a1f' : '#c8ff3a';
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 // Lamp: the police helicopter over the player (main.js sets `policeHeli` from traffic.js): its rotor's cross, white in
 // a dark ring, round a light flashing red and blue, turned as its blades go round
 function drawPoliceHeli(ctx, x, y, r) {
@@ -1738,8 +1752,6 @@ class CityMapSystem {
       const k = Math.max(Math.abs(cx) / (w * 0.44), Math.abs(cy) / (h * 0.44), 1);
       drawPoliceHeli(ctx, cx / k, cy / k, 4.2);
     }
-
-
     // Camera FOV Cone & Player Arrow at center (0, 0)
     const look = r.cameraSystem.currentLookAt, from = r.cameraSystem.currentPos;
     const camAngle = Math.atan2(look.x - from.x, look.z - from.z);
@@ -1764,6 +1776,17 @@ class CityMapSystem {
     ctx.rotate(-ent.heading + Math.PI);
     drawPlayerArrow(ctx, -9, 6.5, 7);
     ctx.restore();
+    // Lamp: feral animals out at night (night-animals.js; main.js sets `animals`): a dot each, bigger for a stronger one,
+    // drawn over the player's arrow so one at the player's feet still shows
+    if (this.animals) {
+      let n = 0;
+      for (const an of this.animals.dots()) {
+        if (an.fleeing) continue;
+        const ax = toX(an.x), ay = toY(an.z);
+        if (Math.abs(ax) < w * 0.48 && Math.abs(ay) < h * 0.48) { drawAnimal(ctx, ax, ay, an.a.level); n++; }
+      }
+      this.animals.mapDots = n;
+    }
 
     ctx.restore();
   }
