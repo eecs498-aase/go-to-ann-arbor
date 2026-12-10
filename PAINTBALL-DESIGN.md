@@ -1,20 +1,20 @@
-# Paintball range
+# Open-world paintball
 
 ## Player experience
 
-Open **Paintball** from the city toolbar to enter a target gallery styled as a pop-up range at Gallup Park. The range is a short side activity. Closing it takes the player back to their city view without changing their vehicle or location.
+Equip the paintball marker from the city toolbar while walking. The view switches to first person with a reticle and a paintball counter. Keep using the city's walking and camera controls to explore. Drag the view to aim, click or tap to fire, and press R or use the reload button when the marker runs low.
 
-Choose **Start round** to begin. Aim and click or tap to fire colored paint at the targets. Keyboard players can move the crosshair with the arrow keys or WASD and fire with Space. The target plates slide along their lanes and show paint where shots land. Misses leave a brief mark on the backstop.
+Paintballs travel across the 3D city and leave colorful splats on walls and ground. Walk up to a splat or look back from another angle and it stays where it landed. Put the marker away to return to the previous camera and continue exploring. Getting into a vehicle puts it away automatically.
 
-## Rules
+## Rules and scope
 
-- A round lasts 30 seconds. The marker starts with six paintballs. Press **R** or use **Reload** to refill.
-- A target takes one hit to clear and returns after a short delay. The three progressively smaller targets award 100, 150, and 200 points.
-- The scoreboard shows remaining time, score, and paintballs. The end screen shows hits, shots, and accuracy. **Play again** starts a fresh round.
-- The range accepts one player at a time and only scores its own targets.
+- The marker holds six paintballs and takes a moment to reload.
+- Paint hits solid scenery within range. It does not affect pedestrians, animals, traffic behavior, or the player's movement.
+- Paint fades after a short time. The game keeps a bounded number of temporary marks.
+- The feature uses the existing city, terrain, camera, and player controls. It adds no separate level or round.
 
 ## Implementation and checks
 
-Use a native dialog for the range and a lightweight Canvas 2D scene for moving targets, paintballs, and splats. Keep the feature in its own module with a single city toolbar entry. Use actual canvas bounds to translate input at different screen sizes. Keep the timer, scoring, and reload state local to each round.
+Use the camera reticle to select a point in the world and check the shot from the player to that point. Use nearby collision geometry and terrain heights to find the first impact. Animate the paintball to its impact and orient the splat to the surface. Keep effects in the city scene and dispose of the group on teardown.
 
-Test the city entry point, aim and fire with pointer and keyboard, confirm hit and miss feedback, run out of paint and reload, let the timer expire, replay, and return to the city. Check the layout and touch input at a narrow viewport.
+In Chrome, equip on foot, aim by dragging, and verify a click fires while a drag does not consume paint. Check wall and ground hits, paint remaining in the scene as the camera moves, empty and reload behavior, and automatic stowing on a vehicle switch.
