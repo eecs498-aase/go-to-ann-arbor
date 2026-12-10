@@ -159,6 +159,11 @@ export class NightAnimals {
     const line = this.line = document.createElement('div');
     line.className = 'animals-line';
     document.body.appendChild(line);
+    // the crosshair while the gun is out: the HUD's own locate icon (index.html's sprite), in the middle of the view
+    const aim = this.aim = document.createElement('div');
+    aim.className = 'animals-aim';
+    aim.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>';
+    document.body.appendChild(aim);
     // the round over: the count, the best, and Restart
     const panel = this.panel = document.createElement('div');
     panel.className = 'animals-over panel';
@@ -298,7 +303,7 @@ export class NightAnimals {
     if (night !== this.night) { this.night = night; this.onChange?.(); }
     // by day with nothing about and nothing in the air: nothing to do
     if (!night && !this.list.length && !this.balls.length) {
-      if (this.group.visible) { this.group.visible = false; this.line.classList.remove('show'); }
+      if (this.group.visible) { this.group.visible = false; this.line.classList.remove('show'); this.aim.classList.remove('show'); }
       return;
     }
     this.group.visible = true;
@@ -316,6 +321,7 @@ export class NightAnimals {
     // (the scene's matrices aren't updated each frame for everything: main.js updates its moving parts, and these)
     this.group.updateMatrixWorld();
     this.line.classList.toggle('show', night || this.list.length > 0);
+    this.aim.classList.toggle('show', this.gunOut() && !this.over);
     this.line.textContent = `Animals chased off ${this.score} \u00b7 Gun level ${this.tier} \u00b7 Hearts ${this.hearts}`;
   }
 
@@ -472,6 +478,7 @@ export class NightAnimals {
     this.ballMesh.geometry.dispose();
     this.line.remove();
     this.panel.remove();
+    this.aim.remove();
     if (window.__animals) delete window.__animals;
     if (window.__zombies) delete window.__zombies;
   }
