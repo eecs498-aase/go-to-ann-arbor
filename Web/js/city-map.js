@@ -420,6 +420,24 @@ for (const r of ROADS) {
 const ROAD_NAME_COUNT = new Set(ROAD_LABELS.map((l) => l.text)).size;
 
 /** A map viewport: centre (cx, cz) in world metres, s pixels per metre, w x h CSS pixels on a canvas of pixel ratio dpr */
+function drawBikeGatePin(ctx, x, y, index, next, size) {
+  const active = index === next;
+  const cleared = index < next;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = active ? '#66ffec' : cleared ? '#315950' : '#10303c';
+  ctx.strokeStyle = active ? '#10303c' : '#66ffec';
+  ctx.lineWidth = active ? 2.2 : 1.4;
+  ctx.fillRect(-size, -size, size * 2, size * 2);
+  ctx.strokeRect(-size, -size, size * 2, size * 2);
+  ctx.fillStyle = active ? '#10303c' : '#eaffff';
+  ctx.font = `700 ${Math.round(size * 1.15)}px system-ui`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(cleared ? '✓' : String(index + 1), 0, 0);
+  ctx.restore();
+}
+
 class MapView {
   constructor(cx, cz, s, w, h, dpr = 1) {
     this.cx = cx;
@@ -740,6 +758,12 @@ class CityMapSystem {
     this.modal = document.getElementById('fullmap-modal');
     this.fullCanvas = document.getElementById('fullmap-canvas');
     this.fullCanvasWrap = document.getElementById('fullmap-canvas-wrap');
+    this.campusPins = document.getElementById('campus-map-pins');
+    this.campusClue = document.getElementById('campus-map-clue');
+    this.campusStops = [];
+    this.campusNext = 0;
+    this.bikeTrial = null;
+    this.campusPinButtons = [];
     this.fullCtx = this.fullCanvas ? this.fullCanvas.getContext('2d') : null;
     this.fullDpr = 1;
     this.fullStatic = null; // the full map's ground layers & labels for the current view
@@ -1080,9 +1104,87 @@ class CityMapSystem {
     else if (this.onTeleport) this.onTeleport(best.x, best.z);
   }
 
+  setCampusTour(stops, next) {
+    if (this.campusStops !== stops && this.campusPins) {
+      this.campusPins.textContent = '';
+      this.campusPinButtons = stops.map((stop, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'campus-map-pin';
+        button.addEventListener('click', () => this.selectCampusStop(index));
+        button.addEventListener('keydown', (event) => {
+          if (event.code === 'Space' || event.key === 'Enter') event.stopPropagation();
+        });
+        this.campusPins.appendChild(button);
+        return button;
+      });
+    }
+    this.campusStops = stops;
+    this.campusNext = next;
+    this.campusPinButtons.forEach((pin, index) => {
+      const state = index < next ? 'Completed' : index === next ? 'Next' : 'Upcoming';
+      pin.dataset.state = state.toLowerCase();
+      pin.textContent = index < next ? '✓' : String(index + 1);
+      pin.setAttribute('aria-label', `Stop ${index + 1}, ${stops[index].landmark}, ${state}`);
+    });
+    if (this.campusClue) this.campusClue.hidden = true;
+    if (this.isFullMapOpen) this.renderFullMap();
+  }
+
+  selectCampusStop(index) {
+    const stop = this.campusStops[index];
+    if (!stop || !this.campusClue) return;
+    this.campusClue.textContent = `${index + 1}. ${stop.landmark} · ${stop.clue}`;
+    this.campusClue.hidden = false;
+  }
+
+  openCampusTourMap() {
+    const stop = this.campusStops[this.campusNext] ?? this.campusStops.at(-1);
+    if (!stop) return;
+    this.toggleFullMap(true, stop);
+    this.selectCampusStop(this.campusNext < this.campusStops.length ? this.campusNext : this.campusStops.length - 1);
+    const index = Math.min(this.campusNext, this.campusStops.length - 1);
+    this.campusPinButtons[index]?.focus();
+  }
+
+  openBikeTrialMap() {
+    if (!this.bikeTrial) return;
+    const { gates } = this.bikeTrial;
+    const xs = gates.map((gate) => gate.x), zs = gates.map((gate) => gate.z);
+    const center = { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
+    this.toggleFullMap(true, center, gates);
+  }
+
+  positionCampusPins(view) {
+    this.campusPinButtons.forEach((pin, index) => {
+      const stop = this.campusStops[index];
+      const x = view.w * 0.5 + view.toX(stop.x), y = view.h * 0.5 + view.toY(stop.z);
+      pin.hidden = x < 0 || x > view.w || y < 0 || y > view.h;
+      if (!pin.hidden) {
+        const transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+        if (pin.style.transform !== transform) pin.style.transform = transform;
+      }
+    });
+  }
+
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
-    let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
+    const point = this.screenToWorld(mx, my, w, h);
+    // The controller cursor can activate the same pins as the full map's buttons.
+    let closest = 16 / this.viewZoom;
+    let campusIndex = -1;
+    this.campusStops.forEach((stop, index) => {
+      const distance = Math.hypot(stop.x - point.x, stop.z - point.z);
+      if (distance < closest) {
+        closest = distance;
+        campusIndex = index;
+      }
+    });
+    if (campusIndex >= 0) {
+      this.selectCampusStop(campusIndex);
+      return;
+    }
+    let wPos = this.clampToTown(point);
     // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water)
     const r = 12 / this.viewZoom;
     let spot = null, best = r;
@@ -1219,8 +1321,9 @@ class CityMapSystem {
     if (id !== null && this.fullCanvas && this.fullCanvas.hasPointerCapture(id)) this.fullCanvas.releasePointerCapture(id);
   }
 
-  toggleFullMap(open) {
+  toggleFullMap(open, focus = null, focusPoints = this.campusStops) {
     this.isFullMapOpen = Boolean(open);
+    if (this.campusClue) this.campusClue.hidden = true;
     if (!this.isFullMapOpen) {
       this.cancelPan();
       // the search field gives the keys and the controller back to the game (an engine may keep a hidden field focused)
@@ -1242,9 +1345,15 @@ class CityMapSystem {
         if (typeof pop.hidePopover === 'function' && pop.matches(':popover-open')) pop.hidePopover();
       }
       const ent = this.controllerManager.getActiveEntity();
-      this.viewCenterX = ent.position.x;
-      this.viewCenterZ = ent.position.z;
+      this.viewCenterX = focus?.x ?? ent.position.x;
+      this.viewCenterZ = focus?.z ?? ent.position.z;
       this.resizeFullCanvas();
+      if (focus) {
+        const { w, h } = this.fullSize();
+        const dx = Math.max(...focusPoints.map((point) => Math.abs(point.x - focus.x)), 1);
+        const dz = Math.max(...focusPoints.map((point) => Math.abs(point.z - focus.z)), 1);
+        this.viewZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, w * 0.40 / dx, h * 0.37 / dz));
+      }
       // with a controller the cursor's there from the start, in the middle, with its prompt; with the mouse, the
       // mouse's prompt
       if (document.body.dataset.input === 'controller' && this.fullCanvas) {
@@ -1740,6 +1849,35 @@ class CityMapSystem {
     }
 
 
+    const campusStop = this.campusStops[this.campusNext];
+    if (campusStop && r === this) {
+      const x = toX(campusStop.x), y = toY(campusStop.z);
+      const edge = Math.max(Math.abs(x) / (w * 0.42), Math.abs(y) / (h * 0.42), 1);
+      ctx.save();
+      ctx.translate(x / edge, y / edge);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#ffcb05';
+      ctx.strokeStyle = '#00274c';
+      ctx.lineWidth = 2;
+      ctx.fillRect(-7, -7, 14, 14);
+      ctx.strokeRect(-7, -7, 14, 14);
+      ctx.restore();
+      ctx.save();
+      ctx.fillStyle = '#00274c';
+      ctx.font = 'bold 11px system-ui';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(this.campusNext + 1), x / edge, y / edge);
+      ctx.restore();
+    }
+
+    if (this.bikeTrial && r === this) {
+      const { gates, next } = this.bikeTrial;
+      const x = toX(gates[next].x), y = toY(gates[next].z);
+      const edge = Math.max(Math.abs(x) / (w * 0.42), Math.abs(y) / (h * 0.42), 1);
+      drawBikeGatePin(ctx, x / edge, y / edge, next, next, 8);
+    }
+
     // Camera FOV Cone & Player Arrow at center (0, 0)
     const look = r.cameraSystem.currentLookAt, from = r.cameraSystem.currentPos;
     const camAngle = Math.atan2(look.x - from.x, look.z - from.z);
@@ -1862,6 +2000,15 @@ class CityMapSystem {
     if (this.policeHeli) drawPoliceHeli(ctx, toX(this.policeHeli.x), toY(this.policeHeli.z), 6);
 
 
+    if (this.bikeTrial) {
+      const { gates, next } = this.bikeTrial;
+      gates.forEach((gate, index) => {
+        if (index !== next) drawBikeGatePin(ctx, toX(gate.x), toY(gate.z), index, next, 9);
+      });
+      const gate = gates[next];
+      drawBikeGatePin(ctx, toX(gate.x), toY(gate.z), next, next, 12);
+    }
+
     // Live Player Blip & Heading Arrow, with a slow pulse to find it at a glance
     const px = toX(ent.position.x);
     const py = toY(ent.position.z);
@@ -1883,6 +2030,7 @@ class CityMapSystem {
 
     ctx.restore();
     this.drawOverview(ctx, v, ent);
+    this.positionCampusPins(v);
   }
 
   // Lamp: the whole city small in the bottom left, with the part on screen boxed, whenever the view shows less than all
