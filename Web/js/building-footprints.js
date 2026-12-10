@@ -30,6 +30,8 @@ function createBuildingFootprints(material, records, getNeighbours) {
     let cell = cells.get(key);
     if (!cell) cells.set(key, (cell = { positions: [], normals: [], indices: [], boxes: [], walls: [], ground: [], maxH: 0, records: [] }));
     cell.records.push(record);
+    // (its triangles' run in the cell's index, for wrecking.js to fold away when it's knocked down)
+    const indexStart = cell.indices.length;
     // Lamp: the building stands on `record.ground` (terrain.js); its storeys count from there, while `base` reaches
     // down below `record.minGround` on hillsides
     const g = record.ground ?? 0, minG = record.minGround ?? g;
@@ -87,6 +89,7 @@ function createBuildingFootprints(material, records, getNeighbours) {
       }
       for (const [a, b, c] of triangles) cell.indices.push(offset + a, offset + c, offset + b);
     }
+    record.wreck = { start: indexStart, end: cell.indices.length };
   });
 
   const group = new THREE.Group();
@@ -105,8 +108,10 @@ function createBuildingFootprints(material, records, getNeighbours) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'SurveyedBuildingChunk';
     mesh.castShadow = mesh.receiveShadow = true;
-    // Most cells are too small for scene-culling.js to pick them as big casters on its own: opt in to its stand-ins.
-    mesh.userData.shadowStandIn = true;
+    // Lamp: no shadow stand-ins (scene-culling.js) and its arrays kept, out of the part's multi-draw (multi-range.js)
+    // and on this side of the GPU (gpu-only.js): a wrecked building's triangles are folded away in this very index
+    // (wrecking.js), and its shadow must go with it
+    mesh.userData.keepArrays = geometry.userData.keepArrays = true;
     mesh.userData.cullDistance = cell.maxH > 35 ? 3500 : 1600;
     // Lamp: each building knows the mesh it's drawn in, so the far city's block for it shows only while that's hidden
     for (const r of cell.records) r.detailChunk = mesh;

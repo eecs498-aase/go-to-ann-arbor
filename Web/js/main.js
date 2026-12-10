@@ -45,6 +45,7 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
+import { createWrecking } from './wrecking.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1034,6 +1035,9 @@ async function initApp() {
     audioSystem.cue(brick ? 'thud' : 'fence', at, 0.6 + strength * 0.4);
     audioSystem.cue('crash', at, 0.7 + strength * 0.3);
   };
+  // downtown buildings worn down by hard hits until they come down, and new ones built on the empty lots (wrecking.js)
+  const wrecking = createWrecking({ scene, cm: controllerManager, notice: (t, secs) => showNotice(t, secs), addColliders, removeColliders });
+  controllerManager.wrecking = wrecking;
   controllerManager.parkedCars = parkedCars;
   // the cruisers chasing the player see what the player's car does: the things in their way off the road, and the ground
   // (ramps, kerbs, the stadium's stands) to drive up and fly off (traffic.js pursuit)
@@ -1697,6 +1701,7 @@ async function initApp() {
     if (p.swing) return 'Jump off';
     if (!p.sitting && teeToPlay(p) >= 0) return 'Play golf';
     if (!p.sitting && spotToFish(p) >= 0) return 'Fish';
+    if (!p.sitting && wrecking.lotAt(p.position.x, p.position.z)) return 'Build here';
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
     if (trafficSystem.boardBus(p.position.x, p.position.z, 5, true)) return 'Board the bus';
     const c = cm.enterOrExit(parkedCars, trafficSystem, true);
@@ -2165,6 +2170,7 @@ async function initApp() {
       if (tee >= 0) { golf.start(tee); return; }
       const spot = spotToFish(p);
       if (spot >= 0) { fishing.start(spot); return; }
+      if (wrecking.buildHere(p)) { getInWords = getInNow(); return; }
     }
     // on a bench, a chair or the bleachers: up again; on a swing, a jump off it
     if (was === 'person' && p.sitting) { cm.standUp(); return; }
@@ -4026,7 +4032,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); wrecking.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
