@@ -1534,6 +1534,25 @@ class CityMapSystem {
   }
 
   // the police helicopter over the player, or null (main.js, each frame): its mark on both maps
+  // Mission objectives are independent of the player's optional GPS waypoint.
+  drawDeliveryObjective(ctx, toX, toY, width, height, mini) {
+    const at = this.deliveryObjective;
+    if (!at) return;
+    const rawX = toX(at.x), rawY = toY(at.z);
+    const reach = Math.max(1, Math.abs(rawX) / (width * 0.5 - 18), Math.abs(rawY) / (height * 0.5 - 18));
+    if (!mini && reach > 1) return;
+    const x = rawX / reach, y = rawY / reach;
+    ctx.save(); ctx.fillStyle = '#ffc857'; ctx.strokeStyle = '#17202b'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, mini ? 7 : 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#17202b'; ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(at.id === 'joes-pizza' ? 'P' : 'D', x, y);
+    if (!mini) {
+      ctx.font = 'bold 13px system-ui'; ctx.lineWidth = 4; ctx.strokeText(at.name, x, y - 20);
+      ctx.fillStyle = '#ffc857'; ctx.fillText(at.name, x, y - 20);
+    }
+    ctx.restore();
+  }
+
   setPoliceHeli(at) { this.policeHeli = at || null; }
 
   // the cruiser chasing the player, or null (main.js, each frame): its dot on both maps, and the radar's edge flashing
@@ -1701,6 +1720,8 @@ class CityMapSystem {
       drawWaypoint(ctx, wx, wy, 4.5);
     }
 
+    this.drawDeliveryObjective(ctx, toX, toY, w, h, true);
+
     // Landmark blips
     for (const lm of LANDMARKS) {
       const lx = toX(lm.x);
@@ -1852,6 +1873,8 @@ class CityMapSystem {
       drawWaypoint(ctx, wx, wy, 7);
     }
 
+
+    this.drawDeliveryObjective(ctx, toX, toY, v.w, v.h, false);
 
     // Road work: an orange diamond at each closed block
     for (const site of this.workSites || []) {

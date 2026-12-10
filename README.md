@@ -14,6 +14,8 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+The food delivery prototype adds a repeatable Joe's Pizza → Downtown Library order. Use the delivery panel to find pickup, stop nearby and press **P** to start, then stop at the drop-off and press **P** to deliver. See [delivery demo and validation](docs/delivery-demo.md) for setup, rules, and the remaining planned routes.
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)
