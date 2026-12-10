@@ -160,8 +160,8 @@ function makeSplat() {
 }
 
 export class Paintball {
-  constructor({ scene, controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces }) {
-    Object.assign(this, { controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces });
+  constructor({ scene, controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces, onWalkChange }) {
+    Object.assign(this, { controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces, onWalkChange });
     this.group = new THREE.Group();
     this.aim = new THREE.Raycaster();
     this.group.name = 'Paintball effects';
@@ -227,7 +227,7 @@ export class Paintball {
   canEquip() {
     const person = this.controller.entities.person;
     return this.controller.activeMode === 'person' && !person.onBus && !person.chute
-      && !person.fallen && !person.swing && !person.sitting && !this.cameraSystem.flyover
+      && !person.fallen && !person.swimming && !person.launched && !person.swing && !person.sitting && !this.cameraSystem.flyover
       && !this.playingActivity() && !this.blocked();
   }
 
@@ -245,10 +245,12 @@ export class Paintball {
     this.cameraSystem.orbitPitchOffset = Math.atan2(18 * Math.sin(this.previousPitch) - 1.5, 40);
     this.selectCamera('pov', true);
     this.equipped = this.cameraSystem.steadyOrbit = true;
+    this.controller.setAimWalking(true);
+    this.onWalkChange();
     this.placeReticle();
     this.prefetchSurfaces();
     this.refresh();
-    this.status.textContent = 'Paintball equipped. Drag to aim and click or press J to fire.';
+    this.status.textContent = 'Paintball equipped. Move with WASD, drag to aim and click or press J to fire.';
   }
 
   stow() {
@@ -260,7 +262,21 @@ export class Paintball {
       this.cameraSystem.orbitPitchOffset = THREE.MathUtils.clamp(this.cameraSystem.orbitPitchOffset, -0.32, 0.68);
     }
     this.equipped = this.cameraSystem.steadyOrbit = false;
+    this.controller.setAimWalking(false);
+    this.onWalkChange();
     this.refresh();
+  }
+
+  prepareMovement() {
+    if (!this.equipped) return;
+    if (!this.canEquip() || this.cameraSystem.activePresetId !== 'pov') {
+      this.stow();
+      return;
+    }
+    // Fold look yaw into the walker before input is applied, preserving the rendered aim.
+    const person = this.controller.entities.person;
+    person.heading = THREE.MathUtils.euclideanModulo(person.heading + this.cameraSystem.orbitYawOffset, 2 * Math.PI);
+    this.cameraSystem.orbitYawOffset = 0;
   }
 
   prefetchSurfaces() {

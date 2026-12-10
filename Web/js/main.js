@@ -1665,6 +1665,8 @@ async function initApp() {
     hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
   }
   // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and
+  controlHints.aimWalk = [{ keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], pad: [STICK.LEFT], does: 'Move' },
+    { keys: ['Drag'], pad: [STICK.RIGHT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }];
   // swing is held to fill the meter and let go to hit
   controlHints.golf = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Swing' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop golfing' }];
   // Fishing (fishing-play.js): aim, hold to load the cast and let go; hold to reel, a fresh press sets the hook;
@@ -1777,6 +1779,7 @@ async function initApp() {
     if (mode === 'person' && golf.active) mode = 'golf';
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
+    if (mode === 'person' && controllerManager.aimWalkVelocity) mode = 'aimWalk';
     const pad = on.kind === 'controller';
     const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
       const item = document.createElement('span');
@@ -2946,6 +2949,7 @@ async function initApp() {
     scene, controller: controllerManager, cameraSystem, canvas: renderer.domElement,
     selectCamera, notice: showNotice, blocked: () => mapSystem.isFullMapOpen || split.drawn,
     playingActivity: () => golf.active || fishing.active,
+    onWalkChange: () => renderControlHints(controllerManager.activeMode),
     loadSurfaces: (x, z, reach) => {
       for (const dx of [-reach, reach]) for (const dz of [-reach, reach]) lawnsOf(lawnSquareKey(x + dx, z + dz));
     },
@@ -3548,6 +3552,7 @@ async function initApp() {
       swingFoci[1] = split.drawn ? split.second?.cm.entities.person.position : null;
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
+    paintball.prepareMovement();
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
     {
       const cm = controllerManager, look = cm.carLook;

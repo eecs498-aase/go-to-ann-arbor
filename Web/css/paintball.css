@@ -86,7 +86,7 @@ body.hud-minimized #paintball-hud, body.hud-minimized #paintball-reticle { displ
 
 @media (pointer: coarse) {
   #paintball-hud .paintball-reload { min-height: 44px; }
-  #paintball-hud kbd { display: none; }
+  #paintball-hud kbd, #paintball-hud .paintball-keyboard { display: none; }
 }
 
 #paintball-marker {
