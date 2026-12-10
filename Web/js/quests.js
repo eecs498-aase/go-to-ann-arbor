@@ -2,7 +2,8 @@
 // stops, each a landmark's id from city-config.js with the radius within which it counts. A stop is reached on the
 // ground: flying over it doesn't count. While one is on, a panel under the street signs says which stop and how far,
 // and the stop is the GPS route. The quest on and the ones finished are saved (`quests`), so a reload keeps them.
-// Picked from the toolbar's Quests list (key J).
+// Picked from the toolbar's Quests list (key J). No teleporting: a player who is suddenly far from where they just
+// were has the quest cancelled.
 import { log, save, load } from '../lamp-game.js';
 import { LANDMARKS } from './city-config.js';
 import { groundHeight } from './terrain.js';
@@ -25,6 +26,9 @@ const QUESTS = {
   ] }
 };
 const MAX_HEIGHT = 5; // metres over the ground
+// metres moved between two frames that can only be a jump (Teleport, the travel keys, Reset): the fastest thing
+// driven covers a few metres a frame, and taking a vehicle that's near moves the player 40 m at most
+const JUMP = 50;
 
 const away = (m) => {
   const feet = m * 3.281;
@@ -50,6 +54,7 @@ export class QuestSystem {
     this.done = load('quests')?.done ?? []; // ids of the quests finished
     this.route = null; // the GPS route's end, as set for the stop
     this.shown = '';
+    this.last = null; // where the player was last frame, while a quest is on
     panel.classList.add('hidden');
     this.fill();
   }
@@ -103,6 +108,9 @@ export class QuestSystem {
   update(position) {
     const to = this.target();
     if (!to) return;
+    const jumped = this.last && Math.hypot(position.x - this.last.x, position.z - this.last.z) > JUMP;
+    if (jumped) return this.cancel();
+    this.last = { x: position.x, z: position.z };
     const distance = Math.hypot(position.x - to.x, position.z - to.z);
     this.show(to, distance);
     if (distance > to.radius) return;
@@ -128,6 +136,13 @@ export class QuestSystem {
     this.keep();
   }
 
+  cancel() {
+    log(`[quest] cancelled ${this.active.id}: the player jumped`);
+    this.notice(`Quest cancelled: no teleporting during ${QUESTS[this.active.id].name}`, 5);
+    this.drop();
+    this.keep();
+  }
+
   // The GPS route to the stop being headed for
   head() {
     const to = this.target();
@@ -138,7 +153,7 @@ export class QuestSystem {
   // No quest on any more: its route and card go
   drop() {
     if (this.route) this.clearRoute(this.route);
-    this.route = this.active = null;
+    this.route = this.active = this.last = null;
     this.shown = '';
     this.panel.classList.add('hidden');
   }
