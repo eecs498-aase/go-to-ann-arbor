@@ -45,6 +45,7 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
+import { createUfo } from './ufo.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1240,6 +1241,23 @@ async function initApp() {
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // Lamp: the UFO (ufo.js): at night, after 30 s standing still, it follows the player, lifts the props around them,
+  // then beams them up and drops them by parachute over a random spot in town. U summons it at once.
+  const ufo = createUfo({
+    scene, cm: controllerManager, knockdowns, lighting: lightingSystem,
+    audio: () => audioSystem,
+    view: () => cameraSystem.camera,
+    busy: () => golf.active || fishing.active || (trafficSystem.wanted?.stars ?? 0) > 0,
+    forceOnFoot: () => selectMode('person'),
+    dropAt: () => {
+      const spots = Object.values(TELEPORT_LOCATIONS).filter((l) => Number.isFinite(l.x) && Number.isFinite(l.z));
+      const s = spots[Math.floor(Math.random() * spots.length)];
+      const a = Math.random() * Math.PI * 2, r = 60 + Math.random() * 240;
+      return teleportTo(s.x + Math.cos(a) * r, s.z + Math.sin(a) * r, Math.random() * Math.PI * 2);
+    },
+    placeName: (x, z) => getLocationLabel(x, z).split(' · ')[0]
+  });
+  window.ufo = ufo;
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -1829,6 +1847,8 @@ async function initApp() {
   }
 
   function selectMode(mode) {
+    // (held in the UFO's beam, the player stays on foot)
+    if (controllerManager.entities.person.beamed) return;
     // (a landmark's flyover doesn't follow the player into another vehicle)
     endChampionFlyover();
     selectingMode = true;
@@ -1867,6 +1887,7 @@ async function initApp() {
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
     const cm = controllerManager;
+    if (cm.entities.person.beamed) return;
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
     // out of a car on the move or the helicopter in the air: on foot as F does it (thrown out, or a jump); into
@@ -3022,6 +3043,9 @@ async function initApp() {
       case 'KeyF':
         getInOrOut();
         break;
+      case 'KeyU':
+        ufo.summon();
+        break;
       case 'KeyV':
         cycleCamera(e.shiftKey ? -1 : 1);
         break;
@@ -3508,6 +3532,7 @@ async function initApp() {
     gamepadControls.update(dt);
     golf.update(dt);
     fishing.update(dt);
+    ufo.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
