@@ -208,6 +208,18 @@ Liked for later, not yet refined: the retired bus driver (and a bus hijack), a c
 downtown, the birdwatcher. Places to use: both bus stations, the train station, the hospital
 helipad, central and north campus, Gallup Park, the golf course, car stunts, the player's tools.
 
+## UI design
+
+Design canvas (private until shared): https://claude.ai/artifact/J1uevsmPA3maZMMKJtwSpc
+
+- In game: while driving, Branch Line adds only an objective line under the street sign, a
+  Branch Line button beside the toolbar and a stop marker on the minimap. A dialogue panel sits
+  above the mode bar only while someone talks.
+- Dialogue panel and in-world prompts (talk, a fare hailing, a bump warning).
+- Ride complete card: time, bumps, fares; a slot for the happiness score later.
+- Branch Line map: the cellist's line through the three stops, Blake Transit as the depot, and
+  dashed lines for passengers still to come.
+
 ## Later, not first priority
 
 The user wants a lot of the game's existing UI and mechanics refined. That is separate from
