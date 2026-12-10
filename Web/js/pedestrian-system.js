@@ -1423,6 +1423,30 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
     onHit?.(p.x, p.z, speed, player.who || 0);
   }
 
+  // Lamp: a bomb going off at (x, y, z) (main.js blastAt): anyone within r goes limp, thrown out and up from it,
+  // harder the nearer; a body already down is knocked on. Answers how many
+  function blast(x, y, z, r) {
+    let n = 0;
+    for (let i = 0; i < NUM_PEDS; i++) {
+      const p = peds[i];
+      if (!p.placed) continue;
+      const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+      if (d > r || Math.abs(groundHeight(p.x, p.z) - y) > 4) continue;
+      const k = 1 - d / r, out = 4 + 10 * k, ux = d > 0.01 ? dx / d : 1, uz = d > 0.01 ? dz / d : 0;
+      p.hitAt = clock;
+      if (p.seat) releaseSeat(p);
+      if (p.ragdoll && p.rig.rag) p.rig.kickRagdoll(ux * out * 0.6, 2 + 4 * k, uz * out * 0.6);
+      else {
+        if (p.conversation) endConversation(p.conversation);
+        p.rig.startRagdoll(ux * out, 2 + 5 * k, uz * out, (i % 2 ? 1 : -1) * (2 + 4 * k));
+        p.ragdoll = true;
+        p.shout = -1;
+      }
+      n++;
+    }
+    return n;
+  }
+
   // Hit by something the player's car sent flying (a curb cart, a trash can...: knockdowns.js) at (x, y, z) going
   // (vx, vz): anyone it reaches within r goes limp, thrown the way it was going
   function knockBy(x, y, z, r, vx, vz) {
@@ -1792,7 +1816,7 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
 
   function setRailCrossings(list) { rails = list || []; }
 
-  return { peds, meshes: [...pedCrowd.meshes, umbrellas.mesh, ...(dogs ? dogs.meshes : [])], update, setBusy, stats, setRailCrossings, setHitListener(fn) { onHit = fn; }, knockBy, onRiderHit: (x, z, speed) => onHit?.(x, z, speed) };
+  return { peds, meshes: [...pedCrowd.meshes, umbrellas.mesh, ...(dogs ? dogs.meshes : [])], update, setBusy, stats, setRailCrossings, setHitListener(fn) { onHit = fn; }, knockBy, blast, onRiderHit: (x, z, speed) => onHit?.(x, z, speed) };
 }
 
 export { createPedestrianSystem, setSitSpots };

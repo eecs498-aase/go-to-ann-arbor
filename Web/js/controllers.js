@@ -2491,6 +2491,22 @@ class ThirdPersonControllerManager {
   }
 
   // Static colliders within `r` of (x, z), kept in their original order and indexed once into 48 m cells.
+  // Lamp: whether someone on foot could stand at (x, z), clear of buildings and fixtures (loot.js moves a crate that
+  // isn't to the nearest place that is)
+  footClear(x, z) {
+    const shape = collisionBody('person', 0.48, 0, 0.1);
+    const y = this.getGroundHeight(x, z, 'person', groundHeight(x, z) + 0.5);
+    for (const c of this.nearColliders(x, z, shape.extX + 0.1)) if (buildingContact(c, x, y, z, shape)) return false;
+    return true;
+  }
+
+  // Lamp: whether a ball of radius r at (x, y, z) is in a building, a trunk, a post or a car (bombs.js bounces off them)
+  solidAt(x, y, z, r = 0.15) {
+    const shape = { ...collisionBody('person', r, 0, 0), bottom: -r, top: r };
+    for (const c of this.nearColliders(x, z, r + 0.1)) if (buildingContact(c, x, y, z, shape)) return true;
+    return false;
+  }
+
   nearColliders(x, z, r) {
     const CELL = 48;
     const key = (ix, iz) => (ix + 4096) * 8192 + (iz + 4096);

@@ -4715,6 +4715,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       fn?.(x, z, speed, who, ...rest);
     }),
     knockBy: (x, y, z, r, vx, vz) => pedestrianSystem.knockBy(x, y, z, r, vx, vz) | knockRiders(x, y, z, r, vx, vz),
+    // Lamp: a bomb going off (main.js blastAt): the people and riders within r knocked limp, thrown out from it; how many
+    blast: (x, y, z, r) => pedestrianSystem.blast(x, y, z, r) + (knockRiders(x, y, z, r * 0.8, 0, 0) ? 1 : 0),
     setPlayerStruckListener,
     setRailCrossings,
     setPedBeacons,
