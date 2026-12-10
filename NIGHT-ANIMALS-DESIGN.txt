@@ -1,0 +1,78 @@
+FERAL ANIMALS AT NIGHT, WITH A PAINTBALL GUN
+Hackathon 3 design, EECS 498, Dec 10 2026 (replaces the zombie design of the first commit:
+same mechanics, but the night mobs are animals that really live around Ann Arbor)
+
+WHAT THE PLAYER SEES AND DOES
+- When the game shows night (the Night time button, or "Now" after dark) and the player is on
+  foot, feral animals come out 30 to 45 m away, behind the camera when possible, and come at the
+  player: raccoons first, then coyotes once the gun is upgraded. Their eyes shine in the dark.
+- On foot at night the player carries a paintball gun (put away by day). A click on the city (a
+  click, not a drag, so the orbit camera still works) or the Y key fires a paintball along the
+  view, with a visible arc. A raccoon is chased off by 3 hits: it turns tail, runs and is gone.
+- The top line reads "Animals chased off 4". By day none come out and any still about run off.
+
+WHERE IT HOOKS IN (real names)
+- New file Web/js/night-animals.js: export class NightAnimals, the same shape as GolfPlay in
+  golf-play.js (constructor({ scene, cm, cameraSystem, canvas, notice, isNight, setTime, busy,
+  onChange }), update(dt), dispose()).
+- Web/js/main.js: import next to GolfPlay and FishingPlay; constructed after them; update(dt)
+  next to golf.update(dt) in the frame loop; a Y "Paintball" hint in controlHints.person, shown
+  only at night (renderControlHints); disposed with golf; mapSystem.animals set for the minimap.
+- Night test: lightingSystem.lookId === 'midnight' (as main.js uses for the night sounds).
+- Bodies: built in code from low-poly three.js shapes (body, head, snout, ears, four legs on hip
+  pivots for a run cycle, tail); no textures or downloaded models. Ground: groundHeight from
+  terrain.js. Notices: main.js showNotice. Best score: save/load from lamp-game.js.
+- Web/js/city-map.js: a dot per animal on the minimap, drawn where the police cruiser's is.
+- Web/css/style.css: .animals-line, copying the .golf-line look.
+
+STATE (all inside the NightAnimals instance)
+- list[] of animals { row, x, z, yaw, hp, body, fleeing }, balls[] in the air, splats (capped),
+  score, gun tier, hearts. Debug handle window.__animals (also window.__zombies): night, alive,
+  score, hearts, tier, level1Alive, level2Alive, minimapDots, spawnNear, spawnAt, fireAt, setNight.
+
+TIER TABLES (one more row adds a tier)
+  gun tier | defeats needed | damage per ball | shots per second | paint
+  1        | 0              | 1               | 4                | pink
+  2        | 5              | 3               | 7                | cyan
+  level | animal  | hit points | size (length, shoulder) | speed m/s | look
+  1     | raccoon | 3          | 0.55 m, 0.28 m          | 2.0       | grey-brown, dark mask, ringed tail
+  2     | coyote  | 9          | 0.95 m, 0.58 m          | 2.8       | tan-grey, tall legs, bushy tail
+  3     | black bear (planned last, rare): one a night after 15 chased off, much bigger, black with
+          a tan muzzle, slow walk with a short charge, many hit points, a bite costs 2 hearts;
+          chasing it off wins the night. Notice "A black bear has wandered into town".
+- At 5 chased off the gun goes to tier 2 with the notice "Paintball gun upgraded". After that new
+  animals are about half raccoons and half coyotes; raccoons already out stay. One tier 2 ball
+  chases off a raccoon; a coyote takes 3 tier 2 balls (9 at tier 1).
+
+SPAWN AND DESPAWN RULES (tied to the game's clock)
+- update() first does a cheap check: not night, nothing about, nothing in the air: return.
+- New animals only at night and on foot (cm.activeMode === 'person'), never while golfing or
+  fishing. Waves: wave n allows min(cap, 2 + n) about. Cap 12, 6 on a phone (TOUCH_DEVICE).
+- Not night: no new ones; those about run off and vanish within 2 s.
+- In a car, on a bike, flying or paddling: animals keep coming at the player's position, none
+  new come out, and the gun is foot only.
+
+SMALLEST VERSION (first)
+1. Night plus Walk brings out an animal that comes at the player.
+2. Paintball gun: click or Y fires an arcing ball; key hint added.
+3. 3 hits chases a raccoon off; HUD count of animals chased off.
+3b. Required: each animal about is a dot on the minimap; a larger, different colour for a coyote.
+THEN, IN ORDER, EACH ITS OWN TESTED COMMIT
+4. Paint splats on the ground and paint on hit animals, capped, oldest removed first.
+5. Several animals with a cap, growing waves, running off at sunrise, none by day.
+5b. Gun upgrade at 5 chased off, and coyotes mixed in, by the tables above; tier in the HUD.
+6. Bites: an animal that reaches the player takes one of 3 hearts; at zero a panel with score,
+   best and Restart.
+7. A crosshair while the gun is out (the HUD's own i-locate icon from index.html).
+8. Sounds only if the game's sound helper makes it trivial.
+9. Last, only if time allows: the black bear row above. Otherwise it is the next step.
+
+OUT OF SCOPE
+- Other animals beyond the table, multiplayer, pointer lock, new assets, changes to map data or
+  the three.js copies, refactors of existing code. Wall splats only if cheap.
+
+HOW IT WILL BE TESTED
+- Headless Chrome against the local server: Walk, setNight(true), read window.__animals.alive;
+  fireAt an animal until it is chased off and check score; set day and check alive falls to 0;
+  chase off 5 and check tier 2 and coyotes; count new console errors beyond the known baseline;
+  look at a night screenshot for the animals and the minimap dots.
