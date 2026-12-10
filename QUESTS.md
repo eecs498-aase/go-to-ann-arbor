@@ -43,3 +43,21 @@ Give the player goals that send them across town and know when they are done. Th
 
 ## Not in this version
 NPC dialogue, timers, rewards, controller menu support, and player 2 in split screen.
+
+## Changes during build
+The sections above are the design, with two lines edited while building (below). The first commit, `d3fa077`, has the original.
+
+**Edited above**
+- The panel example shows feet, not metres, to match the game's units.
+- A saved quest is restored by `resume()` at startup, not by `snapshot`/`restore`: it is already in `save('quests')`, so a second copy for live reloads was not needed.
+
+**Differs from the design**
+- There is no default radius. Each stop sets its own, from 40 m to 150 m (the stadium, whose point is the middle of the bowl).
+- `QuestSystem` takes `notice`, `setRoute` and `clearRoute`, plus the card and list elements, which it updates itself.
+- In the list, the active quest shows "In progress" instead of its number of stops, and picking it again does not restart it.
+
+**Not done or not verified**
+- Stops have not all been visited to set their radii, so most radii are estimates.
+- Arriving by actual travel was tested only by car, to Burton Tower. Walking, cycling, kayaking and the helicopter are untested.
+- The teleport rule applies once a quest is on: a player can still teleport next to the first stop and then start.
+- That clean view hides the card has not been checked.
