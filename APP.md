@@ -22,6 +22,24 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   and stands (it flies into the bowl; `helicopterFloor` in `controllers.js` uses `bowlSurface`), and any roof it
   was above: a house's own pitched roofs (houses.js gives the house's collider `roofs`, each a plane set), other
   buildings' flat tops. A roof it rests on doesn't push it sideways; one above it is still a wall.
+- **The Apache's weapons** (design.md, phase P1 built; the radar, guided missiles, flares and the AH-64D airframe to
+  come): the player's helicopter (not a plane off the apron) carries an M230 chain gun and Hydra 70 rockets, on the
+  first player's view only (not in split screen) and only in the chase, action and first-person views. The hardpoints
+  and the four preset loadouts are apache.js's (`HARDPOINTS` at placeholder spots on the H145 until P5, `LOADOUTS`,
+  Escort by default: 1,200 rounds and 38 rockets). The line of sight is the middle of the view, cast into the city each
+  frame (apache-weapons.js `castLos`); where it meets something is the aim point and its distance the laser range. The
+  gun follows it within its turret's limits (±110°, +11/-60°), leading for the helicopter's motion and lifting for the
+  drop; rockets fly the fire control's ballistic solution once the nose is within 12° of it. Every round and rocket is
+  tested along the whole stretch it flew each frame (`sweep`: the ground, the river, colliders, traffic, parked cars,
+  people, the police helicopter; never animals) and explodes where it first meets one (explosions.js: fireball, a flash
+  from a few point lights kept at zero, none on a phone or the Xbox, smoke, dust, debris, a scorch mark; spray on the
+  water, a building's own wall pieces off it; the bang heard late with distance). Nothing hit is harmed. With the
+  weapons up the chase view looks past the helicopter (cameras.js `weaponsUp`), so the sight clears the rotor. Green
+  helmet symbology over the city (apache-hud.js: reticle, laser range, weapon and rounds, burst or salvo, LIMIT,
+  ALIGN, the rockets' steering cursor), hidden in clean view. Keys: Tab weapon, K held or a click fire (a click, not a
+  drag), ] and [ burst (10/20/50/100) or salvo (1/2/4/8), P the laser designator; no pad or touch controls yet.
+  Landing and sitting still 3 s rearms. Gun, rocket and explosion sounds are synthesized (audio-events.js `gunShot`,
+  `rocketMotor`, `explosionBoom`).
 - **Cameras**: V (Shift-V back): chase, action, first person and scenic ones (`diag`, `mainStreet`, `stateLiberty`,
   `burtonTower`, `burtonTop`, `bigHouse`, `arbRiver` in `cameras.js`). Looking back (X or the left stick's click,
   held: `keys.lookBack`) turns the chase, action and first-person views to see behind at once, and back as it's let go.

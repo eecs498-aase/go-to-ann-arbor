@@ -703,6 +703,20 @@ class CameraSystem {
         );
 
         const lookUpBias = entity.type === 'helicopter' ? 0.2 : (entity.type === 'car' ? 0.52 : 1.55);
+        // the Apache with its weapons up (apache-weapons.js sets weaponsUp): the view looks past it, the way the camera
+        // is turned, so the middle of the view (the gunsight's line of sight) clears the rotor and the helicopter sits
+        // low in the picture; the further the view is tipped down, the nearer the point it looks at, so it can look
+        // steeply down at the ground ahead
+        if (entity.type === 'helicopter' && this.controllerManager.weaponsUp && !back) {
+          const tip = Math.max(0, Math.min(1, this.orbitPitchOffset / 0.68));
+          const far = 38 - 28 * tip;
+          desiredLook.set(
+            entity.position.x + Math.sin(totalYaw) * far,
+            entity.position.y + 1.0 + (this.lookUp || 0),
+            entity.position.z + Math.cos(totalYaw) * far
+          );
+          break;
+        }
         desiredLook.set(
           entity.position.x + Math.sin(ahead) * 5.2,
           entity.position.y + entity.cameraTargetOffset.y + lookUpBias + (this.lookUp || 0),

@@ -28,13 +28,14 @@ const G = 9.8;
 // and `reach` (m); the `scorch` mark's radius
 const SIZES = {
   small: { fire: 1.1, fires: 3, fireLife: 0.24, smoke: 2, smokeR: 0.7, smokeLife: 2.4, debris: 3, dust: 3, light: 60, reach: 14, scorch: 0.8, throw: 7 },
-  medium: { fire: 4.2, fires: 8, fireLife: 0.6, smoke: 10, smokeR: 2.2, smokeLife: 7, debris: 14, dust: 8, light: 900, reach: 45, scorch: 2.8, throw: 16 },
-  large: { fire: 7, fires: 11, fireLife: 0.9, smoke: 16, smokeR: 3.4, smokeLife: 11, debris: 24, dust: 12, light: 2400, reach: 80, scorch: 4.6, throw: 22 },
+  medium: { fire: 5, fires: 9, fireLife: 0.65, smoke: 12, smokeR: 3, smokeLife: 8, debris: 14, dust: 10, light: 900, reach: 45, scorch: 2.8, throw: 18 },
+  large: { fire: 8, fires: 12, fireLife: 0.95, smoke: 18, smokeR: 4.5, smokeLife: 12, debris: 24, dust: 14, light: 2400, reach: 80, scorch: 4.6, throw: 24 },
   air: { fire: 3.4, fires: 7, fireLife: 0.5, smoke: 6, smokeR: 1.8, smokeLife: 5, debris: 6, dust: 0, light: 500, reach: 40, scorch: 0, throw: 14 }
 };
 
-const SMOKE_DARK = [0x2a2826, 0x34312d, 0x3d3a36, 0x26241f];
-const DUST = [0x8a7a62, 0x7d6e58, 0x9a8a70];
+// (lit, so a little lighter than they look: the smoke still reads dark against the ground at dusk)
+const SMOKE_DARK = [0x4a4642, 0x55504a, 0x5e5953, 0x423e39];
+const DUST = [0xa89880, 0x9c8c74, 0xb4a48a];
 const TRAIL = [0xd8d6d0, 0xcfccc4, 0xe2e0da];
 const DEBRIS_DIRT = [0x4a4034, 0x5a4e3e, 0x3a332b];
 const DEBRIS_METAL = [0x2b2d30, 0x45484c, 0x1d1e20, 0x5a5550];
@@ -86,7 +87,7 @@ function createExplosions(scene, { waterSplash = null, wallDebris = null, audio 
   const smokeMat = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1, metalness: 0, transparent: true, depthWrite: false });
   {
     const d = uv().sub(0.5).length().mul(2);
-    smokeMat.opacityNode = smoothstep(1, 0, d).pow(1.5).mul(attribute('fade', 'float'));
+    smokeMat.opacityNode = smoothstep(1, 0.25, d).pow(1.2).mul(attribute('fade', 'float'));
   }
   const smoke = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE);
   smoke.name = 'ExplosionSmoke';
@@ -208,7 +209,8 @@ function createExplosions(scene, { waterSplash = null, wallDebris = null, audio 
       const g = groundHeight(x, z);
       if (y - g < P.fire) {
         const b = B[bCur]; bCur = (bCur + 1) % MAX_SCORCH;
-        b.x = x; b.y = g; b.z = z; b.r = P.scorch * (0.85 + random() * 0.3); b.rot = random() * Math.PI * 2; b.age = 0; b.k = size === 'small' ? 0.55 : 0.85;
+        // (over the lawn, paving and road layers, which lie up to 18 cm over the ground: ground-lifts.js)
+        b.x = x; b.y = g + 0.19; b.z = z; b.r = P.scorch * (0.85 + random() * 0.3); b.rot = random() * Math.PI * 2; b.age = 0; b.k = size === 'small' ? 0.55 : 0.85;
         scorchDirty = true;
       }
     }
@@ -249,6 +251,11 @@ function createExplosions(scene, { waterSplash = null, wallDebris = null, audio 
 
   function update(dt, camera) {
     dt = Math.min(dt, 0.05);
+    // (the metres one pixel spans a metre off: far off a fireball and its smoke are held to a few pixels, so a hit
+    // 1 km away still shows)
+    const perPixel = 2 * Math.tan((camera.fov || 55) * Math.PI / 360) / Math.max(200, window.innerHeight);
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    const atLeast = (r, x, y, z, px) => Math.max(r, Math.hypot(x - cx, y - cy, z - cz) * perPixel * px);
     // fireballs: they swell fast, rise a little, slow in the air and cool
     let n = 0;
     const drag = Math.exp(-3.5 * dt);
@@ -259,7 +266,7 @@ function createExplosions(scene, { waterSplash = null, wallDebris = null, audio 
       f.vx *= drag; f.vy = f.vy * drag + 1.5 * dt; f.vz *= drag;
       f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
       const t = f.age / f.life;
-      const r = f.r * (0.45 + 0.75 * Math.sqrt(t) + 0.3 * t);
+      const r = atLeast(f.r * (0.45 + 0.75 * Math.sqrt(t) + 0.3 * t), f.x, f.y, f.z, f.life > 0.1 ? 10 : 4);
       p.set(f.x, f.y, f.z); sc.set(r, r, r);
       q.copy(camera.quaternion).multiply(qz.setFromAxisAngle(zAxis, f.spin + t * 0.6));
       fire.setMatrixAt(n, m.compose(p, q, sc));
@@ -269,7 +276,8 @@ function createExplosions(scene, { waterSplash = null, wallDebris = null, audio 
     fire.count = n;
     if (n) { fire.instanceMatrix.needsUpdate = true; heat.needsUpdate = true; }
 
-    // smoke: slows in the air, rises (a hot column more), swells and thins; the same light breeze as the skid smoke
+    // smoke: slows in the air, rises (a hot column more), billows out fast then slower, and thins; the same light breeze
+    // as the skid smoke
     n = 0;
     const sdrag = Math.exp(-1.2 * dt);
     for (const s of S) {
@@ -278,11 +286,12 @@ function createExplosions(scene, { waterSplash = null, wallDebris = null, audio 
       if (s.age >= s.life) { s.life = 0; continue; }
       s.vx *= sdrag; s.vz *= sdrag; s.vy = s.vy * Math.exp(-0.5 * dt) + s.rise * dt;
       s.x += (s.vx + 0.6) * dt; s.y += s.vy * dt; s.z += (s.vz + 0.25) * dt;
-      const t = s.age / s.life, r = s.r * (1 + t * s.grow);
+      // (the puff's radius, so its billboard is twice that across)
+      const t = s.age / s.life, r = atLeast(2 * s.r * (1 + Math.sqrt(t) * s.grow), s.x, s.y, s.z, 6);
       p.set(s.x, s.y, s.z); sc.set(r, r, r);
       smoke.setMatrixAt(n, m.compose(p, camera.quaternion, sc));
       smoke.setColorAt(n, col.setHex(s.hex));
-      fade.array[n] = Math.min(1, s.age / 0.12) * (1 - t) * (1 - t) * s.k;
+      fade.array[n] = Math.min(1, s.age / 0.12) * Math.pow(1 - t, 1.5) * s.k;
       n++;
     }
     smoke.count = n;
@@ -329,7 +338,7 @@ function createExplosions(scene, { waterSplash = null, wallDebris = null, audio 
       for (const b of B) {
         if (b.age >= SCORCH_FADE) continue;
         b.age += dt;
-        p.set(b.x, b.y + 0.04, b.z); sc.set(b.r * 2, 1, b.r * 2);
+        p.set(b.x, b.y, b.z); sc.set(b.r * 2, 1, b.r * 2);
         q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, b.rot);
         scorch.setMatrixAt(n, m.compose(p, q, sc));
         burn.array[n] = b.k * Math.min(1, (SCORCH_FADE - b.age) / 20);

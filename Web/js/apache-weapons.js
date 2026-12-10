@@ -498,8 +498,11 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
     if (r.age > r.life) r.live = false;
   }
 
-  function drawRounds(dt) {
+  let lastCam = null;
+  function drawRounds() {
     let nt = 0, nr = 0;
+    // (a tracer held to about 1.5 pixels across, so a burst far off still shows as streaks)
+    const perPixel = lastCam ? 2 * Math.tan((lastCam.fov || 55) * Math.PI / 360) / Math.max(200, window.innerHeight) : 0;
     for (const r of rounds) {
       if (!r.live) continue;
       const v = Math.hypot(r.vx, r.vy, r.vz) || 1;
@@ -508,7 +511,9 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
       if (r.kind === 'gun') {
         // a streak the length the round flies in about a sixtieth of a second, held to 14 m
         const len = Math.min(14, v * 0.017);
-        _s.set(0.09, 0.09, len);
+        const far = lastCam ? Math.hypot(r.x - lastCam.position.x, r.y - lastCam.position.y, r.z - lastCam.position.z) : 0;
+        const wide = Math.max(0.09, far * perPixel * 1.5);
+        _s.set(wide, wide, Math.max(len, wide * 6));
         tracers.setMatrixAt(nt++, _m.compose(_p.set(r.x, r.y, r.z), _q, _s));
       } else if (nr < rockets.instanceMatrix.count) {
         _s.set(1, 1, 1);
@@ -524,8 +529,10 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
   function update(dt) {
     const h = cm.entities.helicopter;
     const cam = camera();
+    if (cam) lastCam = cam;
     const was = state.armed;
     state.armed = Boolean(enabled() && cm.activeMode === 'helicopter' && h.craft !== 'plane' && cam);
+    cm.weaponsUp = state.armed; // (the chase view frames the gunsight past the rotor: cameras.js)
     if (!state.armed) { triggerHeld = false; triggerPressed = false; clickShots = 0; burstLeft = 0; salvoLeft = 0; }
     if (state.armed && !was) log(`[apache] weapons up: ${state.loadout.name} loadout, ${ammo('gun')} rounds, ${ammo('hydra')} rockets`);
     const any = rounds.some((r) => r.live);
@@ -586,7 +593,7 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
     }
 
     for (const r of rounds) if (r.live) stepRound(r, dt);
-    drawRounds(dt);
+    drawRounds();
   }
 
   // the HUD's reading of it all (apache-hud.js)

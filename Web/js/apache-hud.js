@@ -86,11 +86,12 @@ function createApacheHud() {
     const L = r.los;
     text(L.hit ? `L${String(Math.round(L.range)).padStart(4, '0')}` : 'L----', cx + 46 * s, cy + 46 * s, 'left', 15 * s);
 
-    // the weapon block, low in the middle: what's selected, rounds left, burst or salvo
-    const y0 = h - 150 * s;
+    // the weapon block, low and left of the middle, clear of the helicopter (which the chase view puts low in the
+    // middle): what's selected, rounds left, burst or salvo
+    const x0 = cx - 250 * s, y0 = cy + 110 * s;
     const qty = r.weapon === 'gun' ? `BURST ${r.quantity}` : r.weapon === 'hydra' ? `SALVO ${r.quantity}` : '';
-    text(`${r.name} ${r.left}`, cx, y0, 'center', 18 * s);
-    if (qty) text(qty, cx, y0 + 22 * s, 'center', 14 * s);
+    text(`${r.name} ${r.left}`, x0, y0, 'left', 18 * s);
+    if (qty) text(qty, x0, y0 + 22 * s, 'left', 14 * s);
     const warn = r.left <= 0 ? (r.weapon === 'gun' ? 'GUN EMPTY' : 'NO RKTS')
       : r.gunLimit ? 'LIMIT' : r.weapon === 'hydra' && !r.rocketOk ? 'ALIGN' : '';
     if (warn) text(warn, cx, cy - 52 * s, 'center', 16 * s);
