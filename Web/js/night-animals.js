@@ -125,6 +125,10 @@ export class NightAnimals {
     this.cooldown = 0;
     this.night = false;
     this.mapDots = 0;
+    this.hearts = HEARTS;
+    this.safe = 0; // a moment after a bite before the next can land
+    this.over = false;
+    this.best = Number(load('nightAnimalsBest')) || 0;
     this.build();
     this.listen();
     this.debugHandle();
@@ -155,6 +159,12 @@ export class NightAnimals {
     const line = this.line = document.createElement('div');
     line.className = 'animals-line';
     document.body.appendChild(line);
+    // the round over: the count, the best, and Restart
+    const panel = this.panel = document.createElement('div');
+    panel.className = 'animals-over panel';
+    panel.innerHTML = '<div class="animals-over-title">Round over</div><div class="animals-over-score"></div><button type="button" class="animals-over-btn">Restart</button>';
+    panel.querySelector('button').addEventListener('click', () => this.restart());
+    document.body.appendChild(panel);
   }
 
   // a click that isn't a drag fires toward where it was; the fire key fires straight along the view
@@ -254,6 +264,35 @@ export class NightAnimals {
     }
   }
 
+  bite(an) {
+    this.hearts = Math.max(0, this.hearts - (an.a.bite || 1));
+    this.safe = 1.5;
+    an.fleeing = 0.001;
+    an.bit = true;
+    log(`[night animals] a ${an.a.kind} bit the player (${this.hearts} hearts left)`);
+    if (this.hearts <= 0) this.endRound(false);
+    else this.notice?.(`A ${an.a.kind} bit you`, 1.4);
+  }
+
+  endRound(won) {
+    this.over = true;
+    if (this.score > this.best) { this.best = this.score; try { save('nightAnimalsBest', this.best); } catch { /* storage may be off */ } }
+    this.panel.querySelector('.animals-over-title').textContent = won ? 'You won the night' : 'Round over';
+    this.panel.querySelector('.animals-over-score').textContent = `Chased off ${this.score} \u00b7 Best ${this.best}`;
+    this.panel.classList.add('show');
+    log(`[night animals] round over: ${this.score} chased off, best ${this.best}`);
+  }
+
+  restart() {
+    this.over = false;
+    this.hearts = HEARTS;
+    this.score = 0;
+    this.tier = 1;
+    this.safe = 1.5;
+    this.spawnIn = 2;
+    this.panel.classList.remove('show');
+  }
+
   update(dt) {
     const night = !!this.isNight();
     if (night !== this.night) { this.night = night; this.onChange?.(); }
@@ -267,7 +306,8 @@ export class NightAnimals {
     this.cooldown -= dt;
     const p = this.target(), onFoot = this.cm.activeMode === 'person';
     // a new one now and then at night, while there's room
-    if (night && onFoot && !this.busy()) {
+    this.safe -= dt;
+    if (night && onFoot && !this.busy() && !this.over) {
       this.spawnIn -= dt;
       if (this.spawnIn <= 0 && this.list.length < this.wanted()) { this.spawnNear(undefined, this.nextLevel()); this.spawnIn = 2.5 + Math.random() * 2.5; }
     }
@@ -276,7 +316,7 @@ export class NightAnimals {
     // (the scene's matrices aren't updated each frame for everything: main.js updates its moving parts, and these)
     this.group.updateMatrixWorld();
     this.line.classList.toggle('show', night || this.list.length > 0);
-    this.line.textContent = `Animals chased off ${this.score} \u00b7 Gun level ${this.tier}`;
+    this.line.textContent = `Animals chased off ${this.score} \u00b7 Gun level ${this.tier} \u00b7 Hearts ${this.hearts}`;
   }
 
   // waves that grow slowly: one more allowed about for each 3 chased off, up to the cap
@@ -288,7 +328,7 @@ export class NightAnimals {
       const dx = p.x - an.x, dz = p.z - an.z, d = Math.hypot(dx, dz) || 1;
       let speed;
       // chased off, or caught out by day: turns tail and runs, and is gone
-      if (an.fleeing || !night) {
+      if (an.fleeing || !night || this.over) {
         an.fleeing = (an.fleeing || 0) + dt;
         an.yaw = Math.atan2(-dx, -dz);
         speed = a.speed * 1.6;
@@ -299,6 +339,8 @@ export class NightAnimals {
         // a scurry: dashes and pauses, weaving a little
         const dash = 0.6 + 0.4 * Math.sin(an.wobble * 1.7) * Math.sin(an.wobble * 0.6 + 1);
         speed = d > 0.7 ? an.speed * Math.max(0.2, dash) : 0;
+        // close enough on foot: a bite, and it runs off
+        if (d < a.len * 0.5 + 0.45 && this.cm.activeMode === 'person' && this.safe <= 0) this.bite(an);
         const want = Math.atan2(dx, dz) + Math.sin(an.wobble * 1.1) * 0.3;
         an.yaw = want;
       }
@@ -385,7 +427,9 @@ export class NightAnimals {
       get night() { return self.night; },
       get alive() { return about(); },
       get score() { return self.score; },
-      get hearts() { return self.hearts ?? null; },
+      get hearts() { return self.hearts; },
+      get over() { return self.over; },
+      restart() { self.restart(); },
       get tier() { return self.tier; },
       get level1() { return about(1); },
       get level2() { return about(2); },
@@ -427,6 +471,7 @@ export class NightAnimals {
     this.splats.geometry.dispose();
     this.ballMesh.geometry.dispose();
     this.line.remove();
+    this.panel.remove();
     if (window.__animals) delete window.__animals;
     if (window.__zombies) delete window.__zombies;
   }
