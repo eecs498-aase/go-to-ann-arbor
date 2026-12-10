@@ -14,7 +14,18 @@ const STATIONS = [
   { call: 'Michigan Public', dial: '91.7', about: 'NPR news and talk', url: STW('WUOMFM') },
   { call: 'W4 Country', dial: '102.9', about: 'Country', url: STW('WWWWFM') },
   { call: '107one', dial: '107.1', about: 'Adult album alternative', url: STW('WQKLFM') },
-  { call: 'WTKA', dial: '1050 AM', about: 'Michigan sports talk', url: STW('WTKAAM') }
+  { call: 'WTKA', dial: '1050 AM', about: 'Michigan sports talk', url: STW('WTKAAM') },
+  // Lamp: the vibes (vibe.js), live streams of real songs a long way from Ann Arbor's dial, each checked to play in a
+  // page's audio element; `vibe` is the vibe each belongs to
+  { call: 'La Mejor', dial: '97.7', about: 'Regional Mexican: banda, norteño, corridos', vibe: 'mexican', url: STW('XERCFM_SC') },
+  { call: 'Cumbia Total', dial: 'Cumbia', about: 'Cumbia, all day', vibe: 'cumbia', url: 'https://playerservices.streamtheworld.com/api/livestream-redirect/ACIR40_S01AAC.aac' },
+  { call: 'El Zol', dial: '95.3', about: 'Latin: reggaeton, pop, bachata', vibe: 'latin', url: 'https://liveaudio.lamusica.com/ORL_WPYO_icy' },
+  { call: 'West Coast', dial: 'Hip Hop', about: 'Hip hop & rap, G-funk', vibe: 'hiphop', url: 'https://r.bgp.rodeo/listen/west_coast/radio.mp3' },
+  { call: 'Classic R&B', dial: 'R&B', about: 'R&B, slow and smooth', vibe: 'rnb', url: 'https://bigrradio.cdnstream1.com/5109_128' },
+  { call: 'Heart 80s', dial: '80s', about: 'Throwbacks: the 80s, Madonna and on', vibe: 'throwbacks', url: 'https://media-ssl.musicradio.com/Heart80sMP3' },
+  { call: 'Heart 90s', dial: '90s', about: 'Throwbacks: the 90s and 2000s', vibe: 'throwbacks', url: 'https://media-ssl.musicradio.com/Heart90sMP3' },
+  { call: 'Exclusively Eminem', dial: 'Detroit', about: 'Detroit: Eminem, all Eminem', vibe: 'detroit', url: 'https://streaming.exclusive.radio/er/eminem/icecast.audio' },
+  { call: 'Radio Motown', dial: 'Motown', about: 'Detroit: Motown and soul', vibe: 'detroit', url: 'https://broadcast.miami/proxy/motown?mp=/stream/;' }
 ];
 const OFF = -1;
 const VOLUME = 0.6;
@@ -38,6 +49,7 @@ class CarRadio {
     this.native?.call('radioStop').catch(() => {});
     if (window.__radioAudio) { window.__radioAudio.pause(); window.__radioAudio.removeAttribute('src'); window.__radioAudio.load(); }
     this.audio = null;
+    this.boost = 0;
     this.retry = 0;
     this.lost = false;
     // the station plays on in a hidden tab or a minimized window, as a radio left on in the background does (people
@@ -165,7 +177,7 @@ class CarRadio {
     }
     if (want === OFF) { a.pause(); a.removeAttribute('src'); a.load(); this.failed = false; return; }
     a.src = STATIONS[want].url;
-    a.volume = VOLUME;
+    a.volume = this.volume();
     this.failed = false;
     a.play().catch((e) => {
       // a browser that wants a click on the page first, or a station that's down: tried again shortly
@@ -198,6 +210,23 @@ class CarRadio {
     this.el.classList.toggle('is-off', !s);
   }
 
+  // Lamp: the player's vibe (vibe.js): their own car and their earbuds both tuned to its station, kept for next time
+  setVibe(station) {
+    this.own = station;
+    this.phones = station;
+    this.keep();
+    if (this.carKey === 'own' || this.carKey === 'phones') { this.station = station; this.draw(); }
+    log(`[radio] vibe: ${STATIONS[station]?.call ?? 'off'} in the car and the earbuds`);
+  }
+
+  // Lamp: louder as the police close in (vibe.js from wanted.js's stars): 0 to 1
+  volume() { return Math.min(1, VOLUME * (1 + this.boost * 0.66)); }
+  setBoost(k) {
+    if (Math.abs(k - this.boost) < 0.01) return;
+    this.boost = k;
+    if (this.audio && !this.native) this.audio.volume = this.volume();
+  }
+
   // the player's earbuds are in and playing
   get earbuds() { return this.carKey === 'phones' && this.phones !== OFF; }
 
@@ -211,4 +240,4 @@ class CarRadio {
 // Lamp: a change here goes into the running city (lamp-game.js, "Changes while it's played")
 hot(import.meta).accept();
 
-export { CarRadio };
+export { CarRadio, STATIONS };

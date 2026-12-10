@@ -91,7 +91,9 @@ class Witch {
   // `cm` the controller manager; `notice(text, secs)`; `audio` the audio system, or a function giving it (for her sounds
   // and the bells);
   // `wantedStars()`; `blocked()` true while the full map is open
-  constructor({ scene, cm, notice, audio, wantedStars, blocked }) {
+  // `vibe()` the player's vibe (vibe.js), for her music suggestion
+  constructor({ scene, cm, notice, audio, wantedStars, blocked, vibe }) {
+    this.vibeOf = vibe || (() => null);
     this.scene = scene; this.cm = cm; this.notice = notice; this.audioOf = typeof audio === 'function' ? audio : () => audio;
     this.wantedStars = wantedStars || (() => 0);
     this.blocked = blocked || (() => false);
@@ -290,6 +292,7 @@ class Witch {
       if (act === 'top' || act === 'bottom') this.peek(act);
       else if (act === 'grimoire') this.openGrimoire();
       else if (act === 'close') this.closePanel();
+      else if (act === 'vibe') this.takeVibe();
     });
 
     this.grimoire = document.createElement('div');
@@ -389,6 +392,18 @@ class Witch {
       lt.append(h, v, gl, rd);
       lrow.append(lt);
       p.append(lrow);
+    }
+
+    if (r.vibe) {
+      const vrow = document.createElement('div');
+      vrow.className = 'witch-vibe';
+      const t = document.createElement('p');
+      t.innerHTML = '<b class="witch-kicker">Music for the road</b> ';
+      t.append(`${r.vibe.why} → ${r.vibe.name}`);
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.act = 'vibe'; b.innerHTML = '<kbd>Y</kbd> Take it';
+      vrow.append(t, b);
+      p.append(vrow);
     }
 
     this.peekRow = document.createElement('div');
@@ -494,6 +509,8 @@ class Witch {
     const future = TAROT_BY_ID.get(cards[n - 1].id);
     const bonus = future.major && future.place && TELEPORT_LOCATIONS[future.place] ? { card: future.id, place: future.place } : null;
     this.reading = { deck: deck.slice(n), cards, oracle, loteria, midnight, peeks: {}, bonus, said: '' };
+    // and something to listen to on the way, from the Future card (vibe.js)
+    this.reading.vibe = this.vibeOf()?.suggest(future) || null;
 
     // what she says over it, the eggs first
     const lines = [];
@@ -535,6 +552,14 @@ class Witch {
     this.sound('chime');
     this.renderPeeks();
     this.updatePeekButtons();
+  }
+
+  takeVibe() {
+    const v = this.vibeOf();
+    if (!v || !this.reading?.vibe) return;
+    v.takeSuggestion();
+    this.say(`${this.reading.vibe.name} for the road. Turn it up.`);
+    this.panel.querySelector('.witch-vibe button')?.setAttribute('disabled', '');
   }
 
   openPanel() {
@@ -777,6 +802,7 @@ class Witch {
       if (e.code === 'KeyT') { take(); this.peek('top'); }
       else if (e.code === 'KeyB') { take(); this.peek('bottom'); }
       else if (e.code === 'KeyG') { take(); this.openGrimoire(); }
+      else if (e.code === 'KeyY' && this.reading?.vibe) { take(); this.takeVibe(); }
       else if (e.code === 'Escape' || e.code === 'KeyF' || e.code === 'Enter') { take(); this.closePanel(); }
       return;
     }
