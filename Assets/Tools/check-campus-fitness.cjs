@@ -13,7 +13,7 @@ async function physics(page) {
 
     // Use the live controller's fixed-step update on identical, level dry ground.
     const fixture = Object.create(cm);
-    fixture.entities = { person: { ...p, position: p.position.clone() } };
+    fixture.entities = { ...cm.entities, person: { ...p, position: p.position.clone() } };
     fixture.keys = { forward: 1 };
     fixture.getGroundHeight = () => 0;
     fixture.personRoof = () => 0;
