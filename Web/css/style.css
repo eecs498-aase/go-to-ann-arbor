@@ -278,32 +278,47 @@ html.flat-glass .panel, html.flat-glass .popover {
   left: max(var(--edge), env(safe-area-inset-left));
 }
 
-/* Delivery activity: select a stop while carrying multiple independently timed orders. */
-.delivery-card { margin-top: 12px; padding: 12px 14px; width: 290px; max-width: calc(100vw - 2 * var(--edge)); font-size: 13px; }
-.delivery-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+/* Delivery phone: offers require a choice before becoming active stops. */
+.delivery-card { margin-top: 12px; padding: 8px; width: 310px; max-width: calc(100vw - 2 * var(--edge));
+  font-size: 13px; border: 2px solid #343b45; border-radius: 26px; background: #111820; color: #f5f5f4;
+  box-shadow: 0 12px 30px rgba(0,0,0,0.3); }
+.delivery-phone-speaker { width: 58px; height: 4px; margin: 1px auto 8px; border-radius: 4px; background: #39414b; }
+.delivery-heading { display: flex; justify-content: space-between; align-items: center; padding: 2px 12px 10px; }
+.delivery-heading strong { font-size: 17px; letter-spacing: -0.5px; }
 .delivery-heading [data-delivery="carried"] { font-size: 12px; }
-.delivery-progress { display: grid; gap: 3px; margin-top: 8px; font-size: 12px; opacity: 0.8; }
-.delivery-stage { margin-top: 12px; color: #ffdc78; font-weight: 600; }
-.delivery-stop { margin-top: 4px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.delivery-distance { margin-top: 5px; font-size: 12px; line-height: 1.5; opacity: 0.8; }
-.delivery-actions { display: flex; gap: 8px; margin-top: 8px; }
-.delivery-actions .tool-btn { min-height: 40px; padding: 6px 10px; }
-.delivery-orders { display: grid; gap: 5px; max-height: 210px; overflow-y: auto; margin-top: 10px; }
-.delivery-order { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px;
-  padding: 7px 9px; text-align: left; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; }
-.delivery-order[aria-pressed="true"] { border-color: #ffdc78; background: rgba(255, 220, 120, 0.1); }
-.delivery-order:disabled { opacity: 0.55; }
-.delivery-order:focus-visible { outline: 2px solid #ffdc78; outline-offset: -2px; }
-.delivery-order-name { font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
-.delivery-order-timer { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
-.delivery-order-timer.delivery-urgent { color: #ff8e82; }
+.delivery-screen { background: #f6f4ee; color: #202a33; border-radius: 17px; padding: 12px; }
+.delivery-phone-summary { display: flex; justify-content: space-between; gap: 6px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.delivery-phone-details { max-height: min(55vh, 460px); overflow-y: auto; overscroll-behavior: contain; }
+.delivery-progress { display: grid; gap: 4px; margin: 8px 0; font-size: 11px; color: #5a626b; }
+.delivery-current-stop { padding: 10px; border-radius: 10px; background: #e8eee9; }
+.delivery-stage { color: #2c6543; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.delivery-stop { margin-top: 4px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.delivery-distance { margin-top: 5px; font-size: 11px; line-height: 1.4; color: #5a626b; }
+.delivery-actions { display: flex; gap: 8px; margin-top: 10px; }
+.delivery-actions .tool-btn { min-height: 40px; padding: 6px 10px; color: #202a33; border: 1px solid #d2d8d1; }
+.delivery-orders { display: grid; gap: 8px; margin-top: 10px; }
+.delivery-order { display: grid; gap: 6px; padding: 10px; border: 1px solid #d4d9d2; border-radius: 11px; background: #fff; }
+.delivery-order.selected { border-color: #3e8553; box-shadow: inset 0 0 0 1px #3e8553; }
+.delivery-order.offered { border-color: #e0b356; background: #fffbf1; }
+.delivery-order.resolved { opacity: 0.65; }
+.delivery-order-name { text-align: left; font-size: 12px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; min-height: 32px; }
+.delivery-order-name:disabled { cursor: default; }
+.delivery-order-name:focus-visible, .delivery-offer-actions button:focus-visible { outline: 2px solid #3e8553; outline-offset: 2px; }
+.delivery-order-timer { font-size: 11px; font-variant-numeric: tabular-nums; color: #626973; }
+.delivery-offer-actions { display: flex; gap: 8px; }
+.delivery-offer-actions button { flex: 1; min-height: 40px; border-radius: 8px; font-weight: 600; }
+.delivery-accept { background: #286443; color: #fff; }
+.delivery-decline { background: #ece9e1; color: #3a424b; }
+.delivery-total { margin-top: 10px; font-size: 11px; color: #626973; }
+.delivery-urgent { color: #b9362d; }
 .delivery-card [hidden] { display: none; }
 body.delivery-map-open .hud-top-left:has(.delivery-card [data-delivery="details"]:not([hidden])) {
   z-index: 91; top: auto; left: auto; right: var(--edge); bottom: var(--edge);
 }
 body.delivery-map-open .hud-top-left .location { display: none; }
 @media (max-width: 520px) {
-  .delivery-card { width: 260px; padding: 10px 12px; }
+  .delivery-card { width: 280px; }
+  .delivery-phone-details { max-height: 42vh; }
 }
 
 .hud-top-right {

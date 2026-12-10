@@ -2962,7 +2962,7 @@ async function initApp() {
     map: mapSystem,
     notice: (t, secs) => showNotice(t, secs),
     onChange: () => {
-      foodDeliveryHighlight.update(foodDelivery.status());
+      foodDeliveryHighlight.update(foodDelivery.targetStatus());
       getInWords = getInNow();
       renderControlHints(controllerManager.activeMode);
       touchControls.setGetOutWords(controllerManager.activeMode === 'person' ? getInWords || 'Get in' : 'Get out');
@@ -3539,7 +3539,7 @@ async function initApp() {
     golf.update(dt);
     fishing.update(dt);
     foodDelivery.update(dt);
-    foodDeliveryHud.update();
+    foodDeliveryHud.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;

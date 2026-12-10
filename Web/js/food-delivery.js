@@ -1,6 +1,6 @@
-// Session-only continuous delivery shifts. Dependencies are supplied by main.js so the rules can run without the renderer.
+// Session-only delivery rounds with phone offers. Dependencies are supplied by main.js so the rules can run without the renderer.
 export const DELIVERY_RULES = Object.freeze({ seconds: 120, pickupRadius: 15, dropOffRadius: 12,
-  minDistance: 250, maxDistance: 900, restaurantRadius: 600, initialOrders: 2, arrivalSeconds: 30, arrivalStep: 2, minArrivalSeconds: 8, historyLimit: 8 });
+  minDistance: 250, maxDistance: 900, restaurantRadius: 600, arrivalSeconds: 45, historyLimit: 8, startingRating: 3, maxRating: 5, minimumRating: 2, deliveryRating: 0.25, failureRating: 0.5, hudInterval: 0.1 });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const usable = (p) => Number.isFinite(p.x) && Number.isFinite(p.z);
 
@@ -41,32 +41,65 @@ export async function loadDeliveryAddresses(asset, inTown) {
 const pending = (order) => order.stage === 'to-pickup' || order.stage === 'to-drop-off';
 const targetOf = (order) => order.stage === 'to-pickup' ? order.restaurant : order.address;
 
+// Query nearby address cells instead of scanning the whole city on every incoming offer.
+export class DeliveryAddressIndex {
+  constructor(addresses) {
+    this.addresses = addresses; this.cellSize = 300; this.cells = new Map();
+    for (const address of addresses) {
+      const key = `${Math.floor(address.x / this.cellSize)},${Math.floor(address.z / this.cellSize)}`;
+      if (!this.cells.has(key)) this.cells.set(key, []);
+      this.cells.get(key).push(address);
+    }
+  }
+  within(origin, min, max, excluded) {
+    const found = [], low = min * min, high = max * max, cell = this.cellSize;
+    for (let x = Math.floor((origin.x - max) / cell); x <= Math.floor((origin.x + max) / cell); x++) {
+      for (let z = Math.floor((origin.z - max) / cell); z <= Math.floor((origin.z + max) / cell); z++) {
+        for (const p of this.cells.get(`${x},${z}`) || []) {
+          const d = (p.x - origin.x) ** 2 + (p.z - origin.z) ** 2;
+          if (d >= low && d <= high && !excluded.has(p.name)) found.push(p);
+        }
+      }
+    }
+    return found;
+  }
+  choose(origin, excluded, random) {
+    let candidates = this.within(origin, DELIVERY_RULES.minDistance, DELIVERY_RULES.maxDistance, excluded);
+    if (!candidates.length) candidates = this.within(origin, 100, DELIVERY_RULES.maxDistance * 2, excluded);
+    if (candidates.length) return candidates[Math.floor(random() * candidates.length)];
+    let nearest = null, best = Infinity;
+    for (const p of this.addresses) {
+      if (excluded.has(p.name)) continue;
+      const d = (p.x - origin.x) ** 2 + (p.z - origin.z) ** 2;
+      if (d < best) { best = d; nearest = p; }
+    }
+    return nearest;
+  }
+}
+
 export class FoodDelivery {
   constructor({ restaurants, loadAddresses, position, canInteract, map, notice = () => {}, onChange = () => {}, random = Math.random }) {
     Object.assign(this, { restaurants, loadAddresses, position, canInteract, map, notice, onChange, random });
-    this.state = 'idle'; this.delivered = 0; this.failed = 0; this.total = 0;
-    this.loading = false; this._generation = 0; this._ownsRoute = false; this._orders = []; this._selected = null;
-    this._issued = 0; this._arrivalInterval = DELIVERY_RULES.arrivalSeconds; this._nextArrival = this._arrivalInterval;
+    this.state = 'idle'; this.round = 0; this.delivered = 0; this.failed = 0; this.declined = 0; this.total = 0;
+    this.rating = DELIVERY_RULES.startingRating; this.roundRemaining = 0; this.quota = 2; this.failureReason = '';
+    this.loading = false; this.revision = 0; this._generation = 0; this._ownsRoute = false;
+    this._orders = []; this._selected = null; this._issued = 0; this._nextArrival = DELIVERY_RULES.arrivalSeconds;
   }
+
+  _changed() { this.revision++; this.onChange(); }
 
   async startShift() {
     if (this.state !== 'idle' || this.loading) return false;
     const generation = ++this._generation;
-    this.loading = true; this.onChange();
+    this.loading = true; this._changed();
     try {
       if (!this.restaurants.length) throw new Error('No delivery restaurants are available.');
       this._addresses ??= await this.loadAddresses();
       if (generation !== this._generation) return false;
       if (!this._addresses.length) throw new Error('No delivery addresses are available.');
-      this.total = 0; this.delivered = 0; this.failed = 0; this._issued = 0; this._orders = [];
-      this._used = new Set(); this._lastRestaurant = null;
-      this._arrivalInterval = DELIVERY_RULES.arrivalSeconds; this._nextArrival = this._arrivalInterval;
-      this._previousWaypoint = this.map.waypoint ? { ...this.map.waypoint } : null; this._ownsRoute = true;
-      this.state = 'active';
-      for (let i = 0; i < DELIVERY_RULES.initialOrders; i++) this._addOrder();
-      this._nextStop();
-      this.notice('Shift started. Each order has 2 minutes to pickup, then 2 minutes to deliver.', 5);
-      return true;
+      this._addressIndex ??= new DeliveryAddressIndex(this._addresses);
+      this.total = 0; this.rating = DELIVERY_RULES.startingRating; this.round = 1;
+      this._beginRound(); return true;
     } catch (error) {
       if (generation === this._generation) {
         this._restoreRoute(); this.state = 'idle'; this._orders = []; this._selected = null;
@@ -74,8 +107,28 @@ export class FoodDelivery {
       }
       return false;
     } finally {
-      if (generation === this._generation) { this.loading = false; this.onChange(); }
+      if (generation === this._generation) { this.loading = false; this._changed(); }
     }
+  }
+
+  startRound() {
+    if (this.state !== 'round-clear' && this.state !== 'round-failed') return false;
+    if (this.state === 'round-clear') this.round++;
+    else this.rating = this._roundStartRating;
+    this._beginRound(); this._changed(); return true;
+  }
+
+  _beginRound() {
+    this.quota = this.round + 1; this.roundRemaining = this.quota * DELIVERY_RULES.seconds;
+    this._roundStartRating = this.rating;
+    this.delivered = 0; this.failed = 0; this.declined = 0; this._issued = 0; this.failureReason = '';
+    this._orders = []; this._selected = null; this._used = new Set(); this._lastRestaurant = null;
+    this._nextArrival = DELIVERY_RULES.arrivalSeconds;
+    if (!this._ownsRoute) {
+      this._previousWaypoint = this.map.waypoint ? { ...this.map.waypoint } : null; this._ownsRoute = true;
+    }
+    this.state = 'active'; this._addOffer();
+    this.notice(`Round ${this.round}: deliver at least ${this.quota} orders. Accept offers on your phone.`, 5);
   }
 
   _restoreRoute() {
@@ -83,52 +136,59 @@ export class FoodDelivery {
     this.map.waypoint = this._previousWaypoint; this._ownsRoute = false;
   }
 
-  _pick(list) { return list[Math.floor(this.random() * list.length)]; }
-
-  _addOrder() {
+  _addOffer() {
     const origin = this.position();
-    const sorted = this.restaurants.slice().sort((a, b) => distance(a, origin) - distance(b, origin));
-    let nearby = sorted.filter((p) => distance(p, origin) <= DELIVERY_RULES.restaurantRadius);
-    if (!nearby.length) nearby = sorted.slice(0, 3);
+    let nearby = this.restaurants.filter((p) => distance(p, origin) <= DELIVERY_RULES.restaurantRadius);
+    if (!nearby.length) nearby = this.restaurants.slice().sort((a, b) => distance(a, origin) - distance(b, origin)).slice(0, 3);
     const alternatives = nearby.filter((p) => p !== this._lastRestaurant);
-    const restaurant = this._pick(alternatives.length ? alternatives : nearby);
-    const occupied = new Set(this._orders.filter(pending).map((o) => o.address.name));
-    let available = this._addresses.filter((p) => !this._used.has(p.name) && !occupied.has(p.name));
-    if (!available.length) {
-      // Recycle completed addresses only after exhausting the book; never duplicate a live destination.
-      this._used.clear(); available = this._addresses.filter((p) => !occupied.has(p.name));
+    const choices = alternatives.length ? alternatives : nearby;
+    const restaurant = choices[Math.floor(this.random() * choices.length)];
+    let address = this._addressIndex.choose(restaurant, this._used, this.random);
+    if (!address) {
+      // Recycle only resolved destinations if a small address book is exhausted.
+      const occupied = new Set(this._orders.filter((o) => pending(o) || o.stage === 'offered').map((o) => o.address.name));
+      this._used = occupied; address = this._addressIndex.choose(restaurant, occupied, this.random);
     }
-    if (!available.length) return false;
-    let candidates = available.filter((p) => {
-      const d = distance(p, restaurant);
-      return d >= DELIVERY_RULES.minDistance && d <= DELIVERY_RULES.maxDistance;
-    });
-    if (!candidates.length) candidates = available.filter((p) => {
-      const d = distance(p, restaurant);
-      return d >= 100 && d <= DELIVERY_RULES.maxDistance * 2;
-    });
-    const address = candidates.length ? this._pick(candidates)
-      : available.reduce((a, b) => distance(a, restaurant) <= distance(b, restaurant) ? a : b);
+    if (!address) return false;
     this._used.add(address.name); this._lastRestaurant = restaurant;
-    this._orders.push({ id: ++this._issued, restaurant, address, stage: 'to-pickup', remaining: DELIVERY_RULES.seconds,
-      expiredStage: null });
-    return true;
+    this._orders.push({ id: ++this._issued, restaurant, address, stage: 'offered', remaining: DELIVERY_RULES.seconds,
+      expiredStage: null, pickupStop: Object.freeze({ ...restaurant }), deliveryStop: Object.freeze({ ...address }) });
+    this._trimHistory(); return true;
+  }
+
+  acceptOrder(id) {
+    const order = this._orders.find((o) => o.id === id && o.stage === 'offered');
+    if (this.state !== 'active' || !order) return false;
+    order.stage = 'to-pickup'; order.remaining = DELIVERY_RULES.seconds;
+    if (this._selected === null) this._routeTo(order);
+    this.notice(`Order #${id} accepted. Pickup timer: 2:00.`, 3);
+    this._changed(); return true;
+  }
+
+  declineOrder(id) {
+    const order = this._orders.find((o) => o.id === id && o.stage === 'offered');
+    if (this.state !== 'active' || !order) return false;
+    order.stage = 'declined'; this.declined++; this._trimHistory(); this._changed(); return true;
   }
 
   _routeTo(order) {
     this._selected = order?.id ?? null;
-    this.map.waypoint = order ? { ...targetOf(order) } : null;
+    this.map.waypoint = order ? { ...(order.stage === 'to-pickup' ? order.pickupStop : order.deliveryStop) } : null;
   }
 
   selectOrder(id) {
     const order = this._orders.find((o) => o.id === id && pending(o));
     if (this.state !== 'active' || !order) return false;
-    this._routeTo(order); this.onChange(); return true;
+    this._routeTo(order); this._changed(); return true;
   }
 
   _nextStop() {
-    const carried = this._orders.filter((o) => o.stage === 'to-drop-off').sort((a, b) => a.remaining - b.remaining);
-    this._routeTo(carried[0] || this._orders.find(pending));
+    let carried = null, pickup = null;
+    for (const order of this._orders) {
+      if (order.stage === 'to-drop-off' && (!carried || order.remaining < carried.remaining)) carried = order;
+      if (order.stage === 'to-pickup' && !pickup) pickup = order;
+    }
+    this._routeTo(carried || pickup);
   }
 
   _interaction() {
@@ -158,70 +218,97 @@ export class FoodDelivery {
       this.notice(`Picked up ${action.orders.length} ${action.orders.length === 1 ? 'order' : 'orders'}. Delivery timers start at 2:00.`, 3);
     } else {
       action.orders[0].stage = 'delivered'; this.delivered++; this.total++;
-      this.notice(`Delivered! ${this.delivered} delivered · ${this.failed} failed this shift.`, 3);
+      this.rating = Math.min(DELIVERY_RULES.maxRating, this.rating + DELIVERY_RULES.deliveryRating);
+      this.notice(`Delivered! Rating +0.25 · ${this.rating.toFixed(2)}/5`, 3);
     }
-    this._trimHistory(); this._nextStop(); this.onChange(); return true;
+    this._trimHistory(); this._nextStop(); this._changed(); return true;
   }
 
   _trimHistory() {
-    const resolved = this._orders.filter((o) => !pending(o));
+    const resolved = this._orders.filter((o) => !pending(o) && o.stage !== 'offered');
     const keep = new Set(resolved.slice(-DELIVERY_RULES.historyLimit).map((o) => o.id));
-    this._orders = this._orders.filter((o) => pending(o) || keep.has(o.id));
+    this._orders = this._orders.filter((o) => pending(o) || o.stage === 'offered' || keep.has(o.id));
   }
 
-  _tickOrders(dt) {
-    let expired = 0, selectedExpired = false;
-    for (const order of this._orders) {
-      if (!pending(order)) continue;
-      order.remaining = Math.max(0, order.remaining - dt);
-      if (!order.remaining) {
-        order.expiredStage = order.stage; order.stage = 'expired'; this.failed++; expired++;
-        selectedExpired ||= order.id === this._selected;
+  _expire(order) {
+    order.expiredStage = order.stage; order.stage = 'expired'; order.remaining = 0;
+    this.failed++; this.rating = Math.max(0, this.rating - DELIVERY_RULES.failureRating);
+  }
+
+  _finishRound(reason = '') {
+    // A round deadline closes outstanding commitments; unanswered offers have no rating penalty.
+    if (!reason) {
+      for (const order of this._orders) {
+        if (pending(order)) this._expire(order);
+        else if (order.stage === 'offered') { order.stage = 'declined'; this.declined++; }
       }
+    } else {
+      for (const order of this._orders) if (pending(order) || order.stage === 'offered') order.stage = 'cancelled';
     }
-    if (selectedExpired) this._nextStop();
-    if (expired) { this._trimHistory(); this.notice(`${expired} ${expired === 1 ? 'order expired' : 'orders expired'}. Keep delivering.`, 4); }
-    return expired > 0;
+    this.failureReason = reason || (this.rating < DELIVERY_RULES.minimumRating ? 'rating'
+      : this.delivered < this.quota ? 'quota' : '');
+    this.state = this.failureReason ? 'round-failed' : 'round-clear'; this._selected = null;
+    this._trimHistory(); this._restoreRoute();
+    this.notice(this.state === 'round-clear' ? `Round ${this.round} cleared! ${this.delivered}/${this.quota} delivered.`
+      : this.failureReason === 'rating' ? 'Round failed: rating fell below 2.0.'
+      : `Round failed: ${this.delivered}/${this.quota} required deliveries completed.`, 5);
   }
 
   update(dt) {
     if (this.state !== 'active' || !Number.isFinite(dt) || dt <= 0) return;
     let remaining = dt, changed = false;
-    // Process arrivals in chronological order so a new order only loses time after it actually arrives.
-    while (remaining > 0) {
-      const step = Math.min(remaining, this._nextArrival);
-      changed = this._tickOrders(step) || changed;
-      remaining = Math.max(0, remaining - step); this._nextArrival -= step;
-      if (this._nextArrival <= 0) {
-        const added = this._addOrder(); changed = added || changed;
-        this._arrivalInterval = Math.max(DELIVERY_RULES.minArrivalSeconds, this._arrivalInterval - DELIVERY_RULES.arrivalStep);
-        this._nextArrival = this._arrivalInterval;
-        if (added && this._selected === null) this._nextStop();
-        if (added) this.notice(`New order #${this._issued}. Pick it up within 2 minutes.`, 3);
+    while (remaining > 0 && this.state === 'active') {
+      let step = Math.min(remaining, this._nextArrival, this.roundRemaining);
+      // Include individual deadlines for deterministic failures and ratings on large frames.
+      for (const order of this._orders) if (pending(order)) step = Math.min(step, order.remaining);
+      for (const order of this._orders) if (pending(order)) order.remaining = Math.max(0, order.remaining - step);
+      this.roundRemaining = Math.max(0, this.roundRemaining - step);
+      this._nextArrival = Math.max(0, this._nextArrival - step); remaining = Math.max(0, remaining - step);
+      let expired = 0, selectedExpired = false;
+      for (const order of this._orders) if (pending(order) && !order.remaining) {
+        selectedExpired ||= order.id === this._selected; this._expire(order); expired++;
+      }
+      if (expired) { changed = true; this._trimHistory(); }
+      if (this.rating < DELIVERY_RULES.minimumRating) { this._finishRound('rating'); changed = true; break; }
+      if (!this.roundRemaining) { this._finishRound(); changed = true; break; }
+      if (selectedExpired) this._nextStop();
+      if (expired) this.notice(`${expired} ${expired === 1 ? 'order expired' : 'orders expired'} · rating ${this.rating.toFixed(2)}/5`, 3);
+      if (!this._nextArrival) {
+        if (this._addOffer()) { this.notice('New order offer on your phone.', 3); changed = true; }
+        this._nextArrival = DELIVERY_RULES.arrivalSeconds;
       }
     }
-    if (changed) this.onChange();
+    if (changed) this._changed();
   }
 
   endShift() {
     ++this._generation; this.loading = false; this._restoreRoute();
-    this.state = 'idle'; this._orders = []; this._selected = null; this.onChange();
+    this.state = 'idle'; this._orders = []; this._selected = null; this._changed();
+  }
+
+  targetStatus() {
+    const order = this.state === 'active' && this._orders.find((o) => o.id === this._selected && pending(o));
+    return { state: this.state, stage: order?.stage || null, carrying: order?.stage === 'to-drop-off',
+      stop: order ? order.stage === 'to-pickup' ? order.pickupStop : order.deliveryStop : null };
   }
 
   status() {
     const position = this.position();
     const orders = this._orders.map((o) => {
-      const stop = o.expiredStage === 'to-pickup' ? o.restaurant : targetOf(o);
-      return Object.freeze({ id: o.id, stage: o.stage, expiredStage: o.expiredStage, remaining: o.remaining, selected: o.id === this._selected,
-        restaurant: o.restaurant.name, stop: Object.freeze({ ...stop }), distance: distance(position, stop) });
+      const hidden = o.stage === 'offered' || o.stage === 'declined' || o.stage === 'to-pickup'
+        || o.expiredStage === 'to-pickup' || o.stage === 'cancelled';
+      const stop = hidden ? o.pickupStop : o.deliveryStop;
+      return Object.freeze({ id: o.id, stage: o.stage, expiredStage: o.expiredStage, remaining: o.remaining,
+        selected: o.id === this._selected, restaurant: o.restaurant.name, stop, distance: distance(position, stop) });
     });
-    const selected = this.state === 'active' && orders.find((o) => o.selected);
-    return Object.freeze({ state: this.state, loading: this.loading, delivered: this.delivered, failed: this.failed, total: this.total,
-      issued: this._issued, nextArrival: this._nextArrival, arrivalInterval: this._arrivalInterval,
-      active: this._orders.filter(pending).length, carried: this._orders.filter((o) => o.stage === 'to-drop-off').length,
-      remaining: selected?.remaining ?? null, carrying: selected?.stage === 'to-drop-off',
-      stage: selected?.stage || null, stop: selected?.stop || null, distance: selected?.distance ?? null,
-      orders: Object.freeze(orders) });
+    const target = this.targetStatus(), selected = orders.find((o) => o.selected);
+    return Object.freeze({ ...target, loading: this.loading, round: this.round, quota: this.quota, roundRemaining: this.roundRemaining,
+      failureReason: this.failureReason, rating: this.rating, minimumRating: DELIVERY_RULES.minimumRating,
+      delivered: this.delivered, failed: this.failed, declined: this.declined, total: this.total, issued: this._issued,
+      nextArrival: Math.min(this._nextArrival, this.roundRemaining), arrivalInterval: DELIVERY_RULES.arrivalSeconds,
+      active: this._orders.filter(pending).length, offers: this._orders.filter((o) => o.stage === 'offered').length,
+      carried: this._orders.filter((o) => o.stage === 'to-drop-off').length,
+      remaining: selected?.remaining ?? null, distance: selected?.distance ?? null, orders: Object.freeze(orders) });
   }
 }
 
@@ -234,57 +321,86 @@ export function deliveryHud(activity, root) {
   if (!root) return { update() {}, dispose() {} };
   const find = (name) => root.querySelector(`[data-delivery="${name}"]`);
   const action = find('action'), end = find('end'), details = find('details'), list = find('orders');
-  const start = () => void activity.startShift();
+  const start = () => activity.state === 'idle' ? void activity.startShift() : activity.startRound();
   const stop = () => activity.endShift();
   const select = (event) => {
-    const button = event.target.closest('[data-order-id]');
-    if (button && list.contains(button)) activity.selectOrder(Number(button.dataset.orderId));
+    const button = event.target.closest('[data-order-action]');
+    if (!button || !list.contains(button)) return;
+    const id = Number(button.dataset.orderId);
+    if (button.dataset.orderAction === 'accept') activity.acceptOrder(id);
+    else if (button.dataset.orderAction === 'decline') activity.declineOrder(id);
+    else activity.selectOrder(id);
+    update(0, true);
+    if (button.hidden) {
+      const route = rows.get(id)?.route;
+      if (route && !route.disabled) route.focus();
+      else ([...rows.values()].find((row) => !row.accept.hidden)?.accept || end).focus();
+    }
   };
-  const listKeys = (event) => {
+  const phoneKeys = (event) => {
     if (['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.code)) event.stopPropagation();
   };
   action.addEventListener('click', start); end.addEventListener('click', stop); list.addEventListener('click', select);
-  list.addEventListener('keydown', listKeys); list.addEventListener('keyup', listKeys);
+  root.addEventListener('keydown', phoneKeys); root.addEventListener('keyup', phoneKeys);
   const rows = new Map();
-  let previous = '';
-  function update() {
+  let revision = -1, elapsed = 0;
+  const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
+  function update(dt = 0, force = false) {
+    elapsed += dt;
+    if (!force && revision === activity.revision && (activity.state !== 'active' || elapsed < DELIVERY_RULES.hudInterval)) return;
+    elapsed = 0; revision = activity.revision;
     const s = activity.status();
-    const values = { progress: `${s.active} active · ${s.delivered} delivered · ${s.failed} failed`,
-      arrivals: `Next order in ${clock(s.nextArrival)} · Pace: every ${s.arrivalInterval}s`,
-      carried: `🛍 ${s.carried} carried`,
-      stage: s.stop ? s.carrying ? 'Drop off food' : 'Pick up food' : 'Waiting for new orders',
-      stop: s.stop?.name || `${s.total} deliveries this shift`,
-      distance: s.stop ? `${Math.round(s.distance)} m away · Walk to the stop to interact` : 'New orders will arrive automatically.',
+    const values = { round: s.state === 'idle' ? 'Delivery shift' : `Round ${s.round} · ${clock(s.roundRemaining)}`,
+      progress: `${s.delivered}/${s.quota} quota · ${s.failed} failed`, rating: `★ ${s.rating.toFixed(2)} / 5`,
+      arrivals: s.state === 'active' ? `Next offer in ${clock(s.nextArrival)} · every 45s` : 'Round complete',
+      carried: `🛍 ${s.carried}`, stage: s.state === 'round-clear' ? 'Round passed'
+        : s.state === 'round-failed' ? s.failureReason === 'rating' ? 'Rating too low' : 'Delivery quota missed'
+        : s.stop ? s.carrying ? 'Deliver food' : 'Pick up food' : 'Accept an order to start',
+      stop: s.stop?.name || (s.state === 'round-failed' ? 'Retry this round or end your shift.' : `${s.offers} offers waiting`),
+      distance: s.stop ? `${Math.round(s.distance)} m away · Walk to interact` : 'Accept or decline incoming orders below.',
       total: `${s.total} deliveries this shift` };
-    const key = JSON.stringify([s.state, s.loading, values, s.orders.map((o) => [o.id, o.stage, Math.ceil(o.remaining), o.selected, o.stop.name])]);
-    if (key === previous) return;
-    previous = key;
-    for (const [name, value] of Object.entries(values)) find(name).textContent = value;
-    // Keep buttons in place while clocks tick, preserving keyboard focus and touch presses.
-    for (const [id, row] of rows) if (!s.orders.some((o) => o.id === id)) { row.button.remove(); rows.delete(id); }
+    for (const [name, text] of Object.entries(values)) setText(find(name), text);
+    for (const [id, row] of rows) if (!s.orders.some((o) => o.id === id)) { row.card.remove(); rows.delete(id); }
     for (const o of s.orders) {
       let row = rows.get(o.id);
       if (!row) {
-        const button = document.createElement('button'), name = document.createElement('span'), timer = document.createElement('span');
-        button.type = 'button'; button.className = 'delivery-order'; button.dataset.orderId = String(o.id);
-        name.className = 'delivery-order-name'; timer.className = 'delivery-order-timer';
-        button.append(name, timer); list.append(button); row = { button, name, timer }; rows.set(o.id, row);
+        const card = document.createElement('article'), route = document.createElement('button');
+        const timer = document.createElement('span'), controls = document.createElement('div');
+        const accept = document.createElement('button'), decline = document.createElement('button');
+        card.className = 'delivery-order'; route.className = 'delivery-order-name'; timer.className = 'delivery-order-timer';
+        controls.className = 'delivery-offer-actions'; accept.className = 'delivery-accept'; decline.className = 'delivery-decline';
+        for (const [button, kind] of [[route, 'route'], [accept, 'accept'], [decline, 'decline']]) {
+          button.type = 'button'; button.dataset.orderId = String(o.id); button.dataset.orderAction = kind;
+        }
+        accept.textContent = 'Accept'; decline.textContent = 'Decline';
+        controls.append(accept, decline); card.append(route, timer, controls); list.append(card);
+        row = { card, route, timer, accept, decline, controls }; rows.set(o.id, row);
       }
-      row.name.textContent = `#${o.id} · ${o.stage === 'to-pickup' ? 'Pick up' : o.stage === 'to-drop-off' ? 'Deliver' : o.stage === 'expired' ? o.expiredStage === 'to-pickup' ? 'Pickup expired' : 'Delivery expired' : 'Delivered'} · ${o.stop.name}`;
-      row.timer.textContent = pending(o) ? `${o.stage === 'to-pickup' ? 'Pickup' : 'Deliver'} ${clock(o.remaining)}`
-        : o.stage === 'expired' ? '0:00' : '✓';
-      row.button.disabled = s.state !== 'active' || !pending(o);
-      row.button.setAttribute('aria-pressed', String(o.selected));
-      row.timer.classList.toggle('delivery-urgent', pending(o) && o.remaining <= 30);
+      const offered = o.stage === 'offered', actionable = pending(o);
+      const label = offered ? 'New offer' : o.stage === 'to-pickup' ? 'Pick up' : o.stage === 'to-drop-off' ? 'Deliver'
+        : o.stage === 'expired' ? 'Failed' : o.stage === 'declined' ? 'Declined' : o.stage === 'cancelled' ? 'Cancelled' : 'Delivered';
+      setText(row.route, `#${o.id} · ${label} · ${o.stop.name}`);
+      setText(row.timer, actionable ? `${o.stage === 'to-pickup' ? 'Pickup' : 'Deliver'} ${clock(o.remaining)}`
+        : offered ? s.roundRemaining < DELIVERY_RULES.seconds ? `Round ends in ${clock(s.roundRemaining)}`
+          : '2 min pickup + 2 min delivery' : o.stage === 'delivered' ? '+0.25 ★' : o.stage === 'expired' ? '−0.50 ★' : '');
+      row.route.disabled = s.state !== 'active' || !actionable;
+      row.route.setAttribute('aria-pressed', String(o.selected));
+      row.card.classList.toggle('selected', o.selected); row.card.classList.toggle('offered', offered);
+      row.card.classList.toggle('resolved', !offered && !actionable);
+      row.controls.hidden = !offered || s.state !== 'active';
+      row.accept.hidden = row.decline.hidden = row.controls.hidden;
+      row.timer.classList.toggle('delivery-urgent', actionable && o.remaining <= 30);
     }
     details.hidden = s.state === 'idle'; end.hidden = s.state === 'idle' && !s.loading;
     find('carried').hidden = s.state === 'idle';
     action.hidden = s.state === 'active'; action.disabled = s.loading;
-    action.textContent = s.loading ? 'Loading addresses…' : 'Start shift';
+    setText(action, s.loading ? 'Loading orders…' : s.state === 'round-clear' ? 'Next round'
+      : s.state === 'round-failed' ? 'Retry round' : 'Start shift');
+    find('rating').classList.toggle('delivery-urgent', s.rating < 2.5);
   }
-  update();
+  update(0, true);
   return { update, dispose() {
     action.removeEventListener('click', start); end.removeEventListener('click', stop); list.removeEventListener('click', select);
-    list.removeEventListener('keydown', listKeys); list.removeEventListener('keyup', listKeys);
+    root.removeEventListener('keydown', phoneKeys); root.removeEventListener('keyup', phoneKeys);
   } };
 }

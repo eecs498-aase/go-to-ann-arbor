@@ -16,15 +16,15 @@ It's a web page with no build step: serve `Web/` with any static web server and 
 
 ## Food delivery
 
-Choose **Start shift** in the Deliveries card. Follow the GPS to a restaurant, get out, and press **F** (or the controller/touch get-in/out action) to pick up food. The card then reveals the delivery address. Walk within range and use the same action to drop it off.
+Choose **Start shift** on the A2 Eats phone. Each incoming offer must be **Accepted** or **Declined**. Accepted orders have two minutes to reach pickup, then a fresh two minutes to deliver. Follow the GPS, walk within range, and use **F** or the existing controller/touch contextual action. Several meals can be carried together.
 
-The active building is highlighted in yellow for pickup and green for drop-off. An arrow marks the destination above the roof, and a ground ring marks the interaction point.
+Round one starts with one offer, requires two completed deliveries, and lasts four minutes. Offers continue every 45 seconds until the round timer ends, even after the quota is met. Each later round adds one required delivery and two minutes. Declining has no rating penalty.
 
-A shift starts with two orders. Each order gets two minutes to reach pickup, then a fresh two minutes to deliver the meal. Carry several meals at once, or collect all waiting orders at one restaurant with one action. Choose an order in the card to change its GPS route and building highlight.
+The shift rating starts at 3.0/5. Completed deliveries add 0.25; accepted orders that expire subtract 0.5. Falling below 2.0 fails the round immediately. At the round deadline, unfinished accepted orders fail; you pass only if your rating is high enough and you reached the quota. Use **Next round** after passing or **Retry round** after failing.
 
-New orders arrive continuously: the interval starts at 30 seconds, decreases by 2 seconds per arrival interval, and bottoms out at 8 seconds. An expired pickup or delivery fails only that order; the shift keeps running. **End shift** restores your previous GPS waypoint. Shifts last only for the current session.
+The selected pickup building is yellow and the drop-off building is green, with an overhead arrow and an interaction ring. Choose an accepted order on the phone to switch its route and highlight. **End shift** restores your previous GPS waypoint. Shifts last only for the current session.
 
-Run the delivery rules, building selection, and city data checks with `node --test tests/*.test.mjs` (Node.js 22 or newer).
+Run checks with `node --test tests/*.test.mjs` (Node.js 22 or newer). See [the design](docs/food-delivery-design.md), [implementation plan](docs/food-delivery-implementation-plan.md), and [performance notes](docs/food-delivery-performance.md).
 
 ## Credits
 

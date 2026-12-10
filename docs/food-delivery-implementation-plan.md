@@ -1,32 +1,56 @@
 # Food Delivery Implementation Plan
 
-**Status:** Continuous shift implemented; browser playtesting and tuning remain.
+**Status:** Core implementation and code verification complete. All 35 automated tests pass, alongside syntax, HTML wiring, and whitespace checks. The user will perform browser playtesting; no browser execution is part of the agent's remaining scope.
 
-## Current implementation
+## Current target
 
-1. **Candidates:** Pair named restaurant/fast-food signs with their placed positions and sign indices. Load and decompress the existing in-town address book. Select unique live addresses preferably 250–900 metres from pickup, widening only when needed. Recycle resolved destinations after exhausting the book.
-2. **Continuous shift:** Start with two orders. Assign incoming orders every 30 seconds initially, shortening the interval by 2 seconds toward an 8-second minimum. Keep the shift active regardless of successful deliveries or failures; end only through the HUD or game reset.
-3. **Independent stage timers:** Give each order 120 seconds from assignment to pickup. At pickup, reset that meal to 120 seconds for delivery. Update all pending clocks independently. Fail only the expired order and keep other clocks and arrivals running. Process arrivals chronologically within updates.
-4. **Multiple meals and controls:** Existing keyboard, controller, and touch contextual actions collect or deliver nearby assigned meals. One action collects all waiting orders at the same restaurant. Only available players on foot can interact. Unselected nearby orders remain actionable.
-5. **HUD and routing:** Show active/delivered/failed counts, carried count, incoming-order countdown and pace, selected stop, and a selectable list of independent timers and recent outcomes. Preserve row identity during updates. New arrivals preserve selection; interactions prefer the most urgent carried meal. Keep GPS clearing independent from the objective, and restore the original waypoint when ending the shift.
-6. **Aligned highlights:** Use a sign's owning shop bay and building record for restaurant highlights. Prefer containing or nearby address footprints, limiting guesses to 25 metres. Construct overlay geometry directly in world coordinates at actual building elevations, with exact destination rings and arrows as fallback. Dispose replaced geometry and materials.
-7. **Lifecycle:** Update from active game loop `dt`, including while the map is open. Refresh controls and highlights on arrival, expiration, interaction, and selection. Clear on game reset and dispose on teardown. Keep shifts in memory only, with at most eight resolved rows retained.
+Deliveries run in timed rounds with a phone inbox. Each round starts with one offer and keeps issuing offers every 45 seconds until its time is up. There is no fixed offer cap. Players accept or decline offers, carry multiple meals, complete a minimum quota, and keep their rating at or above 2.0.
 
-## Validation
+Round one requires two deliveries in four minutes. Every later round adds one required delivery and two minutes. Acceptance starts a two-minute pickup timer; pickup starts a fresh two-minute delivery timer. Rating starts at 3.0, rises 0.25 for completion, and falls 0.5 for expired accepted orders. Declines have no rating penalty.
 
-Run `node --test tests/*.test.mjs`. Checks cover both stage timers, overlapping pickups, failures without shift termination, accelerating arrivals, large versus small update consistency, unique/recycled destinations, route restoration, data filtering, immutable status, shop ownership, courtyard/rotated footprints, exact world geometry bounds, and highlight lifecycle.
+## Implemented
 
-## Remaining work
+1. **Phone offers:** Added `offered`, accept, decline, and cancelled states. Incoming offers have separate accept/decline controls; accepted orders have selectable routes. Addresses remain hidden until pickup. Start each round with one offer and continue issuing throughout its deadline.
+2. **Rounds and quotas:** Added round number, quota, quota-based time limit, pass/fail states, next-round and retry controls. Meeting quota early does not stop offers. At the deadline, finalize unfinished commitments and evaluate rating and quota. Rating below 2.0 ends the round immediately.
+3. **Rating:** Implemented confirmed 3.0/5 starting rating, +0.25 completion, −0.5 accepted-order failure, and 2.0 minimum. Carry rating across successful rounds; restore the round-start rating on retry. Preserve session delivery totals.
+4. **Independent clocks and carrying:** Retained separate two-minute pickup/delivery clocks, multi-meal carrying, batch pickup at one restaurant, on-foot/range checks, and interaction with nearby accepted unselected orders. Offers cannot be picked up before acceptance.
+5. **Phone HUD:** Added phone styling, rating and round timer, quota progress, offer decisions, live order clocks, selected stop, carried count, and recent outcomes. Stable controls preserve focus; phone activation keys are isolated from game input. Focus transfers to an accepted route, another offer, or End shift after decisions. Late offers show the remaining round time, and the idle phone avoids a Round 0 label.
+6. **Routes and highlights:** Retained the storefront-ownership and world-coordinate highlight alignment that the user reported as good in limited testing. GPS and highlight target only accepted orders. Restore the saved waypoint when rounds finish or the shift ends.
+7. **Performance work:** Added a cached spatial address index, a 10 Hz phone refresh with immediate event updates, changed-text-only DOM writes, no repeated idle snapshots, and small selected-target snapshots for highlights. These changes reduce delivery-related CPU work without altering city rendering quality.
+8. **Lifecycle:** Update timers from active frame time while the map is open; handle deadlines chronologically; stop activity on reset; clean up phone handlers and highlight resources. Keep scores and shifts session-only.
 
-Playtest in the browser. Tune the 120-second stage allowances, 30-to-8-second arrival pace, interaction radii, and difficult anchors. Confirm the reported highlight offset is resolved in the rendered scene; coordinate and ownership regressions are covered by automated checks.
+## Completed code verification
+
+`node --test tests/*.test.mjs`: **35 passed**.
+
+Checks cover accept/decline gating, offers throughout the round, quota failure and next-round progression, exact rating threshold and retry restoration, deadline penalties, independent clocks, batch carrying, route preservation, immutable/private status, address index equivalence, phone focus/refresh cadence, late-offer text, quota failure/retry controls, and existing highlight geometry and ownership.
+
+Syntax checks passed for the activity, main integration, building matcher, and highlight modules. HTML checks verify that required phone fields match JavaScript, IDs are unique, and buttons are not nested. `git diff --check` passed.
+
+Phone tests use a minimal DOM adapter; they are not a rendered-browser layout check. Geometry checks run against the repository's Three.js code without a GPU. No successful Chrome verification is claimed.
+
+Address lookup benchmark on 38,984 records and 400 restaurant queries: full scans **119.1 ms**, indexed queries **14.8 ms**, index construction **4.9 ms**. Candidate counts matched. This is approximately **8× faster for address lookup**, not a measured overall FPS gain. See [performance notes](food-delivery-performance.md).
+
+## User playtest checklist
+
+1. Verify accept/decline with touch and keyboard, narrow-screen phone layout, scrolling, and timing while the map is open.
+2. Play round one and later rounds at normal travel speeds. Check whether a 45-second offer interval, quota × 120-second round allowance, and the rating rules produce a fair challenge.
+3. Check late acceptance: unfinished accepted commitments fail at the round deadline and deduct rating. Late offers display the remaining round time.
+4. Verify pass/fail summaries, Next round, Retry round, focus handoff, and restoring the previous GPS route.
+5. Confirm highlighted buildings and anchors across more restaurants and addresses. Retain the alignment already reported as good unless a concrete mismatch appears.
+6. If smoother rendering needs further work, share the existing `[frame]` CPU/GPU timing, draw-call, and triangle-count logs from comparable routes and quality settings. Overall FPS improvements are not yet measured.
+
+The agent will use code checks only, as requested. Further fixes should follow concrete playtest findings, with relevant tests and documentation updates.
 
 ## Files
 
-- `Web/js/food-delivery.js`: activity, candidates, independent clocks, arrivals, selectable HUD.
-- `Web/js/food-delivery-buildings.js`: footprint and shop ownership preparation, matching.
+- `Web/js/food-delivery.js`: offers, rounds, rating, clocks, spatial index, phone UI.
+- `Web/js/food-delivery-buildings.js`: building footprints, shop ownership, matching.
 - `Web/js/food-delivery-highlight.js`: world-coordinate overlays and cleanup.
-- `Web/js/main.js`: controls, game loop, shop bay integration, reset, disposal.
-- `Web/index.html`, `Web/css/style.css`: delivery card and order list.
-- `tests/food-delivery*.test.mjs`, `tests/three-loader.mjs`: rule, data, matching, and Three.js geometry checks.
+- `Web/js/main.js`: controls, selected-target integration, game loop, reset, disposal.
+- `Web/index.html`, `Web/css/style.css`: phone screen and controls.
+- `tests/food-delivery*.test.mjs`, `tests/three-loader.mjs`: rules, data, phone adapter, geometry checks.
+- `docs/food-delivery-design.md`: current rules and acceptance criteria.
+- `docs/food-delivery-performance.md`: measured optimization results and profiling follow-up.
 
-No new map dataset or online dependency is required.
+No new city dataset or online dependency is required. The user's latest instruction to keep offering until the round deadline supersedes the earlier proposed fixed per-round offer count.
