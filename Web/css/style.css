@@ -1829,3 +1829,117 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* ------------------------------------------------------------------------------------------------------------------
+   Quests (quests.js): the card under the place name, the panel's rows, the quest's own dialog. Each quest's type is
+   a small uppercase label with a dot under its name, in the type's colour (--quest-color)
+   ------------------------------------------------------------------------------------------------------------------ */
+.quest-card {
+  margin-top: 12px;
+  padding: 10px 14px 11px 13px;
+  min-width: 220px;
+  max-width: 320px;
+  border-left: 3px solid var(--quest-color, var(--text-3));
+  pointer-events: none;
+  animation: rise-in 0.4s var(--ease-out) both;
+}
+.quest-card[hidden] { display: none; }
+.quest-name { font-size: 14px; font-weight: 650; line-height: 1.25; color: var(--text); }
+.quest-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--quest-color);
+}
+.quest-type::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--quest-color);
+  box-shadow: 0 0 8px var(--quest-color);
+}
+.quest-goal { margin-top: 6px; font-size: 12.5px; font-weight: 550; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.quest-bar { height: 3px; margin-top: 8px; border-radius: 2px; background: var(--divider); overflow: hidden; }
+.quest-bar > span { display: block; height: 100%; background: var(--quest-color); transition: width 0.2s linear; }
+
+#quests-popover { min-width: 300px; }
+.quest-item .quest-type { margin: 2px 0 1px; }
+.quest-item:disabled { opacity: 0.45; cursor: default; }
+.quest-item.active .quest-type { filter: brightness(0.7) saturate(1.4); }
+
+.quest-dialog {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(340px, calc(100vw - 40px));
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text);
+  background: var(--grain), var(--glass-strong);
+  animation: rise-in 0.3s var(--ease-out) both;
+}
+.quest-dialog[hidden] { display: none; }
+.quest-dialog-title { font-size: 17px; font-weight: 700; }
+.quest-dialog-sub { margin-bottom: 8px; font-size: 12.5px; color: var(--text-2); }
+.quest-dialog-fact { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: var(--text); }
+.quest-menu-item:focus-visible, .quest-menu-item:focus { outline: none; background: var(--hover); box-shadow: inset 0 0 0 1px var(--glass-border); }
+.quest-dialog-close { margin-top: 6px; padding: 6px; font-size: 12px; color: var(--text-3); }
+.quest-dialog-close:hover { color: var(--text-2); }
+
+/* The quest's action front and centre (quests.js renderPrompt): small and faint from 15 m, growing as the player
+   nears the glowing door (--near 0..1), full size and bright once the key will work (.ready) */
+.quest-prompt {
+  --near: 0;
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  top: 62%;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px 10px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(53, 224, 255, calc(0.15 + 0.35 * var(--near)));
+  background: rgba(12, 16, 22, calc(0.45 + 0.3 * var(--near)));
+  color: #fff;
+  font: 650 17px/1 var(--font-sans);
+  white-space: nowrap;
+  opacity: calc(0.45 + 0.4 * var(--near));
+  transform: translate(-50%, -50%) scale(calc(0.8 + 0.25 * var(--near)));
+  transition: transform 0.18s var(--ease-out), opacity 0.18s ease, box-shadow 0.25s ease;
+  cursor: pointer;
+}
+.quest-prompt[hidden] { display: none; }
+.quest-prompt.ready {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.25);
+  border-color: rgba(53, 224, 255, 0.75);
+  box-shadow: 0 0 22px rgba(53, 224, 255, 0.35), 0 10px 30px -10px rgba(0, 0, 0, 0.7);
+}
+.quest-prompt .qp-key { display: inline-flex; align-items: center; }
+.quest-prompt .qp-key kbd {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #35e0ff;
+  color: #06222a;
+  font: 800 15px/1 var(--font-sans);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.quest-prompt.ready .qp-key kbd { animation: qp-pulse 1.4s ease-in-out infinite; }
+@keyframes qp-pulse { 50% { box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35), 0 0 14px rgba(53, 224, 255, 0.8); } }
+@media (prefers-reduced-motion: reduce) { .quest-prompt.ready .qp-key kbd { animation: none; } }

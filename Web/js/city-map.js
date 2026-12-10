@@ -709,6 +709,18 @@ function drawWaypoint(ctx, x, y, r) {
   ctx.fill();
 }
 
+// The quest being followed (quests.js): a diamond in its type's colour, on a dark halo
+function drawQuestMark(ctx, x, y, r, color) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r - 2); ctx.lineTo(x + r + 2, y); ctx.lineTo(x, y + r + 2); ctx.lineTo(x - r - 2, y); ctx.closePath();
+  ctx.fillStyle = MAP.halo;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
 const overlaps = (boxes, b) => boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
 
 class CityMapSystem {
@@ -1700,6 +1712,12 @@ class CityMapSystem {
       drawRoute(ctx, this.routeFor(r, px, pz), toX, toY, 3);
       drawWaypoint(ctx, wx, wy, 4.5);
     }
+    // the quest's marker, held at the radar's edge when it's farther off, pointing the way
+    if (this.questMark && r === this) {
+      let qx = toX(this.questMark.x), qy = toY(this.questMark.z);
+      const k = Math.max(Math.abs(qx) / (w * 0.44), Math.abs(qy) / (h * 0.44), 1);
+      drawQuestMark(ctx, qx / k, qy / k, 5, this.questMark.color);
+    }
 
     // Landmark blips
     for (const lm of LANDMARKS) {
@@ -1851,6 +1869,7 @@ class CityMapSystem {
       drawRoute(ctx, this.routeFor(this, ent.position.x, ent.position.z), toX, toY, 4);
       drawWaypoint(ctx, wx, wy, 7);
     }
+    if (this.questMark) drawQuestMark(ctx, toX(this.questMark.x), toY(this.questMark.z), 8, this.questMark.color);
 
 
     // Road work: an orange diamond at each closed block
