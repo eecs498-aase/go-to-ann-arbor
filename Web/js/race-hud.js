@@ -4,8 +4,8 @@
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 export class RaceHud {
-  constructor({ onYes, onNo }) {
-    this.onYes = onYes; this.onNo = onNo;
+  constructor({ onYes, onNo, onLeave }) {
+    this.onYes = onYes; this.onNo = onNo; this.onLeave = onLeave;
     this.open = false;
     const p = this.prompt = el('div'); p.id = 'race-prompt';
     this.title = el('div', 'race-title');
@@ -16,8 +16,16 @@ export class RaceHud {
     row.append(this.yes, this.no);
     p.append(this.title, this.ask, row);
     document.body.appendChild(p);
+    // the black the screen fades through when a race is entered or left (the swaps happen behind it)
+    this.black = el('div'); this.black.id = 'race-fade';
+    document.body.appendChild(this.black);
     this.yes.addEventListener('click', () => this.answer(true));
     this.no.addEventListener('click', () => this.answer(false));
+    this.leave = (e) => {
+      if (e.code !== 'Escape') return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      if (!e.repeat) this.onLeave?.();
+    };
     this.keys = (e) => {
       if (e.code !== 'Enter' && e.code !== 'NumpadEnter' && e.code !== 'Escape') return;
       e.stopImmediatePropagation(); e.preventDefault();
@@ -47,8 +55,22 @@ export class RaceHud {
     (yes ? this.onYes : this.onNo)?.();
   }
 
+  // to black (on = true) or back; `now` skips the fade
+  fade(on, now = false) {
+    this.black.classList.toggle('now', now);
+    this.black.classList.toggle('on', on);
+  }
+
+  // the key that leaves a race, for now (the pause menu takes over, step 14): Esc, only while racing
+  setRacing(on) {
+    window.removeEventListener('keydown', this.leave, true);
+    if (on) window.addEventListener('keydown', this.leave, true);
+  }
+
   dispose() {
     this.hidePrompt();
+    this.setRacing(false);
+    this.black.remove();
     this.prompt.remove();
   }
 }

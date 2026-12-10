@@ -1211,6 +1211,7 @@ async function initApp() {
   } catch { /* Missing or unavailable storage does not prevent playing. */ }
 
   function savePlayerState() {
+    if (race.frozen) return; // races: (from the swap to the race car until free roam is back, nothing is kept: it would be the race car)
     try {
       // one sitting down is kept where they stood to sit
       const entities = Object.fromEntries(Object.entries(controllerManager.entities).map(([mode, entity]) => [mode, entity.sitting || entity.swing ? {
@@ -1241,9 +1242,27 @@ async function initApp() {
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // races: main.js's half of entering and leaving a race (race-play.js)
+  const raceBridge = {
+    // no other cars, buses, police, people, trains, scooters, river people, animals or planes while racing: each hidden and
+    // not updated (traffic.js and railways.js `suspend`; the rest by their groups), put back as they were
+    npcs(on) {
+      trafficSystem.suspend(on);
+      railways.suspend?.(on);
+      for (const g of [highwayTraffic.group, arterialTraffic.group, scootersPart.group, riverPeoplePart.group, animalsPart.group, planesPart.group]) if (g) g.visible = !on;
+    },
+    saveNow: () => savePlayerState(),
+    snapshot: () => snapshot(),
+    selectMode: (mode) => selectMode(mode),
+    teleport: (x, z, heading) => teleportTo(x, z, heading),
+    restorePlace: (mode, p) => restorePlace(mode, p),
+    cameraId: () => cameraSystem.activePresetId,
+    cameraReset(id) { cameraSystem.resetForTeleport(); selectCamera(id || 'chase', true); },
+    split(on) { const was = split.on; if (on !== undefined) split.on = !!on; return was; }
+  };
   // street races: the glowing circles and the races (race-play.js)
   const race = new RacePlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), // races:
-    soundOn: () => audioSystem.enabled, busy: () => mapSystem.isFullMapOpen, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+    soundOn: () => audioSystem.enabled, bridge: raceBridge, busy: () => mapSystem.isFullMapOpen || golf.active || fishing.active, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -3615,10 +3634,12 @@ async function initApp() {
       split.drawn ? split.second.cm.activeMode : null
     );
     mark('player & traffic');
+    if (!race.active) { // races:
     highwayTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity(), controllerManager.activeMode);
     arterialTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity());
+    }
     mark('highway');
-    railways.update(dt, (at, hold, kind) => audioSystem.trainHorn(at, hold, kind), (crossings) => audioSystem.crossingBells(crossings),
+    if (!race.active) railways.update(dt, (at, hold, kind) => audioSystem.trainHorn(at, hold, kind), (crossings) => audioSystem.crossingBells(crossings), // races:
       controllerManager.getActiveEntity().position);
     // (in split screen the second player's camera too: parked-cars.js keeps the cells near either)
     parkedCars.update(cameraSystem.camera, split.drawn ? split.second.camera : null);
@@ -3627,12 +3648,12 @@ async function initApp() {
       [cameraSystem.camera, split.drawn ? split.second.camera : null]);
     // the second player knocks the cones and drums over too (no time passes in this call: the first moved them on)
     if (split.drawn) roadWork.update(0, split.second.cm.getActiveEntity(), split.second.cm.activeMode, [], []);
-    riverPeoplePart.made.update(dt, elapsed, cameraSystem.currentPos, split.drawn ? split.second.camera.position : null);
+    if (!race.active) riverPeoplePart.made.update(dt, elapsed, cameraSystem.currentPos, split.drawn ? split.second.camera.position : null);
     liveryPart.made.update(dt, elapsed, cameraSystem.currentPos,
       controllerManager.activeMode === 'person' ? controllerManager.entities.person.position : null);
-    planesPart.made.update(dt, lightingSystem.lookId);
+    if (!race.active) planesPart.made.update(dt, lightingSystem.lookId); // races:
     shopRoomsPart.made.update(dt, cameraSystem.currentPos, split.drawn ? split.second.camera.position : null);
-    scootersPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
+    if (!race.active) scootersPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
     racksPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
     airportPart.made.update?.(dt, cameraSystem.currentPos);
     {
@@ -3653,7 +3674,7 @@ async function initApp() {
     animalCtx.look = lightingSystem.lookId;
     animalCtx.paddlers = riverPeoplePart.made.people || animalCtx.paddlers;
     // Lamp: no animals on the Xbox (their tree lookups stalled frames there by 100-170 ms; the person chose to do without)
-    if (!XBOX) animalsPart.made.update(dt, elapsed, animalCtx);
+    if (!XBOX && !race.active) animalsPart.made.update(dt, elapsed, animalCtx); // races:
     mark('animals');
     // the dial's name follows whatever the player is in, however they got into it
     const dialLabel = controllerManager.getActiveEntity()?.label;
@@ -3974,6 +3995,7 @@ async function initApp() {
   // starts from it once it has built the city, before its first frame; a field an older snapshot lacks keeps its
   // start value.
   function snapshot() {
+    if (race.frozen) return race.frozen; // races: (a close mid-race keeps the game as it was before it)
     const entities = Object.fromEntries(Object.entries(controllerManager.entities).map(([mode, entity]) => [mode, {
       x: entity.position.x, y: entity.position.y, z: entity.position.z, heading: entity.heading, speed: entity.speed || 0
     }]));
@@ -4029,7 +4051,7 @@ async function initApp() {
     const was = pendingRestore(); if (was) startFrom(was); else golf.resume(); // (a golf round saved at the last close)
     // races: ?dev&race=<track>: on foot at that race's circle, a few metres off it, facing it
     const raceAt = RACE_DEV.track && race.trackById(RACE_DEV.track);
-    if (raceAt) { selectMode(RACE_DEV.as); teleportTo(raceAt.spot.x - (RACE_DEV.as === 'person' ? 8 : 6.5), raceAt.spot.z, Math.PI / 2); log(`[race] dev start at ${raceAt.name}'s circle`); }
+    if (raceAt) { selectMode(RACE_DEV.as); teleportTo(raceAt.spot.x - (RACE_DEV.as === 'person' ? 8 : 6.5), raceAt.spot.z, Math.PI / 2); log(`[race] dev start at ${raceAt.name}'s circle`); window.__race = race; }
   // (on an Xbox too: the runtime's own steps, from 1920x1080, undid its smaller size and left it at 960x540 or full size)
   }, frame: guardedFrame, touch: false, keyboard: false, snapshot, sharp: XBOX || TIER.name !== 'phone', fill: FILLS,
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.

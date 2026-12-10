@@ -1842,3 +1842,11 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
   border-radius: 4px; padding: 10px 16px; cursor: pointer; min-height: 44px; }
 #race-prompt button.race-yes { background: #19d9ff; color: #00274c; }
 #race-prompt button:hover, #race-prompt button:focus-visible { filter: brightness(1.25); outline: none; }
+
+/* Street Races: the screen fades through black round entering and leaving a race (race-hud.js), and the free-roam HUD
+   is gone while racing (touch controls stay: they drive the car) */
+#race-fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 80; transition: opacity 0.5s linear; }
+#race-fade.on { opacity: 1; pointer-events: auto; }
+#race-fade.now { transition: none; }
+body.racing .hud, body.racing #mode-popover, body.racing #camera-popover, body.racing #radio-popover { display: none !important; }
+@media (prefers-reduced-motion: reduce) { #race-fade { transition-duration: 0.01s; } }
