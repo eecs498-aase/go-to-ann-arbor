@@ -1,3 +1,4 @@
+import { drawEdgeArrow, edgeMarker, scannerLabel } from './campus-scanner.js';
 import { GEO } from './city-geodata.js';
 import {
   ROADS,
@@ -1693,11 +1694,13 @@ class CityMapSystem {
       }
     }
 
+    let radarRoute = null;
     // GPS route to the active waypoint
     if (this.waypoint) {
       const wx = toX(this.waypoint.x);
       const wy = toY(this.waypoint.z);
-      drawRoute(ctx, this.routeFor(r, px, pz), toX, toY, 3);
+      radarRoute = this.routeFor(r, px, pz);
+      drawRoute(ctx, radarRoute, toX, toY, 3);
       drawWaypoint(ctx, wx, wy, 4.5);
     }
 
@@ -1727,7 +1730,14 @@ class CityMapSystem {
       if (Math.abs(sx) < w * 0.48 && Math.abs(sy) < h * 0.48) drawWorkSign(ctx, sx, sy, 5);
     }
     // the cruiser after the player: on the radar's edge when it's farther than the radar shows
-    if (this.pursuer) {
+    const scanner = r === this && this.controllerManager.campusProgress?.has('scanner');
+    if (scanner) {
+      for (const unit of this.trafficSystem.pursuers) {
+        const m = edgeMarker(toX(unit.x), toY(unit.z), w * 0.44, h * 0.44);
+        if (m.offscreen) drawEdgeArrow(ctx, m.x, m.y, m.angle, '#ffcb55');
+        else drawPolice(ctx, m.x, m.y, 3.6);
+      }
+    } else if (this.pursuer) {
       let cx = toX(this.pursuer.x), cy = toY(this.pursuer.z);
       const k = Math.max(Math.abs(cx) / (w * 0.44), Math.abs(cy) / (h * 0.44), 1);
       drawPolice(ctx, cx / k, cy / k, 3.6);
@@ -1764,6 +1774,16 @@ class CityMapSystem {
     ctx.rotate(-ent.heading + Math.PI);
     drawPlayerArrow(ctx, -9, 6.5, 7);
     ctx.restore();
+    const label = scanner && scannerLabel(this.trafficSystem.chasing, this.trafficSystem.escapeRemaining, radarRoute);
+    if (label) {
+      ctx.font = 'bold 12px system-ui';
+      ctx.textAlign = 'center';
+      const width = ctx.measureText(label).width + 12;
+      ctx.fillStyle = '#16232e';
+      ctx.fillRect(-width / 2, h / 2 - 22, width, 18);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, 0, h / 2 - 9);
+    }
 
     ctx.restore();
   }
