@@ -2,11 +2,11 @@
 
 ## The idea
 
-Walk onto the big lawn at Fuller Park, pick up a bat and face two overs from a local bowler. It's much smaller than baseball: you only bat, and a game takes a couple of minutes. Walk up, press a button, play.
+Walk onto the big lawn at Fuller Park, pick up a bat and face two overs of pickup cricket from a local bowler. It's much smaller than baseball: you only bat, and a game takes a couple of minutes. Walk up, press a button, play.
 
 ## The spot
 
-Fuller Park, on Fuller Rd by the Huron River, northeast of downtown. It's the city's biggest field-sports lawn, flat and open, and close to downtown and North Campus. The Detroit Cricket League's real grounds are at Bicentennial Park on the south edge of town, but Fuller is easier to get to in the game.
+Fuller Park, on Fuller Rd by the Huron River, northeast of downtown. It's the city's biggest field-sports lawn, flat and open, and close to downtown and North Campus. The Detroit Cricket League's real grounds are at Bicentennial Park on the south edge of town, but this is pickup cricket, and any big flat lawn will do.
 
 The park is already in the game data and inside the map. Put the pitch on the open lawn clear of the soccer lines, trees and pool, at about **x 1634, z -954**, with the boundary about 35 m out. The lawn there is a 39 m circle and almost flat.
 
@@ -35,7 +35,7 @@ Touch screens get a Swing button.
 ## The field
 
 - A tan pitch strip 20 m long with white creases, stumps at each end, and a thin boundary rope in a circle around it.
-- The bowler is one of the usual pedestrians. The bat is a flat blade.
+- The bowler is one of the usual pedestrians. Both of you wear cricket whites while you play, and you're back in your own clothes when you stop. The bat is a flat blade.
 - The ball flies and rolls like the baseball. The stumps fall over when you're bowled.
 
 ## Building it
