@@ -557,6 +557,19 @@ function drawPolice(ctx, x, y, r) {
   ctx.fill();
 }
 
+// Lamp: a zombie (zombies.js): a green dot in a dark ring, a bigger purple one for a level 2
+function drawZombie(ctx, x, y, level) {
+  const r = level > 1 ? 4.2 : 3;
+  ctx.fillStyle = 'rgba(8, 10, 16, 0.85)';
+  ctx.beginPath();
+  ctx.arc(x, y, r + 1.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = level > 1 ? '#c04dff' : '#5dff3a';
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 // Lamp: the police helicopter over the player (main.js sets `policeHeli` from traffic.js): its rotor's cross, white in
 // a dark ring, round a light flashing red and blue, turned as its blades go round
 function drawPoliceHeli(ctx, x, y, r) {
@@ -1737,6 +1750,15 @@ class CityMapSystem {
       const cx = toX(this.policeHeli.x), cy = toY(this.policeHeli.z);
       const k = Math.max(Math.abs(cx) / (w * 0.44), Math.abs(cy) / (h * 0.44), 1);
       drawPoliceHeli(ctx, cx / k, cy / k, 4.2);
+    }
+    // Lamp: zombies out at night (zombies.js; main.js sets `zombies`): a dot each, a bigger one for a stronger one
+    if (this.zombies) {
+      let n = 0;
+      for (const zb of this.zombies.dots()) {
+        const zx = toX(zb.x), zy = toY(zb.z);
+        if (Math.abs(zx) < w * 0.48 && Math.abs(zy) < h * 0.48) { drawZombie(ctx, zx, zy, zb.level); n++; }
+      }
+      this.zombies.mapDots = n;
     }
 
 

@@ -5,7 +5,7 @@ WHAT THE PLAYER SEES AND DOES
 - When the game shows night (the Night time button, or "Now" after dark) and the player is on foot,
   zombies come out: green-tinted people with a slow, uneven shamble, spawning 30 to 50 m away,
   behind the camera when possible, and walking toward the player.
-- On foot the player carries a paintball gun. A click on the city (a click, not a drag, so the
+- On foot at night the player carries a paintball gun (it is put away by day). A click on the city (a click, not a drag, so the
   orbit camera still works) or the Y key fires a paintball along the camera's view, with a
   visible arc. A small crosshair shows while the gun is out.
 - A level 1 zombie drops after 3 hits. A HUD line under the place signs reads "Zombies splatted 4".
@@ -16,7 +16,7 @@ WHERE IT HOOKS IN (real names)
   (constructor({ scene, cm, cameraSystem, notice, isNight, setTime }), update(dt), dispose()).
 - Web/js/main.js: import next to GolfPlay (line 46); construct next to golf (about line 1238);
   zombies.update(dt) next to golf.update(dt) in the frame loop (about line 3509); a Y hint in
-  controlHints.person (about line 1630); dispose with golf.dispose().
+  controlHints.person (about line 1630, shown only at night); dispose with golf.dispose().
 - Night test: lightingSystem.lookId === 'midnight' (the same test main.js uses for night sounds).
 - Zombie bodies: PersonRig and PersonCrowd from Web/js/pedestrians.js (as river-people.js uses
   them), with the crowd material's colorNode multiplied by a tint. Ground: groundHeight from
@@ -54,12 +54,14 @@ SMALLEST VERSION (first)
 1. Night plus Walk spawns a zombie that shambles to the player.
 2. Paintball gun: click or Y fires an arcing ball from the camera's aim; key hint added.
 3. 3 hits drops a zombie; HUD counter of zombies splatted.
+3b. Required: every live zombie is a dot on the minimap (city-map.js, drawn where the police
+    cruiser's dot is), green, and a larger purple dot for a level 2 zombie.
 THEN, IN ORDER, EACH ITS OWN TESTED COMMIT
 4. Paint splats on the ground and paint on hit zombies, capped, oldest removed first.
 5. Several zombies with a cap, growing waves, sinking at sunrise, none by day.
 5b. Gun upgrade at 5 kills and level 2 zombies, by the tier table above; tier in the HUD.
 6. Hearts: a zombie reaching the player takes one of 3; at zero a panel with score, best and Restart.
-7. Zombie dots on the minimap, and the crosshair.
+7. A crosshair while the gun is out (the HUD's own i-locate icon from index.html).
 8. Groan and splat sounds only if the game's sound helper makes it trivial.
 
 OUT OF SCOPE
