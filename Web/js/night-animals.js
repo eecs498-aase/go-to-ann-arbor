@@ -6,7 +6,7 @@
 // By day none come out, and any still about run off. Each kind of animal is a row of ANIMALS, so another (a skunk, a
 // goose) is one more row; each is built here from a few low-poly shapes and runs on four swinging legs.
 import * as THREE from 'three/webgpu';
-import { vertexColor } from 'three/tsl';
+import { vertexColor, normalView, positionViewDirection, vec3 } from 'three/tsl';
 import { groundHeight } from './terrain.js';
 import { log, save, load } from '../lamp-game.js';
 
@@ -14,14 +14,21 @@ import { log, save, load } from '../lamp-game.js';
 // colours
 const ANIMALS = [
   null,
-  { level: 1, kind: 'raccoon', name: 'Raccoons', hp: 3, speed: 2.0, len: 0.55, shoulder: 0.28, girth: 0.2, head: 0.13, snout: 0.07,
-    ear: 0.045, tail: 0.3, tailR: 0.05, coat: 0x544c44, belly: 0x6e665c, dark: 0x1b1a19, light: 0xd9d4cb, mask: true, rings: true, gait: 7.5 },
-  { level: 2, kind: 'coyote', name: 'Coyotes', hp: 9, speed: 2.8, len: 0.95, shoulder: 0.58, girth: 0.26, head: 0.15, snout: 0.15,
-    ear: 0.09, tail: 0.38, tailR: 0.06, coat: 0x9c8466, belly: 0xc9b89c, dark: 0x3b3128, light: 0xe2d8c6, mask: false, rings: false, gait: 5.2 },
+  // (legH: leg length, legR: leg radius, bh: half the body's height, girth: half its width, head: the head's radius,
+  // snout: muzzle length, ear: ear size, tail and tailR: the tail's length and radius)
+  { level: 1, kind: 'raccoon', name: 'Raccoons', hp: 3, speed: 2.0, len: 0.55, shoulder: 0.28, girth: 0.1, bh: 0.075, legH: 0.11, legR: 0.024,
+    head: 0.075, snout: 0.07, ear: 0.03, tail: 0.34, tailR: 0.042, tailUp: -1.25, coat: 0x6a625a, belly: 0x8a8278, dark: 0x111010,
+    light: 0xe8e2d8, legC: 0x2a2724, mask: true, rings: true, hunch: true, gait: 7.5 },
+  { level: 2, kind: 'coyote', name: 'Coyotes', hp: 9, speed: 2.8, len: 0.95, shoulder: 0.58, girth: 0.12, bh: 0.11, legH: 0.36, legR: 0.03,
+    head: 0.075, snout: 0.15, ear: 0.075, tail: 0.38, tailR: 0.06, tailUp: -2.55, coat: 0xa87a48, belly: 0xe0c99c, dark: 0x2e241a,
+    light: 0xe8dcc4, legC: 0x9a7246, neck: true, gait: 5.2 },
   // the rare one: a black bear, one a night once enough are chased off; a slow walk and a short charge when close
-  { level: 3, kind: 'black bear', name: 'Black bear', hp: 30, speed: 1.3, charge: 4.2, bite: 2, len: 1.6, shoulder: 0.9, girth: 0.46, head: 0.24,
-    snout: 0.11, ear: 0.07, tail: 0.1, tailR: 0.06, coat: 0x161412, belly: 0x1f1c19, dark: 0x0c0b0a, light: 0xb08a5a, muzzle: 0xb08a5a,
-    mask: false, rings: false, gait: 3.2, boss: true }
+  // three times a real one's size in every dimension, so it towers over the player; its walk slowed to match its
+  // stride
+  { level: 3, kind: 'black bear', name: 'Black bear', hp: 30, speed: 1.3, charge: 4.2, bite: 2, len: 4.8, shoulder: 2.7, girth: 1.02, bh: 0.72,
+    legH: 1.32, legR: 0.255, head: 0.6, snout: 0.39, ear: 0.195, tail: 0.24, tailR: 0.21, tailUp: -1.9, coat: 0x4a382b, belly: 0x3a2c22,
+    dark: 0x14100d, light: 0xd8b888, muzzle: 0xd8b888, chest: 0xa8865e, headC: 0x544032, legC: 0x2e231b, paws: true, rump: true,
+    roundEars: true, gait: 1.1, scale: 3, boss: true }
 ];
 const BOSS_AT = 15; // chased off in a night before the bear comes
 // the paintball gun by tier: defeats to reach it, damage a ball, shots a second, its paint
@@ -41,7 +48,11 @@ const _col = new THREE.Color();
 // the shape's own vertex colours, a copy of the shape for each colour.
 const furMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
 // (a little of their own colour given back, so a grey raccoon on a dark street at night still reads; not a glow)
-furMat.emissiveNode = vertexColor().mul(0.22);
+// and a faint cool rim where the fur turns away from the view, so even the black bear's outline parts from the road
+// (stronger on a dark coat: its brightness taken off it)
+const _lum = vertexColor().dot(vec3(0.3, 0.55, 0.15));
+furMat.emissiveNode = vertexColor().mul(0.22).add(vec3(0.5, 0.56, 0.68).mul(normalView.dot(positionViewDirection).abs().oneMinus().pow(2.5))
+  .mul(_lum.oneMinus().mul(0.55).add(0.08)));
 const eyeMat = new THREE.MeshBasicNodeMaterial({ vertexColors: true });
 const mat = (hex, glow = 0) => ({ hex, glow });
 const geos = {
@@ -83,54 +94,71 @@ function buildBar(a) {
   return { group, fill, w };
 }
 
-// An animal of row `a`: body, head and snout, ears, four legs hung from hip and shoulder pivots, and a tail. Raccoons
-// get a dark mask across the eyes and a ringed tail. Their eyes shine in the dark, as real ones do in headlights.
+// An animal of row `a`, built once: a level body on four legs hung from hip and shoulder pivots (feet on the ground
+// at rest), a head with its muzzle, ears and eyes that shine as real ones do in headlights, and a tail. A raccoon is
+// long, low and hunched, with a black mask and a ringed tail; a coyote long-legged, with a narrow muzzle, big upright
+// ears and a low bushy dark-tipped tail; the bear heavy, its rump over its shoulders, on thick legs with paws.
 function buildAnimal(a) {
-  const g = new THREE.Group(), L = a.len, H = a.shoulder, R = a.girth;
-  const legLen = H - R * 0.55, bodyY = legLen + R * 0.45;
+  const g = new THREE.Group(), L = a.len, R = a.girth, bh = a.bh, hd = a.head;
+  const bodyY = a.legH + bh * 0.7;
   const part = (geo, m, sx, sy, sz, x, y, z, parent = g) => {
     const o = mesh(geo, m);
     o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.castShadow = true;
     parent.add(o); return o;
   };
-  part(geos.ball, mat(a.coat), R * 0.95, R * 0.8, L * 0.55, 0, bodyY, 0);
-  part(geos.ball, mat(a.belly), R * 0.8, R * 0.55, L * 0.45, 0, bodyY - R * 0.25, 0);
-  // the head, forward and up, on a neck (longer on a coyote)
-  const head = new THREE.Group();
-  head.position.set(0, bodyY + R * 0.45 + (a.level > 1 ? 0.12 : 0), L * 0.52);
-  g.add(head);
-  part(geos.ball, mat(a.coat), a.head, a.head * 0.85, a.head, 0, 0, 0, head);
-  const snout = part(geos.cone, mat(a.muzzle || a.coat), a.head * 0.45, a.snout + a.head * 0.4, a.head * 0.45, 0, -a.head * 0.2, a.head * 0.7 + a.snout * 0.4, head);
-  snout.rotation.x = Math.PI / 2;
-  part(geos.ball, mat(a.dark), 0.018, 0.016, 0.016, 0, -a.head * 0.2, a.head * 0.85 + a.snout * 0.95, head); // nose
-  if (a.mask) part(geos.ball, mat(a.dark), a.head * 1.02, a.head * 0.32, a.head * 0.8, 0, a.head * 0.12, a.head * 0.3, head);
-  if (a.mask) part(geos.ball, mat(a.light), a.head * 0.5, a.head * 0.25, a.head * 0.4, 0, a.head * 0.45, a.head * 0.55, head);
-  for (const side of [1, -1]) {
-    part(geos.ball, mat(0xfff2a0, 2.5), 0.014, 0.014, 0.01, side * a.head * 0.42, a.head * 0.15, a.head * 0.85, head); // eyeshine
-    const ear = part(geos.cone, mat(a.level > 1 ? a.coat : a.dark), a.ear * 0.55, a.ear * 1.6, a.ear * 0.35, side * a.head * 0.55, a.head * 0.85, -a.head * 0.1, head);
-    ear.rotation.z = -side * 0.25;
+  const coat = mat(a.coat);
+  part(geos.ball, coat, R, bh, L * 0.5, 0, bodyY, 0);
+  part(geos.ball, mat(a.belly), R * 0.85, bh * 0.7, L * 0.4, 0, bodyY - bh * 0.35, 0.02);
+  if (a.hunch) part(geos.ball, coat, R * 0.9, bh * 0.9, L * 0.3, 0, bodyY + bh * 0.35, -L * 0.08); // the hunched back
+  if (a.rump) {
+    part(geos.ball, coat, R * 1.02, bh * 1.05, L * 0.3, 0, bodyY + bh * 0.22, -L * 0.24); // the rump, higher
+    part(geos.ball, coat, R * 0.95, bh * 0.95, L * 0.28, 0, bodyY + bh * 0.08, L * 0.22); // the shoulders
   }
-  // the legs: pivots at the hips and shoulders, so a run is each leg swung about its top
+  // the head, at the front: on a raised neck on a coyote
+  const head = new THREE.Group();
+  const headY = bodyY + (a.neck ? bh * 1.5 : a.rump ? bh * 0.25 : bh * 0.2), headZ = L * 0.5 + hd * (a.neck ? 0.5 : 0.55);
+  head.position.set(0, headY, headZ);
+  g.add(head);
+  if (a.neck) { const n = part(geos.ball, coat, R * 0.6, bh * 1.1, R * 0.7, 0, bodyY + bh * 0.8, L * 0.42); n.rotation.x = 0.5; }
+  part(geos.ball, a.headC ? mat(a.headC) : coat, hd * (a.rump ? 1.1 : 1), hd * 0.9, hd, 0, 0, 0, head);
+  if (a.chest) part(geos.ball, mat(a.chest), R * 0.55, bh * 0.55, L * 0.12, 0, bodyY - bh * 0.05, L * 0.4); // a paler chest
+  // the muzzle, a cone pointing forward (pale on a raccoon, tan on the bear)
+  const mz = a.muzzle || (a.mask ? a.light : a.coat), mr = a.neck ? hd * 0.42 : hd * 0.55;
+  const snout = part(geos.cone, mat(mz), mr, a.snout, mr, 0, -hd * 0.25, hd * 0.75 + a.snout * 0.45, head);
+  snout.rotation.x = Math.PI / 2;
+  part(geos.ball, mat(a.dark), mr * 0.45, mr * 0.4, mr * 0.4, 0, -hd * 0.25, hd * 0.75 + a.snout * 0.95, head); // nose
+  if (a.mask) {
+    part(geos.ball, mat(a.dark), hd * 1.06, hd * 0.34, hd * 0.75, 0, hd * 0.12, hd * 0.38, head); // the black band over the eyes
+    part(geos.ball, mat(a.light), hd * 0.8, hd * 0.24, hd * 0.6, 0, hd * 0.5, hd * 0.4, head); // the pale brow
+  }
+  for (const side of [1, -1]) {
+    part(geos.ball, mat(0xfff2a0, 2.5), hd * 0.17, hd * 0.17, hd * 0.12, side * hd * 0.4, hd * 0.15, hd * 0.9, head); // eyeshine
+    if (a.roundEars || a.mask) part(geos.ball, mat(a.mask ? a.coat : a.dark), a.ear, a.ear, a.ear * 0.55, side * hd * (a.roundEars ? 0.8 : 0.55), hd * 0.85, -hd * 0.1, head);
+    else { const ear = part(geos.cone, coat, a.ear * 0.5, a.ear * 1.6, a.ear * 0.3, side * hd * 0.5, hd * 0.8 + a.ear * 0.6, -hd * 0.15, head); ear.rotation.z = -side * 0.15; }
+  }
+  // the legs: pivots at the hips and shoulders, so a walk is each leg swung about its top; paws on the bear
   const legs = [];
   for (const [fx, fz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     const pivot = new THREE.Group();
-    pivot.position.set(fx * R * 0.5, legLen + 0.02, fz * L * 0.36);
+    pivot.position.set(fx * R * 0.6, a.legH, fz * L * 0.32);
     g.add(pivot);
-    part(geos.leg, mat(a.level > 1 ? a.coat : a.dark), R * 0.17, legLen + 0.02, R * 0.17, 0, 0, 0, pivot);
+    part(geos.leg, mat(a.legC), a.legR, a.legH, a.legR, 0, 0, 0, pivot);
+    if (a.paws) part(geos.ball, mat(a.dark), a.legR * 1.25, a.legR * 0.6, a.legR * 1.5, 0, -a.legH + a.legR * 0.4, a.legR * 0.4, pivot);
     legs.push(pivot);
   }
-  // the tail, out behind: in rings on a raccoon, bushy and dark-tipped on a coyote
+  // the tail, out behind: thick and ringed on a raccoon, bushy and dark-tipped hanging low on a coyote, a stub on a bear
   const tail = new THREE.Group();
-  tail.position.set(0, bodyY + R * 0.2, -L * 0.5);
-  tail.rotation.x = a.level > 1 ? -2.4 : -2.0;
+  tail.position.set(0, bodyY + bh * 0.3, -L * 0.48);
+  tail.rotation.x = a.tailUp;
   g.add(tail);
-  const n = a.rings ? 5 : 2;
+  const n = a.rings ? 7 : a.paws ? 1 : 3;
   for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n, dark = a.rings ? i % 2 === 1 : i === n - 1;
-    part(geos.ball, mat(dark ? a.dark : a.coat), a.tailR * (1 - t * 0.3), a.tail / n * 0.62, a.tailR * (1 - t * 0.3), 0, a.tail * t, 0, tail);
+    const t = (i + 0.5) / n, dark = a.rings ? i % 2 === 1 : n > 1 && i === n - 1;
+    const r = a.tailR * (a.rings ? 1 - t * 0.25 : 0.8 + Math.sin(t * Math.PI) * 0.35);
+    part(geos.ball, mat(dark ? a.dark : a.rings ? a.light : a.coat), r, a.tail / n * 0.62, r, 0, a.tail * t, 0, tail);
   }
   // the top of the head and ears, where the health bar floats over it
-  const top = head.position.y + a.head * 0.85 + a.ear * 1.6;
+  const top = Math.max(headY + hd * 0.9 + a.ear * 1.6, bodyY + bh * 1.3);
   return { group: g, legs, head, tail, top, bar: buildBar(a) };
 }
 
@@ -255,7 +283,7 @@ export class NightAnimals {
   fire(dir, assist = 0.2) {
     if (this.cooldown > 0 || this.balls.length >= MAX_BALLS) return false;
     const o = this.cameraSystem.camera.position, p = this.cm.entities.person.position;
-    let best = 60, tx = 0, ty = 0, tz = 0, found = false, bestAng = Infinity;
+    let best = 35, tx = 0, ty = 0, tz = 0, found = false, bestAng = Infinity;
     for (const an of this.list) {
       if (an.fleeing) continue;
       const a = an.a, cy = an.gy + a.shoulder * 0.75;
@@ -298,7 +326,7 @@ export class NightAnimals {
     body.bar.group.visible = false;
     this.group.add(body.bar.group);
     this.list.push(an);
-    log(`[night animals] a ${a.kind} came out at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    if (this.verbose) log(`[night animals] a ${a.kind} came out at ${x.toFixed(0)}, ${z.toFixed(0)}`);
     return an;
   }
 
@@ -320,13 +348,13 @@ export class NightAnimals {
       an.fleeing = 0.001;
       this.score++;
       this.tonight = (this.tonight || 0) + 1;
-      log(`[night animals] chased off a ${an.a.kind} (${this.score})`);
+      if (this.verbose) log(`[night animals] chased off a ${an.a.kind} (${this.score})`);
       if (an.a.boss) { this.endRound(true); return; }
       const next = GUN[this.tier];
       if (next && this.score >= next.kills) {
         this.tier++;
         this.notice?.('Paintball gun upgraded', 2.5);
-        log(`[night animals] the paintball gun is now tier ${this.tier}`);
+        if (this.verbose) log(`[night animals] the paintball gun is now tier ${this.tier}`);
       }
     }
   }
@@ -336,7 +364,7 @@ export class NightAnimals {
     this.safe = 1.5;
     an.fleeing = 0.001;
     an.bit = true;
-    log(`[night animals] a ${an.a.kind} bit the player (${this.hearts} hearts left)`);
+    if (this.verbose) log(`[night animals] a ${an.a.kind} bit the player (${this.hearts} hearts left)`);
     if (this.hearts <= 0) this.endRound(false);
     else this.notice?.(`A ${an.a.kind} bit you`, 1.4);
   }
@@ -347,7 +375,7 @@ export class NightAnimals {
     this.panel.querySelector('.animals-over-title').textContent = won ? 'You won the night' : 'Round over';
     this.panel.querySelector('.animals-over-score').textContent = `Chased off ${this.score} \u00b7 Best ${this.best}`;
     this.panel.classList.add('show');
-    log(`[night animals] round over: ${this.score} chased off, best ${this.best}`);
+    if (this.verbose) log(`[night animals] round over: ${this.score} chased off, best ${this.best}`);
   }
 
   restart() {
@@ -378,7 +406,7 @@ export class NightAnimals {
     this.safe -= dt;
     if (night && onFoot && !this.busy() && !this.over) {
       this.spawnIn -= dt;
-      if (!this.bossDone && this.tonight >= BOSS_AT && this.spawnNear(28, 3)) {
+      if (!this.bossDone && this.tonight >= BOSS_AT && this.spawnNear(36, 3)) {
         this.bossDone = true;
         this.notice?.('A black bear has wandered into town', 3);
       }
@@ -434,7 +462,9 @@ export class NightAnimals {
         const want = Math.atan2(dx, dz) + Math.sin(an.wobble * 1.1) * 0.3;
         an.yaw = want;
       }
-      const step = speed * dt;
+      // (a test's pose: running on the spot at `pose` radians from facing the camera)
+      if (an.pose != null) { an.yaw = Math.atan2(cam.position.x - an.x, cam.position.z - an.z) + an.pose; speed = a.speed; }
+      const step = an.pose != null ? 0 : speed * dt;
       an.x += Math.sin(an.yaw) * step;
       an.z += Math.cos(an.yaw) * step;
       an.phase += dt * a.gait * Math.min(1.4, speed / a.speed);
@@ -514,6 +544,9 @@ export class NightAnimals {
 
   // where a ball bursts: on an animal a blob of paint that stays on it, on the ground a splat
   splatted(b, an) {
+    // (a ball that missed and came down far off leaves nothing: a splat that far reads as a speck floating in the view)
+    const pp = this.cm.entities.person.position;
+    if (!an && Math.hypot(b.x - pp.x, b.z - pp.z) > 32) return;
     // a soft thud where it bursts (the game's own collision sound, audio-system.js cue)
     this.cue?.('thud', b, an ? 0.35 : 0.18);
     if (an) {
@@ -563,6 +596,9 @@ export class NightAnimals {
       spawnBoss(d = 12) { self.bossDone = true; return self.spawnNear(d, 3) ? self.list.length - 1 : -1; },
       get minimapDots() { return self.mapDots; },
       get balls() { return self.balls.length; },
+      // their own log lines, off unless asked for
+      get verbose() { return !!self.verbose; },
+      set verbose(on) { self.verbose = !!on; },
       // test helpers: every animal put away at once, and where one is on the screen (CSS pixels)
       clear() { for (const an of self.list) self.putAway(an); self.list.length = 0; },
       screenOf(i = 0) {
@@ -576,6 +612,7 @@ export class NightAnimals {
         return { player: [p.x, p.y, p.z], cam: [c.position.x, c.position.y, c.position.z], dir: [d.x, d.y, d.z], groupVisible: self.group.visible, children: self.group.children.length };
       },
       list() { return self.list.filter((an) => !an.fleeing).map((an) => ({ kind: an.a.kind, x: an.x, z: an.z, hp: an.hp, maxHp: an.a.hp, level: an.a.level, bar: an.body.bar.group.visible ? an.body.bar.fill.scale.x / an.body.bar.w : null })); },
+      pose(i, angle) { const an = self.list.filter((x) => !x.fleeing)[i]; if (an) an.pose = angle; return !!an; },
       spawnNear(d, level = 1) { return self.spawnNear(d, level) ? self.list.length - 1 : -1; },
       spawnAt(x, z, level = 1) { return self.spawn(x, z, level) ? self.list.length - 1 : -1; },
       // in front of the view, `d` metres out and `side` to the right

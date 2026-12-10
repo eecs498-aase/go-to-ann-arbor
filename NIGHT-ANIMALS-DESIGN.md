@@ -15,7 +15,7 @@ Hackathon 3 design, EECS 498, Dec 10 2026. This replaces the zombie design of th
   3), or else the ground, and its arc is set to come down on that point. A raccoon is chased off by
   3 hits: it turns tail, runs and is gone.
 - The top line reads "Animals chased off 4 · Gun level 1 · Hearts 3". Each animal about is a dot on
-  the minimap: yellow-green for a raccoon, a bigger orange one for a coyote, a bigger red one for the bear.
+  the minimap: yellow-green for a raccoon, a bigger orange one for a coyote, the biggest, red, for the bear.
 - An animal that reaches the player bites ("A raccoon bit you") and runs off; at 0 of 3 hearts a
   panel shows the count, the best and Restart. No bites while golfing or fishing, and no firing
   while the panel or the full map is up.
@@ -65,7 +65,7 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | raccoon | 3 | 0.55 m, 0.28 m | 2.0 | 1 heart | grey-brown, dark eye mask, ringed tail |
 | 2 | coyote | 9 | 0.95 m, 0.58 m | 2.8 | 1 heart | tan-grey, tall legs, bushy dark-tipped tail |
-| 3 | black bear (final boss) | 30 | 1.6 m, 0.9 m | 1.3, a 4.2 charge inside 8 m | 2 hearts | black, tan muzzle |
+| 3 | black bear (final boss), 3 times life size | 30 | 4.8 m, 2.7 m | 1.3, a 4.2 charge inside 8 m | 2 hearts | dark brown-black, paler chest, tan muzzle, light rim |
 
 - At 5 chased off the gun goes to tier 2 with the notice "Paintball gun upgraded". After that new
   animals are about half raccoons and half coyotes; raccoons already out stay. One tier 2 ball
@@ -98,6 +98,14 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 - [x] 8. Sound: a soft thud where a ball bursts, from the game's own `audioSystem.cue('thud', ...)`
 - [x] 9. Last, only if time allows: the black bear. Otherwise it stays the next step.
 - [x] 10. Added late: a health bar over each animal.
+- [x] 11. Polish: animals rebuilt to read as themselves (a long low hunched raccoon with a black mask and
+  ringed tail, a long-legged tan coyote with a narrow muzzle and big ears, a heavy bear on thick legs
+  with a faint rim so it parts from the road); no log lines unless `__animals.verbose = true`; no splat
+  from a ball that came down more than 32 m off; minimap dots drawn over the player's arrow; the shader
+  compile waits for the game's own and can never throw into the page.
+- [x] 12. The bear at 3 times life size (body, legs, head, health bar, hit body, bite reach and stride all
+  scaled with it; it comes out 36 m off), lifted to a readable dark brown with a pale chest and a light
+  rim so its whole outline shows at night.
 
 Steps 1 to 3b were first built with zombies, then moved to the animal bodies. No groan or
 growl was added: the game has no animal sound to reuse.

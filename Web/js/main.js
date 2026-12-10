@@ -3866,11 +3866,12 @@ async function initApp() {
         if (loadingOverlay) loadingOverlay.classList.add('hidden');
         warm.compiled = true;
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
-        compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
+        const carsCompiled = compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
         // and the squirrels' and the deer's skinned bodies (animals.js; none on the Xbox)
-        if (!XBOX && animalsPart.made?.toPrepare) compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
-        // and the night animals, their paintballs and splats (night-animals.js), before the first night
-        compileLater([nightAnimals.toPrepare()], { detached: true, what: 'night animals' });
+        const animalsCompiled = !XBOX && animalsPart.made?.toPrepare && compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
+        // and the night animals, their paintballs and splats (night-animals.js), before the first night: once those two
+        // are done, never alongside them, and never throwing into the page (at worst a shader is made on first sight)
+        Promise.allSettled([carsCompiled, animalsCompiled]).then(() => compileLater([nightAnimals.toPrepare()], { detached: true, what: 'night animals' })).catch(() => {});
         audioSystem.ready = true;
         // Lamp: the Mac app lets the page play sound unasked, so the city is heard as it appears, not at the first key
         audioSystem.unlock();
