@@ -11,7 +11,7 @@ import { createPostProcessing } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
-import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
+import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS, TOWN_BOUNDS } from './city-config.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -888,6 +888,8 @@ async function initApp() {
   // Lamp: and only where the map has a tree lawn, grass between the curb and the sidewalk (the yards' lawns, yards.js):
   // where the sidewalk runs to the curb, or the map doesn't say, there's none. Each yard square's lawns read once.
   const lawnSquares = new Map();
+  const loadedLawnSquares = new Map();
+  const lawnSquareKey = (x, z) => Math.floor(x / 500) * 100000 + Math.floor(z / 500);
   const lawnsOf = (key) => {
     if (!lawnSquares.has(key)) lawnSquares.set(key, squareYards(key).then(({ lawns, driveways }) => {
       const box = (rings) => {
@@ -896,7 +898,9 @@ async function initApp() {
         for (let i = 0; i < o.length; i += 2) { x0 = Math.min(x0, o[i]); x1 = Math.max(x1, o[i]); z0 = Math.min(z0, o[i + 1]); z1 = Math.max(z1, o[i + 1]); }
         return { rings, x0, x1, z0, z1 };
       };
-      return { lawns: lawns.map(box), paved: driveways.map(box) };
+      const square = { lawns: lawns.map(box), paved: driveways.map(box) };
+      loadedLawnSquares.set(key, square);
+      return square;
     }).catch(() => ({ lawns: [], paved: [] })));
     return lawnSquares.get(key);
   };
@@ -912,7 +916,7 @@ async function initApp() {
   // edge, if that's within a metre and a half (any further is a front yard's, behind the sidewalk), and a little in
   // from it, with a hand's breadth of grass all round its foot; or null, where there's no tree lawn
   const onTreeLawn = async (p) => {
-    const { lawns, paved } = await lawnsOf(Math.floor(p.x / 500) * 100000 + Math.floor(p.z / 500));
+    const { lawns, paved } = await lawnsOf(lawnSquareKey(p.x, p.z));
     const nx = Math.sin(p.yaw), nz = Math.cos(p.yaw);
     const grass = (x, z) => inAny(lawns, x, z) && !inAny(paved, x, z);
     for (let d = -0.4; d <= 1.5; d += 0.1) {
@@ -2942,6 +2946,21 @@ async function initApp() {
     scene, controller: controllerManager, cameraSystem, canvas: renderer.domElement,
     selectCamera, notice: showNotice, blocked: () => mapSystem.isFullMapOpen || split.drawn,
     playingActivity: () => golf.active || fishing.active,
+    loadSurfaces: (x, z, reach) => {
+      for (const dx of [-reach, reach]) for (const dz of [-reach, reach]) lawnsOf(lawnSquareKey(x + dx, z + dz));
+    },
+    ground: (x, z, y) => {
+      const walk = controllerManager.getGroundHeight(x, z, 'person', y);
+      const base = groundHeight(x, z);
+      const square = loadedLawnSquares.get(lawnSquareKey(x, z));
+      // Movement uses a slightly taller curb and treats some park lawns as bare ground.
+      // Keep higher surfaces such as steps and ramps, and decks the ray is already below.
+      if (walk < base - 0.01 || walk > base + TOWN_BOUNDS.sidewalkHeight + 0.01) return walk;
+      if (square && inAny(square.paved, x, z)) return base + LIFT.yardPaving;
+      if (square && inAny(square.lawns, x, z)) return base + LIFT.lawn;
+      if (Math.abs(walk - base - TOWN_BOUNDS.sidewalkHeight) < 0.01) return base + LIFT.slab;
+      return walk;
+    },
   });
 
   // the road work on the maps: the middle of each closed block

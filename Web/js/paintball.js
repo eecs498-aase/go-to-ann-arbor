@@ -3,10 +3,15 @@ import { polygonContains } from './building-collision.js';
 
 const RANGE = 48;
 const MAGAZINE = 6;
+const RELOAD_TIME = 0.75;
+const FIRE_COOLDOWN = 0.17;
+const AIM_DRAG_THRESHOLD = 5;
+const OCCLUSION_MARGIN = 0.08;
 const COLORS = [0xeafa56, 0xff67a7, 0x6cf8ef, 0xff9d4d];
 const MARK_LIMIT = 60;
 const MARK_LIFE = 24;
 const FRONT = new THREE.Vector3(0, 0, 1);
+const CENTER = new THREE.Vector2();
 const point = new THREE.Vector3();
 const localRay = new THREE.Ray();
 const bounds = new THREE.Box3();
@@ -71,6 +76,7 @@ function polygonHit(ray, polygon, bottom, top, limit) {
 
 // Scenery uses the city's solid footprints rather than walking or vehicle meshes.
 export function findPaintImpact(ray, maxDistance, nearby, ground) {
+  if (maxDistance <= 0.03) return null;
   const midpoint = ray.at(maxDistance / 2, new THREE.Vector3());
   let hit = null;
   for (const collider of nearby(midpoint.x, midpoint.z, maxDistance / 2)) {
@@ -95,10 +101,11 @@ export function findPaintImpact(ray, maxDistance, nearby, ground) {
   };
   const limit = hit?.distance ?? maxDistance;
   let previous = 0;
-  for (let distance = Math.min(0.65, limit); previous < limit; distance = Math.min(distance + 0.65, limit)) {
+  const step = 0.35;
+  for (let distance = Math.min(step, limit); previous < limit; distance = Math.min(distance + step, limit)) {
     if (heightAt(distance) <= 0) {
       let a = previous, b = distance;
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 9; i++) {
         const middle = (a + b) / 2;
         if (heightAt(middle) > 0) a = middle;
         else b = middle;
@@ -107,7 +114,7 @@ export function findPaintImpact(ray, maxDistance, nearby, ground) {
       const { x, y, z } = point;
       const dx = ground(x - 0.2, z, y) - ground(x + 0.2, z, y);
       const dz = ground(x, z - 0.2, y) - ground(x, z + 0.2, y);
-      hit = { distance: b, normal: new THREE.Vector3(dx, 0.4, dz).normalize() };
+      hit = { distance: b, normal: new THREE.Vector3(dx, 0.4, dz).normalize(), ground: true };
       break;
     }
     previous = distance;
@@ -116,6 +123,20 @@ export function findPaintImpact(ray, maxDistance, nearby, ground) {
   if (hit.normal.dot(ray.direction) > 0) hit.normal.negate();
   hit.position = ray.at(hit.distance, new THREE.Vector3());
   return hit;
+}
+
+export function aimPaintShot(sight, origin, nearby, ground) {
+  const aimedImpact = findPaintImpact(sight, RANGE, nearby, ground);
+  const target = aimedImpact?.position ?? sight.at(RANGE, new THREE.Vector3());
+  const launchDirection = target.clone().sub(origin);
+  const distance = launchDirection.length();
+  const path = new THREE.Ray(origin, launchDirection.normalize());
+
+  // The launch path can be blocked before the crosshair's target. Keep the sight hit
+  // when both rays find the same surface, including shallow angles along the road.
+  const blocker = findPaintImpact(path, Math.min(RANGE, distance - OCCLUSION_MARGIN), nearby, ground);
+  const impact = blocker ?? aimedImpact;
+  return { impact, end: impact?.position ?? target };
 }
 
 function makeSplat() {
@@ -139,9 +160,10 @@ function makeSplat() {
 }
 
 export class Paintball {
-  constructor({ scene, controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity }) {
-    Object.assign(this, { controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity });
+  constructor({ scene, controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces }) {
+    Object.assign(this, { controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces });
     this.group = new THREE.Group();
+    this.aim = new THREE.Raycaster();
     this.group.name = 'Paintball effects';
     scene.add(this.group);
     this.paint = makeSplat();
@@ -152,6 +174,7 @@ export class Paintball {
     this.reticle = document.getElementById('paintball-reticle');
     this.marker = document.getElementById('paintball-marker');
     this.ammoText = this.hud.querySelector('[data-ammo]');
+    this.magazine = this.hud.querySelector('.paintball-magazine');
     this.status = this.hud.querySelector('[role="status"]');
     this.reloadButton = this.hud.querySelector('button');
     this.ammo = MAGAZINE;
@@ -162,13 +185,17 @@ export class Paintball {
     this.shots = [];
     this.marks = [];
     this.nextColor = 0;
-    this.ground = (x, z, y) => controller.getGroundHeight(x, z, 'person', y);
     this.nearby = (x, z, r) => controller.nearColliders(x, z, r);
     this.input = new AbortController();
     const options = { signal: this.input.signal };
 
     this.launcher.addEventListener('click', () => this.toggle(), options);
     this.reloadButton.addEventListener('click', () => this.reload(), options);
+    window.addEventListener('resize', () => this.placeReticle(), options);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.canvasResize = new ResizeObserver(() => this.placeReticle());
+      this.canvasResize.observe(canvas);
+    }
 
     let press = null;
     canvas.addEventListener('pointerdown', (e) => {
@@ -179,11 +206,17 @@ export class Paintball {
       if (this.equipped && e.button === 0) press = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false };
     }, options);
     canvas.addEventListener('pointermove', (e) => {
-      if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) press.dragged = true;
-    }, options);
+      if (press?.id !== e.pointerId || press.dragged) return;
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > AIM_DRAG_THRESHOLD) {
+        press.dragged = true;
+      } else {
+        // Camera movement starts at the same threshold as the firing gesture.
+        e.stopImmediatePropagation();
+      }
+    }, { ...options, capture: true });
     canvas.addEventListener('pointerup', (e) => {
       if (press?.id !== e.pointerId) return;
-      if (!press.dragged && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 5) this.fire();
+      if (!press.dragged && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= AIM_DRAG_THRESHOLD) this.fire();
       press = null;
     }, { ...options, capture: true });
     for (const type of ['pointercancel', 'lostpointercapture']) {
@@ -194,7 +227,8 @@ export class Paintball {
   canEquip() {
     const person = this.controller.entities.person;
     return this.controller.activeMode === 'person' && !person.onBus && !person.chute
-      && !person.fallen && !person.swing && !person.sitting && !this.playingActivity() && !this.blocked();
+      && !person.fallen && !person.swing && !person.sitting && !this.cameraSystem.flyover
+      && !this.playingActivity() && !this.blocked();
   }
 
   toggle() {
@@ -207,23 +241,50 @@ export class Paintball {
       return;
     }
     this.previousCamera = this.cameraSystem.activePresetId;
+    this.previousPitch = this.cameraSystem.orbitPitchOffset;
+    this.cameraSystem.orbitPitchOffset = Math.atan2(18 * Math.sin(this.previousPitch) - 1.5, 40);
     this.selectCamera('pov', true);
     this.equipped = this.cameraSystem.steadyOrbit = true;
+    this.placeReticle();
+    this.prefetchSurfaces();
     this.refresh();
     this.status.textContent = 'Paintball equipped. Drag to aim and click or press J to fire.';
   }
 
   stow() {
     if (!this.equipped) return;
-    if (this.cameraSystem.activePresetId === 'pov') this.selectCamera(this.previousCamera, true);
+    if (this.cameraSystem.activePresetId === 'pov') {
+      this.cameraSystem.orbitPitchOffset = this.previousPitch;
+      this.selectCamera(this.previousCamera, true);
+    } else {
+      this.cameraSystem.orbitPitchOffset = THREE.MathUtils.clamp(this.cameraSystem.orbitPitchOffset, -0.32, 0.68);
+    }
     this.equipped = this.cameraSystem.steadyOrbit = false;
     this.refresh();
+  }
+
+  prefetchSurfaces() {
+    const { x, z } = this.controller.entities.person.position;
+    if (this.surfaceCenter && Math.hypot(x - this.surfaceCenter.x, z - this.surfaceCenter.z) < 18) return;
+    this.surfaceCenter = { x, z };
+    this.loadSurfaces(x, z, RANGE + 20);
+  }
+
+  placeReticle() {
+    if (!this.equipped) return;
+    const rect = this.canvas.getBoundingClientRect();
+    this.reticle.style.left = `${rect.left + rect.width / 2}px`;
+    this.reticle.style.top = `${rect.top + rect.height / 2}px`;
   }
 
   refresh() {
     this.launcher.setAttribute('aria-pressed', String(this.equipped));
     this.hud.hidden = this.reticle.hidden = this.marker.hidden = !this.equipped;
     this.marker.toggleAttribute('data-reloading', this.reloading > 0);
+    this.canvas.classList.toggle('paintball-aiming', this.equipped);
+    this.reticle.style.setProperty('--paint-color', `#${COLORS[this.nextColor % COLORS.length].toString(16).padStart(6, '0')}`);
+    this.magazine.style.setProperty('--paint-left', `${this.ammo / MAGAZINE * 100}%`);
+    this.hud.toggleAttribute('data-empty', this.ammo === 0);
     this.ammoText.textContent = `${this.ammo} / ${MAGAZINE}`;
     this.reloadButton.disabled = this.ammo === MAGAZINE || this.reloading > 0;
     this.reloadButton.firstChild.textContent = this.reloading > 0 ? 'Reloading… ' : 'Reload ';
@@ -232,7 +293,8 @@ export class Paintball {
   reload() {
     if (!this.equipped || !this.canEquip()) return false;
     if (this.ammo < MAGAZINE && !this.reloading) {
-      this.reloading = 0.75;
+      this.reloading = RELOAD_TIME;
+      this.reloadButton.style.setProperty('--reload-progress', '0%');
       this.refresh();
       this.status.textContent = 'Reloading paintballs.';
     }
@@ -248,43 +310,49 @@ export class Paintball {
       return;
     }
     this.ammo--;
-    this.cooldown = 0.17;
+    this.cooldown = FIRE_COOLDOWN;
+    const material = this.palette[this.nextColor++ % this.palette.length];
     this.refresh();
+    this.marker.setAttribute('data-firing', '');
 
     const camera = this.cameraSystem.camera;
-    const direction = camera.getWorldDirection(new THREE.Vector3());
-    const sight = new THREE.Ray(camera.position.clone(), direction);
-    const aim = findPaintImpact(sight, RANGE, this.nearby, this.ground)?.position ?? sight.at(RANGE, new THREE.Vector3());
+    camera.updateMatrixWorld();
+    this.aim.setFromCamera(CENTER, camera);
     const origin = this.controller.entities.person.position.clone();
     origin.y += 1.42;
-    const path = new THREE.Ray(origin, aim.sub(origin).normalize());
-    const impact = findPaintImpact(path, RANGE, this.nearby, this.ground);
-    const end = impact?.position ?? path.at(RANGE, new THREE.Vector3());
-    const material = this.palette[this.nextColor++ % this.palette.length];
+    const { impact, end } = aimPaintShot(this.aim.ray, origin, this.nearby, this.ground);
     const mesh = new THREE.Mesh(this.ball, material);
     mesh.position.copy(origin);
     this.group.add(mesh);
-    this.shots.push({ mesh, origin, end, impact, time: 0, duration: Math.max(0.06, origin.distanceTo(end) / 77) });
+    this.shots.push({ mesh, origin, end, impact, time: 0, duration: THREE.MathUtils.clamp(origin.distanceTo(end) / 102, 0.045, 0.45) });
   }
 
   mark(impact, material) {
     if (this.marks.length >= MARK_LIMIT) this.marks.shift().mesh.removeFromParent();
     const mesh = new THREE.Mesh(this.paint, material);
-    // The visual road and sidewalk layers sit just above the walking surface.
-    const lift = impact.normal.y > 0.75 ? 0.13 : 0.075;
+    // Keep the decal close to the hit plane so a grazing shot does not look off-target.
+    const lift = impact.ground ? 0.055 : 0.04;
     mesh.position.copy(impact.position).addScaledVector(impact.normal, lift);
     mesh.quaternion.setFromUnitVectors(FRONT, impact.normal);
     mesh.rotateZ(this.nextColor * 2.4);
+    mesh.scale.setScalar(0.65);
     this.group.add(mesh);
     this.marks.push({ mesh, remaining: MARK_LIFE });
     this.flash = 0.2;
   }
 
   update(dt) {
-    if (this.equipped && (!this.canEquip() || this.cameraSystem.activePresetId !== 'pov')) this.stow();
-    this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.equipped) {
+      if (!this.canEquip() || this.cameraSystem.activePresetId !== 'pov') this.stow();
+      else this.prefetchSurfaces();
+    }
+    if (this.cooldown) {
+      this.cooldown = Math.max(0, this.cooldown - dt);
+      if (this.cooldown < 0.095) this.marker.removeAttribute('data-firing');
+    }
     if (this.reloading) {
       this.reloading = Math.max(0, this.reloading - dt);
+      this.reloadButton.style.setProperty('--reload-progress', `${(1 - this.reloading / RELOAD_TIME) * 100}%`);
       if (!this.reloading) {
         this.ammo = MAGAZINE;
         this.refresh();
@@ -305,7 +373,9 @@ export class Paintball {
         mark.mesh.removeFromParent();
         return false;
       }
-      if (mark.remaining < 1) mark.mesh.scale.setScalar(mark.remaining);
+      const age = MARK_LIFE - mark.remaining;
+      if (age < 0.13) mark.mesh.scale.setScalar(THREE.MathUtils.lerp(0.65, 1, age / 0.13));
+      else if (age < 0.2 || mark.remaining < 1) mark.mesh.scale.setScalar(Math.min(1, mark.remaining));
       return true;
     });
     if (this.flash) {
@@ -319,6 +389,8 @@ export class Paintball {
     this.ammo = MAGAZINE;
     this.reloading = this.cooldown = this.flash = 0;
     this.reticle.removeAttribute('data-hit');
+    this.marker.removeAttribute('data-firing');
+    this.reloadButton.style.removeProperty('--reload-progress');
     for (const { mesh } of [...this.shots, ...this.marks]) mesh.removeFromParent();
     this.shots.length = this.marks.length = 0;
     this.refresh();
@@ -326,6 +398,7 @@ export class Paintball {
 
   dispose() {
     this.input.abort();
+    this.canvasResize?.disconnect();
     this.reset();
     this.group.removeFromParent();
     this.paint.dispose();
