@@ -1829,3 +1829,63 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* The inventory (inventory.js): a small, player-local panel over the continuing city. */
+.inventory-open-btn { flex: none; }
+.inventory-shield {
+  position: fixed; z-index: 9999; inset: 0; background: rgba(0,0,0,.16); pointer-events: auto;
+}
+.inventory-shield[hidden] { display: none; }
+.inventory-panel, .inventory-shield { box-sizing: border-box; }
+.inventory-panel {
+  position: fixed; z-index: 10000; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(540px, calc(100vw - 28px)); max-height: min(82vh, 700px); overflow: auto;
+  padding: 18px; border: 1px solid rgba(255,255,255,.18); border-radius: 16px;
+  color: #f6f4ed; background: rgba(23,25,27,.97); box-shadow: 0 18px 70px rgba(0,0,0,.58);
+  font: 500 14px/1.4 system-ui, sans-serif;
+}
+.inventory-panel[hidden], .inventory-prompt[hidden] { display: none; }
+.inventory-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.inventory-panel h2 { margin: 0; font-size: 20px; }
+.inventory-panel h3 { margin: 0 0 4px; font-size: 16px; }
+.inventory-panel p { margin: 0; color: #c2c4c5; }
+.inventory-panel button { color: inherit; cursor: pointer; font: inherit; }
+.inventory-panel button:focus-visible, .inventory-open-btn:focus-visible { outline: 3px solid #f5c84c; outline-offset: 3px; }
+.inventory-close, .inventory-actions button {
+  min-height: 40px; padding: 0 13px; border: 1px solid rgba(255,255,255,.18); border-radius: 9px;
+  background: rgba(255,255,255,.08);
+}
+.inventory-actions button:hover:not(:disabled), .inventory-close:hover { background: rgba(255,255,255,.16); }
+.inventory-actions button:disabled { opacity: .42; cursor: default; }
+.inventory-slots { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
+.inventory-slot {
+  position: relative; min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; padding: 7px 4px; overflow: hidden; border: 1px solid rgba(255,255,255,.14); border-radius: 10px;
+  background: rgba(255,255,255,.055); text-align: center; font-size: 11px !important;
+}
+.inventory-slot.selected { border-color: #f5c84c; background: rgba(245,200,76,.17); box-shadow: inset 0 0 0 1px #f5c84c; }
+.inventory-slot[aria-pressed="true"]::after { content: 'Selected'; position: absolute; right: 4px; top: 2px; color: #ffe08a; font-size: 9px; }
+.inventory-icon { font-size: 23px; line-height: 1.1; }
+.inventory-held { color: #ffe08a; font-size: 10px; }
+.inventory-detail { min-height: 56px; margin: 14px 2px 10px; }
+.inventory-actions { display: flex; gap: 8px; }
+.inventory-actions button { flex: 1; }
+.inventory-prompt {
+  position: fixed; z-index: 30; left: 50%; bottom: 18%; transform: translateX(-50%);
+  max-width: min(90vw, 460px); padding: 9px 14px; border: 1px solid rgba(255,255,255,.15); border-radius: 10px;
+  color: white; background: rgba(18,20,22,.9); font: 600 14px/1.3 system-ui, sans-serif; text-align: center;
+  pointer-events: none; box-shadow: 0 4px 18px rgba(0,0,0,.28);
+}
+.inventory-prompt.inventory-p2 { left: 75%; }
+body.split .inventory-panel.inventory-p1 { left: 25%; width: min(500px, calc(50vw - 24px)); }
+body.split .inventory-panel.inventory-p2 { left: 75%; width: min(500px, calc(50vw - 24px)); }
+body.split .inventory-prompt.inventory-p1 { left: 25%; max-width: calc(50vw - 24px); }
+body.split .inventory-prompt.inventory-p2 { left: 75%; max-width: calc(50vw - 24px); }
+body.split .inventory-shield.inventory-p1 { right: 50%; }
+body.split .inventory-shield.inventory-p2 { left: 50%; }
+.p2-hud .inventory-open-btn { position: absolute; right: 0; top: -46px; }
+@media (max-width: 600px) {
+  .inventory-panel { padding: 13px; }
+  .inventory-slot { min-height: 66px; font-size: 10px !important; }
+  .inventory-prompt { bottom: 25%; font-size: 12px; }
+}
