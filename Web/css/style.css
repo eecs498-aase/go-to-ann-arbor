@@ -1829,3 +1829,17 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+#backpack-offer {
+  max-width: min(24rem, 85vw);
+  padding: 1.25rem;
+  border: 1px solid #ffffff45;
+  border-radius: 12px;
+  background: #202729;
+  color: white;
+  font: inherit;
+}
+#backpack-offer p { margin: 0 0 1rem; }
+#backpack-offer button { padding: .5rem 1.4rem; border: 0; border-radius: 6px; font: inherit; cursor: pointer; }
+#backpack-offer button[value=yes] { background: #ffcb05; }
+#backpack-offer::backdrop { background: #1118; }

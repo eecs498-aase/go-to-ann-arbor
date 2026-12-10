@@ -1,21 +1,38 @@
 # Lost backpack on the Diag
 
-**Player goal.** Help a student on the Diag recover a maize backpack left outside Burton Tower. Both landmarks are near the campus starting view, so the quest can be demonstrated on foot. The student stays in one place for the return trip. Place both targets beside walkable paths and confirm visibility and reachability in the game.
+A student on the Diag needs help finding a maize backpack outside Burton Tower. Keep the student in one place and put both interactions on walkable ground. The quest lasts one play session.
 
-| Where | Context action | What the player sees |
-|---|---|---|
-| Beside the student on the Diag | Talk to student | “I left my maize backpack outside Burton Tower. Could you bring it back?” Talking again repeats the clue. |
-| Beside the backpack at Burton Tower | Pick up backpack | The bag disappears. “Got it. Return to the student on the Diag.” |
-| Back beside the student | Return backpack | “That’s my backpack! Thank you.” A completion notice closes the quest. |
+| Stage | What the player sees and does |
+|---|---|
+| Available | A maize **!** marks the student on the minimap and above their head. Press **F** near the student to hear “I left my backpack outside Burton Tower. Can you bring it back?” The dialogue offers **Yes** and **No**. |
+| Choosing | **No** closes the dialogue and leaves the quest available. **Yes** closes it, hides the student marker, reveals the backpack and draws a navigation line on the minimap to the bag. |
+| Searching | Follow the line. Within reach, press **F** to pick up the bag. The bag disappears and a text box says “You picked up the backpack.” The line now leads back to the student, whose **!** reappears. |
+| Carrying | Press **F** near the student to hand over the backpack. The student says “That’s my backpack! Thank you.” Clear the quest line and both markers. The handoff completes the quest once. |
 
-**Finding the student.** Put a maize `!` above the student and at the same spot on the map. Show both markers when the quest is available or the player is carrying the bag. Hide both while searching and after completion. Place the student within sight of the campus starting position.
+~~~mermaid
+flowchart LR
+    F["F near target"] --> Q["Quest stage"]
+    Q --> D["Dialogue"]
+    D -->|Yes or No| Q
+    Q --> M["Minimap · marker and route"]
+    Q --> W["World · student and bag"]
+~~~
 
-**How it fits the game.** Golf and fishing already use an on-foot proximity check. In `Web/js/main.js`, `getInNow()` supplies the context label and `getInOrOut()` handles the action. Add a small backpack quest module holding one stage and the two scene objects. Both paths ask the module which quest action is available at the player’s position. Use the existing context control and `showNotice` for dialogue. Give existing interactions priority when targets overlap and use the same priority for the label and the action.
+**Navigation detail.** The current map clears a waypoint within 25 game units of arrival (Web/js/city-map.js, line 1553). A player can still be too far away to pick up the bag. Keep the quest destination until the corresponding F interaction succeeds and reuse the map’s route drawing.
 
-**Quest state.**
+**Design skeleton** (JavaScript signatures only)
 
-    Available ──talk to student──▶ Searching ──pick up bag──▶ Carrying ──return bag──▶ Complete
+~~~js
+/** @typedef {'available'|'choosing'|'searching'|'carrying'|'complete'} QuestStage */
+class BackpackQuest {
+  /** @type {QuestStage} */ stage;
+  actionNear(playerPosition) {}
+  interact(playerPosition) {}
+  answer(accepted) {}
+  mapDestination() {}
+}
+~~~
 
-Show the bag only while searching. Carrying is represented by the quest stage. Pickup and return each work once. The proposed first version runs for one play session and starts fresh on reload.
+**First build and check.** Start with F and the Yes/No dialogue because the choice controls the route and the backpack. In Chrome, decline and reopen, accept and follow the line, pick up and read the notice, then follow the return line and hand over the bag. Check that approaching either target alone never advances the quest and the final handoff cannot repeat.
 
-**Build and verify.** First walk the route and select two spots clear of seats, traffic and other context targets. Then wire the student’s prompt and clue, add pickup and return, and test the complete loop in local Chrome. Pass when a player can find the student, follow the clue without coordinates, pick up the bag and receive thanks exactly once. Check both markers at each stage. Also visit the pickup spot before accepting, revisit it after pickup, and try the context control at a nearby existing interaction to confirm its label still matches its action.
+**Playtest.** Chrome verified the No/reopen and Yes paths, F pickup at Burton Tower, the pickup notice, the return line and F handoff at the Diag. Used the game's teleport menu between landmarks. A separate state check passed for proximity, destination changes and single completion.
