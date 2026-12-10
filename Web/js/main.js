@@ -11,7 +11,7 @@ import { createPostProcessing } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
-import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
+import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS, TOWN_BOUNDS } from './city-config.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -45,6 +45,7 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { Paintball, PAINTBALL_BINDINGS, paintballFireLabel } from './paintball.js';
+import { PaintballSurfaces } from './paintball-surfaces.js';
 import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
@@ -1235,7 +1236,15 @@ async function initApp() {
   // a camera kept from an earlier run takes this tier's reach (the Xbox's is shorter: device-tier.js)
   if (keptCamera.far !== (TIER.far || 60000)) { keptCamera.far = TIER.far || 60000; keptCamera.updateProjectionMatrix(); }
   const cameraSystem = new CameraSystem(renderer.domElement, controllerManager, keptCamera);
-  const paintball = new Paintball(scene);
+  const paintballSurfaces = new PaintballSurfaces(
+    (x, z, r) => controllerManager.nearColliders(x, z, r),
+    (x, z, y) => {
+      const ground = controllerManager.getGroundHeight(x, z, 'person', y);
+      const sidewalk = controllerManager.isPointOnSidewalk(x, z);
+      return ground + (sidewalk ? LIFT.slab - TOWN_BOUNDS.sidewalkHeight : 0.023);
+    }
+  );
+  const paintball = new Paintball(scene, paintballSurfaces);
   controllerManager.paintball = paintball;
   const paintballReticle = document.getElementById('paintball-reticle');
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
@@ -1583,6 +1592,7 @@ async function initApp() {
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
+  const elPaintballControls = document.getElementById('hud-paintball-controls');
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
       const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
@@ -1776,20 +1786,12 @@ async function initApp() {
     if (mode === 'person' && golf.active) mode = 'golf';
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
-    const pad = on.kind === 'controller' && !paintball.aiming;
-    let hints = controlHints[mode] || [];
-    if (mode === 'person' && paintball.available?.()) {
-      hints = paintball.aiming ? [
-        { keys: ['Mouse'], does: 'Aim' }, { keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], does: 'Move' },
-        { keys: [paintballFireLabel()], does: 'Fire' },
-        { keys: [...new Set([PAINTBALL_BINDINGS.aim, PAINTBALL_BINDINGS.exit, 'Escape'])], does: 'Lower marker' }
-      ] : [{ keys: [PAINTBALL_BINDINGS.aim], does: 'Aim marker' }, ...hints];
-    }
-    const items = hints.filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
+    const pad = on.kind === 'controller';
+    const makeHint = (hint, showPad) => {
       const item = document.createElement('span');
       item.className = 'hint';
-      for (const what of pad ? hint.pad : hint.keys) {
-        if (pad) {
+      for (const what of showPad ? hint.pad : hint.keys) {
+        if (showPad) {
           const badge = glyph(what, on);
           if (badge) item.appendChild(badge);
           continue;
@@ -1804,8 +1806,20 @@ async function initApp() {
         : hint.siren && controllerManager.entities.car.sirenKind === 'beacon' ? 'Strobes' : hint.does;
       item.appendChild(words);
       return item;
-    });
+    };
+    const hints = paintball.aiming ? [] : controlHints[mode] || [];
+    const items = hints.filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords))
+      .map((hint) => makeHint(hint, pad));
     elControlsHint.replaceChildren(...items);
+    const showPaintball = mode === 'person' && paintball.available?.() && typeof paintball.canvas.requestPointerLock === 'function';
+    elPaintballControls.hidden = !showPaintball;
+    if (showPaintball) {
+      const bindings = paintball.aiming ? [
+        { keys: ['Mouse'], does: 'Aim' }, { keys: [paintballFireLabel()], does: 'Fire' },
+        { keys: [...new Set([PAINTBALL_BINDINGS.aim, PAINTBALL_BINDINGS.exit, 'Escape'])], does: 'Exit aim' }
+      ] : [{ keys: [PAINTBALL_BINDINGS.aim], does: 'Aim marker' }];
+      elPaintballControls.replaceChildren(...bindings.map((hint) => makeHint(hint, false)));
+    }
     fitHints();
   }
   // the key hints stay on one row: hidden where that row would reach the place signs and map or the speed panel
@@ -2957,6 +2971,10 @@ async function initApp() {
       if (aiming) paintball.yaw = controllerManager.entities.person.heading;
       paintballReticle.hidden = !aiming;
       renderControlHints(controllerManager.activeMode);
+    },
+    onLockFailure: (error) => {
+      log(`[paintball] Could not capture the mouse${error?.message ? `: ${error.message}` : ''}`);
+      showNotice('Could not capture the mouse', 3);
     }
   });
   let paintballAvailable = false;
@@ -3592,6 +3610,7 @@ async function initApp() {
       waterSplash.update(dt, cameraSystem.camera);
     }
     cameraSystem.update(dt, elapsed);
+    paintball.updateShots(dt, cameraSystem.camera);
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);

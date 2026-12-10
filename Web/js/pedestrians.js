@@ -1341,11 +1341,16 @@ class PersonRig {
     return out.copy(_v2).applyQuaternion(_q).multiplyScalar(a[o + 7]).add(_v.set(a[o + 4], a[o + 5], a[o + 6]));
   }
 
+  bonePosition(b, out, rotation = _q) {
+    const o = b * 8, a = this.pose;
+    rotation.set(a[o], a[o + 1], a[o + 2], a[o + 3]);
+    return out.copy(this.bind[b]).applyQuaternion(rotation).multiplyScalar(a[o + 7]).add(_v.set(a[o + 4], a[o + 5], a[o + 6]));
+  }
+
   // Adjust the arms after the walking pose has placed the torso and feet.
   holdWithBothHands(targets) {
-    const b = BONE.CHEST, o = b * 8, a = this.pose, s = this.s;
-    _qChest.set(a[o], a[o + 1], a[o + 2], a[o + 3]);
-    _chest.copy(this.bind[b]).applyQuaternion(_qChest).multiplyScalar(s).add(_v.set(a[o + 4], a[o + 5], a[o + 6]));
+    const b = BONE.CHEST, s = this.s;
+    this.bonePosition(b, _chest, _qChest);
     _fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     for (let i = 0; i < 2; i++) {
       const side = SIDES[i];

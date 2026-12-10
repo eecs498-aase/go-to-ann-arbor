@@ -828,6 +828,20 @@ body.hud-minimized .icon-show {
   pointer-events: none;
 }
 
+#hud-paintball-controls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  max-width: min(310px, 90vw);
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(12, 13, 15, 0.72);
+  color: white;
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .hint {
   display: inline-flex;
   align-items: center;
