@@ -1,3 +1,5 @@
+import { CharacterEditor } from './character-editor.js';
+import { CharacterStyle, loadLook } from './character-look.js';
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
 import { game, hot, save, load, log, asset, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
 import { BIKE_OFF_DV, bikeOnCar } from './car-bikes.js';
@@ -1022,7 +1024,9 @@ async function initApp() {
   await showLoadingStage('Preparing player, vehicles and controls...');
   // each box's place in the list, so one let go is found without a search (removeColliders)
   allColliders.forEach((c, i) => { c._at = i; });
-  const controllerManager = new ThirdPersonControllerManager(scene, allColliders);
+  const characterStyle = new CharacterStyle(loadLook());
+  const controllerManager = new ThirdPersonControllerManager(scene, allColliders, characterStyle);
+  const characterEditor = new CharacterEditor(renderer, characterStyle, document.getElementById('btn-character'));
   colliderManagers.push(controllerManager);
   controllerManager.knockdowns = knockdowns;
   controllerManager.wireSparks = wireSparks;
@@ -1584,7 +1588,7 @@ async function initApp() {
       const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
       travelBy(modes[(modes.indexOf(controllerManager.activeMode) + step + modes.length) % modes.length]);
     },
-    onCycleCamera: cycleCamera,
+    onCycleCamera: () => { if (!golf.active && !golf.dialog.open) cycleCamera(); },
     onGetInOut: getInOrOut,
     onToggleMap: () => mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
     onCloseMap: () => mapSystem.toggleFullMap(false),
@@ -1659,9 +1663,8 @@ async function initApp() {
     // View: into the toolbar (gamepad-controls.js)
     hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
   }
-  // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and
-  // swing is held to fill the meter and let go to hit
-  controlHints.golf = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Swing' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop golfing' }];
+  // Golf uses a fresh swing press for each meter stage.
+  controlHints.golf = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Swing' }, { pad: [BUTTON.Y], does: 'Yardage book / Fast-forward shot' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop golfing' }];
   // Fishing (fishing-play.js): aim, hold to load the cast and let go; hold to reel, a fresh press sets the hook;
   // forward and back change the bait
   controlHints.fishing = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Cast · Reel' }, { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Bait' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop fishing' }];
@@ -2151,7 +2154,7 @@ async function initApp() {
   }
 
   function getInOrOut() {
-    if (mapSystem.isFullMapOpen) return;
+    if (mapSystem.isFullMapOpen || golf.dialog.open) return;
     const cm = controllerManager;
     const was = cm.activeMode;
     cm.traffic = trafficSystem;
@@ -2162,7 +2165,7 @@ async function initApp() {
     if (was === 'person' && fishing.active) { fishing.quit(); return; }
     if (was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus) {
       const tee = teeToPlay(p);
-      if (tee >= 0) { golf.start(tee); return; }
+      if (tee >= 0) { golf.teeMenu(tee); return; }
       const spot = spotToFish(p);
       if (spot >= 0) { fishing.start(spot); return; }
     }
@@ -2916,6 +2919,17 @@ async function initApp() {
     return destination;
   }
 
+  characterEditor.dialog.addEventListener('close', () => {
+    controllerManager.keysSuspended = mapSystem.isFullMapOpen;
+    touchControls.setEnabled(!mapSystem.isFullMapOpen);
+    gamepadControls.reset();
+  });
+  characterEditor.onOpen = () => {
+    controllerManager.resetInput();
+    controllerManager.keysSuspended = true;
+    touchControls.setEnabled(false);
+  };
+
   let mapOpenedAt = null; // when the full map last opened (the frame stops drawing the city under it)
   const mapSystem = new CityMapSystem({
     controllerManager,
@@ -2934,7 +2948,10 @@ async function initApp() {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
       }
     },
-    onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
+    onTeleport: (x, z) => {
+      const landmark = LANDMARKS.find((l) => l.art === 'golf' && l.x === x && l.z === z);
+      return toGolfCourse(landmark) || toFishingSpot(x, z) || teleportTo(x, z);
+    }
   });
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
@@ -2948,11 +2965,24 @@ async function initApp() {
     return teleportTo(s.x, s.z, Math.atan2(Math.cos(s.faceA), Math.sin(s.faceA)), 0);
   }
 
+  function toGolfCourse(landmark) {
+    if (!landmark) return null;
+    const hole = golf.firstTee(landmark.name);
+    if (!hole) return null;
+    if (golf.active) golf.quit();
+    if (fishing.active) fishing.quit();
+    if (controllerManager.activeMode !== 'person') selectMode('person');
+    const [x, z, nextX, nextZ] = hole.line;
+    const at = teleportTo(x, z, Math.atan2(nextX - x, nextZ - z), 0);
+    arrival = { id: landmark.id, x: at.x, z: at.z };
+    return at;
+  }
+
   teleportButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       const key = btn.getAttribute('data-teleport');
       const loc = TELEPORT_LOCATIONS[key];
-      if (loc) {
+      if (loc && !toGolfCourse(LANDMARKS.find((l) => l.id === key && l.art === 'golf'))) {
         // a place to arrive at on foot (the Cube, to push it)
         if (loc.foot && controllerManager.activeMode !== 'person') selectMode('person');
         // a trail to ride (the Border to Border Trail): on the bike
@@ -2987,7 +3017,8 @@ async function initApp() {
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
-    if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (characterEditor.dialog.open && !e.isTrusted && e.key === 'Enter') e.preventDefault();
+    if (characterEditor.dialog.open || golf.dialog.open || isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3503,9 +3534,15 @@ async function initApp() {
     skidEffects.update(dt, controllerManager.entities.car, controllerManager.activeMode === 'car', cameraSystem.camera);
 
     // Update 3rd-person controllers, camera, signals, traffic & vehicle collisions, building LODs, and dynamic shadow focus
-    if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
+    const editingCharacter = characterEditor.dialog.open;
     gamepadControls.supply(f.pads[0]);
-    gamepadControls.update(dt);
+    if (editingCharacter) characterEditor.handlePad(f.pads[0]);
+    else {
+      if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
+      gamepadControls.update(dt);
+      if (golf.dialog.open) golf.dialogPad(f.pads[0]);
+      else if (golf.active && (f.pads[0]?.pressed & BUTTON.Y)) golf.controllerY();
+    }
     golf.update(dt);
     fishing.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
@@ -3784,6 +3821,7 @@ async function initApp() {
     // between their steps, which would keep every frame off the screen: each frame starts from the screen
     renderer.setMRT(null);
     renderer.setRenderTarget(null);
+    characterEditor.render();
     gpuTime.begin();
     if (mapCovers) {
       // (nothing drawn: see mapCovers)
@@ -4026,7 +4064,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); characterEditor.dispose(); controllerManager.characterAccessories.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

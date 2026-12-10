@@ -3869,7 +3869,14 @@ function leafLitterTexture() {
  */
 // `mown` ({ width, lift }): a golf course's fairway, tee or green, the same grass cut closer: a touch lighter (`lift`)
 // in soft stripes `width` metres wide across its `mow` attribute's direction, so it reads as mown turf on the lawn
+export const golfTurfFocus = uniform(new THREE.Vector4());
+const golfTurfDetail = (point) => golfTurfFocus.w.mul(float(1).sub(
+  smoothstep(20, 55, length(point.sub(golfTurfFocus.xy)))
+));
+
 function createParkLawnMaterial(isMeadow = false, mown = null) {
+  const fairway = mown?.width === 8;
+  const bladeFrequency = mown?.width === 1.5 ? 8.5 : mown?.width === 2 ? 5.5 : 2.2;
   const mat = new THREE.MeshStandardNodeMaterial({
     metalness: 0.0,
     roughness: 0.86
@@ -3904,16 +3911,17 @@ function createParkLawnMaterial(isMeadow = false, mown = null) {
     // the blades: the painted tile at about 45 cm and, turned and offset so the two don't line up, at about 1.6 m
     // (a green's or tee's cut finer: smaller and fainter); each averages to 1 where its mips blur it away
     const bladeTex = grassBladeTexture();
-    const fine = mown && mown.width < 4 ? 3.6 : 2.2;
     // (one pair of slow noises, shared: it bends the blade tiles here and the leaf tiles and drifts below, so a lawn
     // pixel costs six noises in all rather than fourteen)
     const slow = vec2(noise2D(wp.mul(0.11).add(7.7)), noise2D(wp.mul(0.11).add(29.9))).sub(0.5);
     const bend = slow.mul(2.6);
-    const b1 = texture(bladeTex, wp.mul(fine).add(bend)).r;
+    const b1 = texture(bladeTex, wp.mul(bladeFrequency).add(bend)).r;
     const b2 = texture(bladeTex, vec2(wp.x.mul(0.53).add(wp.y.mul(0.36)), wp.y.mul(0.53).sub(wp.x.mul(0.36))).add(0.37).sub(bend)).r;
     const blades = b1.mul(0.6).add(b2.mul(0.4)).div(0.42); // about 1 on average
     const bladeAmt = mown && mown.width < 4 ? 1.0 : 1.8;
-    const green = greenSoft.mul(mix(float(1), blades, bladeAmt));
+    const close = mown ? golfTurfDetail(wp) : float(0);
+    const bladeContrast = mix(float(1), blades, close.mul(fairway ? 1.8 : 1.35).add(bladeAmt));
+    const green = greenSoft.mul(mown ? bladeContrast.max(0.18) : bladeContrast);
     // Lamp: dormant in winter (cityUniforms.uLawnDormant, seasons.js): straw tan, in patches, a little green left in
     // the low spots (snow-cover.js whitens it over, as it does a green lawn)
     const straw = mix(color(0x7a6a45), color(0xa89466), macroPatch.mul(0.5).add(microBlade.mul(0.5)));
@@ -3973,11 +3981,16 @@ function createParkLawnMaterial(isMeadow = false, mown = null) {
     const fw = max(fwidth(v), 0.001);
     // soft-edged stripes, fading to their average where they get thinner than a few pixels
     const band = mix(smoothstep(fw.negate(), fw, abs(fract(v).sub(0.5)).sub(0.25)), float(0.5), smoothstep(0.08, 0.3, fw));
-    return grass.mul(band.mul(0.2).add(1.0 + mown.lift - 0.04));
+    return grass.mul(band.mul(close.mul(fairway ? 0.18 : 0.03).add(0.2)).add(1.0 + mown.lift - 0.04));
   })();
 
-  mat.normalNode = Fn(() => {
+  if (!mown || TIER.name === 'full' || TIER.name === 'light') mat.normalNode = Fn(() => {
     const wp = positionWorld.xz;
+    if (mown) {
+      const blades = texture(grassBladeTexture(), wp.mul(bladeFrequency)).r;
+      return bumpNormal(blades.mul(golfTurfDetail(wp)).mul(fairway ? 0.004 : 0.0015)
+        .mul(float(1).sub(cityUniforms.uLawnDormant)));
+    }
     const camDist = length(positionWorld.sub(cameraPosition));
     const detail = smoothstep(85.0, 10.0, camDist);
     const turf = noise2D(wp.mul(7.5)).sub(0.5).mul(0.008);
