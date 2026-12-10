@@ -2,13 +2,13 @@ import * as THREE from 'three/webgpu';
 
 // Camera-space geometry. The stock and forearm enter from the lower right, while the
 // muzzle sits farther forward and closer to the line of sight.
-export const MARKER_MUZZLE = new THREE.Vector3(0.137, -0.143, -1.12);
+export const BLASTER_MUZZLE = new THREE.Vector3(0.137, -0.143, -1.12);
 const stock = new THREE.Vector3(0.32, -0.31, -0.52);
-const forward = MARKER_MUZZLE.clone().sub(stock);
+const forward = BLASTER_MUZZLE.clone().sub(stock);
 const barrelRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), forward.clone().normalize());
 const light = new THREE.Vector3(-0.55, 0.8, 0.65).normalize();
 
-function markerFaces() {
+function blasterFaces() {
   const faces = [];
   const add = (geometry, color, matrix) => {
     const positions = geometry.attributes.position;
@@ -37,16 +37,15 @@ function markerFaces() {
     add(new THREE.CylinderGeometry(top, bottom, delta.length(), 9), color, matrix);
   };
 
-  local(new THREE.BoxGeometry(0.091, 0.102, 0.25), '#6b9b34', 0, 0, -0.16);
-  local(new THREE.BoxGeometry(0.085, 0.018, 0.17), '#314335', 0, 0.061, -0.148);
-  local(tube(0.031, 0.29), '#364642', 0, 0, -0.45);
-  local(tube(0.044, 0.085), '#92b646', 0, 0, -0.31);
-  local(tube(0.039, 0.076), '#ffc359', 0, 0, -forward.length() + 0.038);
-  local(tube(0.027, 0.006), '#29332e', 0, 0, -forward.length() - 0.001);
-  local(new THREE.BoxGeometry(0.057, 0.13, 0.076).rotateX(-0.26), '#35453d', 0, -0.086, -0.11);
-  local(new THREE.CylinderGeometry(0.025, 0.026, 0.075, 9), '#35453d', 0, 0.085, -0.22);
-  local(new THREE.SphereGeometry(1, 12, 8).scale(0.077, 0.064, 0.103), '#81ad3d', 0, 0.144, -0.215);
-  local(new THREE.SphereGeometry(1, 9, 5).scale(0.041, 0.012, 0.058), '#405541', 0, 0.218, -0.215);
+  local(new THREE.BoxGeometry(0.105, 0.115, 0.26), '#2369cc', 0, 0, -0.16);
+  local(tube(0.033, 0.29), '#2e5294', 0, 0, -0.45);
+  local(tube(0.048, 0.115), '#fa9b26', 0, 0, -0.32);
+  local(tube(0.065, 0.078), '#ff8c29', 0, 0, -forward.length() + 0.039);
+  local(tube(0.055, 0.006), '#352a38', 0, 0, -forward.length() - 0.001);
+  local(new THREE.BoxGeometry(0.059, 0.13, 0.079).rotateX(-0.26), '#213b66', 0, -0.086, -0.11);
+  local(new THREE.CylinderGeometry(0.031, 0.031, 0.057, 10), '#ffc351', 0, 0.09, -0.21);
+  local(new THREE.SphereGeometry(1, 12, 8).scale(0.071, 0.050, 0.104), '#3d8bf0', 0, 0.157, -0.21);
+  local(new THREE.SphereGeometry(1, 9, 5).scale(0.046, 0.011, 0.061), '#fbc249', 0, 0.218, -0.215);
 
   const palm = new THREE.Vector3(0.297, -0.397, -0.57);
   const wrist = new THREE.Vector3(0.371, -0.445, -0.54);
@@ -56,11 +55,11 @@ function markerFaces() {
   return faces;
 }
 
-export class PaintballMarker {
+export class FoamBlasterView {
   constructor(canvas) {
     this.canvas = canvas;
     this.context = canvas.getContext?.('2d');
-    this.faces = markerFaces();
+    this.faces = blasterFaces();
     this.size = new THREE.Vector2();
     this.projection = new THREE.Matrix4();
     this.lastPose = '';

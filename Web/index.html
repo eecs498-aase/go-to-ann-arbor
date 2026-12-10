@@ -176,8 +176,8 @@
       <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
-      <button id="btn-paintball" class="tool-btn" type="button" aria-label="Paintball" aria-pressed="false" title="Equip paintball on foot [P]">
-        <span class="paintball-icon" aria-hidden="true"></span><span class="tool-label">Paintball</span>
+      <button id="btn-foam-blaster" class="tool-btn" type="button" aria-label="Nerf Blaster" aria-pressed="false" title="Equip foam blaster on foot [P]">
+        <span class="foam-icon" aria-hidden="true"></span><span class="tool-label">Nerf Blaster</span>
       </button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
@@ -468,16 +468,16 @@
     </div>
   </section>
 
-  <div id="paintball-reticle" hidden aria-hidden="true"></div>
-  <canvas id="paintball-marker" hidden aria-hidden="true"></canvas>
-  <section id="paintball-hud" hidden aria-label="Paintball controls">
-    <div class="paintball-counter">
-      <span><span data-ammo>6 / 6</span> paintballs</span>
-      <span class="paintball-magazine" aria-hidden="true"></span>
+  <div id="foam-reticle" hidden aria-hidden="true"></div>
+  <canvas id="foam-marker" hidden aria-hidden="true"></canvas>
+  <section id="foam-hud" hidden aria-label="Foam blaster controls">
+    <div class="foam-counter">
+      <span><span data-ammo>6 / 6</span> foam balls</span>
+      <span class="foam-magazine" aria-hidden="true"></span>
     </div>
-    <button type="button" class="paintball-reload">Reload <kbd>R</kbd></button>
-    <small><span class="paintball-keyboard">WASD to move · </span>Drag to aim · Click or tap to fire <kbd>J</kbd></small>
-    <span class="paintball-status" role="status"></span>
+    <button type="button" class="foam-reload">Reload <kbd>R</kbd></button>
+    <small><span class="foam-keyboard">WASD to move · </span>Drag to aim · Click or tap to fire <kbd>J</kbd></small>
+    <span class="foam-status" role="status"></span>
   </section>
 </body>
 </html>

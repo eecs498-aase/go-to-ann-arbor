@@ -1,4 +1,4 @@
-.paintball-icon {
+.foam-icon {
   width: 18px;
   height: 18px;
   flex: 0 0 18px;
@@ -7,9 +7,9 @@
   background: radial-gradient(circle, currentColor 0 2px, transparent 2.5px);
 }
 
-#btn-paintball[aria-pressed="true"] { color: #eaff9d; background: #486329; }
+#btn-foam-blaster[aria-pressed="true"] { color: #ffd792; background: #284a81; }
 
-#paintball-reticle {
+#foam-reticle {
   position: fixed;
   z-index: 12;
   top: 50%;
@@ -20,17 +20,17 @@
   border: 2px solid #ffffffd9;
   border-radius: 50%;
   box-shadow: 0 0 0 1px #111, inset 0 0 0 1px #111;
-  background: radial-gradient(circle, var(--paint-color, #eaff9d) 0 1.4px, transparent 2px);
+  background: radial-gradient(circle, #ffc263 0 1.4px, transparent 2px);
   pointer-events: none;
 }
 
-#paintball-reticle[data-hit] {
-  border-color: #eaff9d;
-  box-shadow: 0 0 0 2px #182217, 0 0 10px #eaff9d80;
+#foam-reticle[data-impact] {
+  border-color: #ffd792;
+  box-shadow: 0 0 0 2px #19283b, 0 0 10px #ffd79280;
   transform: translate(-50%, -50%) scale(1.25);
 }
 
-#paintball-hud {
+#foam-hud {
   position: fixed;
   z-index: 12;
   left: 50%;
@@ -42,8 +42,8 @@
   gap: 4px 12px;
   padding: 7px 9px 7px 12px;
   border-radius: 10px;
-  background: #172921eb;
-  border: 1px solid #819789;
+  background: #142c49ed;
+  border: 1px solid #738da9;
   color: #f2f5e6;
   box-shadow: 0 4px 18px #0004;
   font-size: 13px;
@@ -51,62 +51,62 @@
   pointer-events: none;
 }
 
-#paintball-hud[hidden], #paintball-reticle[hidden],
-body.hud-minimized #paintball-hud, body.hud-minimized #paintball-reticle { display: none; }
+#foam-hud[hidden], #foam-reticle[hidden],
+body.hud-minimized #foam-hud, body.hud-minimized #foam-reticle { display: none; }
 
-.paintball-counter {
+.foam-counter {
   min-width: 99px;
   display: grid;
   gap: 4px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.paintball-counter [data-ammo] { color: #eaff9d; }
-#paintball-hud small { grid-column: 1 / -1; color: #d0dacd; }
-#paintball-hud .paintball-status { position: absolute; clip-path: inset(50%); }
-#paintball-hud .paintball-reload {
+.foam-counter [data-ammo] { color: #ffd792; }
+#foam-hud small { grid-column: 1 / -1; color: #d0dacd; }
+#foam-hud .foam-status { position: absolute; clip-path: inset(50%); }
+#foam-hud .foam-reload {
   min-height: 34px;
   min-width: 74px;
   padding: 0 8px;
   border-radius: 6px;
   color: #172921;
-  background: #eaff9d;
+  background: #ffd792;
   font-weight: 700;
   cursor: pointer;
   pointer-events: auto;
 }
 
-#paintball-hud kbd { margin-left: 2px; }
-#paintball-hud .paintball-reload kbd { color: inherit; background: #26372d1a; border-color: #26372d40; }
-#paintball-hud .paintball-reload:disabled {
+#foam-hud kbd { margin-left: 2px; }
+#foam-hud .foam-reload kbd { color: inherit; background: #26372d1a; border-color: #26372d40; }
+#foam-hud .foam-reload:disabled {
   color: #d0dacd;
-  background: linear-gradient(to right, #536b40 var(--reload-progress, 0%), #385044 0);
+  background: linear-gradient(to right, #496e9c var(--reload-progress, 0%), #344d69 0);
   cursor: default;
 }
 
 @media (pointer: coarse) {
-  #paintball-hud .paintball-reload { min-height: 44px; }
-  #paintball-hud kbd, #paintball-hud .paintball-keyboard { display: none; }
+  #foam-hud .foam-reload { min-height: 44px; }
+  #foam-hud kbd, #foam-hud .foam-keyboard { display: none; }
 }
 
-#paintball-marker {
+#foam-marker {
   position: fixed;
   z-index: 9;
   pointer-events: none;
 }
 
-#paintball-marker[hidden], body.hud-minimized #paintball-marker { display: none; }
+#foam-marker[hidden], body.hud-minimized #foam-marker { display: none; }
 
-body:not(.hud-minimized) #canvas-container canvas.paintball-aiming { cursor: none; }
+body:not(.hud-minimized) #canvas-container canvas.foam-aiming { cursor: none; }
 
-.paintball-magazine {
+.foam-magazine {
   display: block;
   height: 4px;
-  background: linear-gradient(to right, #eaff9d var(--paint-left, 100%), #516459 0);
+  background: linear-gradient(to right, #ffd792 var(--foam-left, 100%), #4e6483 0);
   mask-image: repeating-linear-gradient(to right, black 0 calc(100% / 6 - 3px), transparent 0 calc(100% / 6));
 }
 
-#paintball-hud[data-empty] .paintball-counter [data-ammo] { color: #ffbf82; }
+#foam-hud[data-empty] .foam-counter [data-ammo] { color: #ffbf82; }
 @media (prefers-reduced-motion: reduce) {
-  #paintball-reticle[data-hit] { transform: translate(-50%, -50%); }
+  #foam-reticle[data-impact] { transform: translate(-50%, -50%); }
 }

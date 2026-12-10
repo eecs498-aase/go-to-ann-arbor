@@ -1,93 +1,152 @@
 import * as THREE from 'three/webgpu';
-import { texture, uniform, uv, vec4 } from 'three/tsl';
+import { polygonContains } from './building-collision.js';
 
-const SIZE = 3;
-const SPACING = 2;
+export const FOAM_RADIUS = 0.061;
+const point = new THREE.Vector3();
+const localRay = new THREE.Ray();
+const motion = new THREE.Ray();
+const bounds = new THREE.Box3();
 
-// Reconstruct the surface from a tiny patch of the city as it was actually drawn.
-export function visiblePaintSurface(pixels, view) {
-  const { width, height, column, row, bottomFirst, clearDepth, depthIsClip, inverseViewProjection, sight, range } = view;
-  const positions = [];
-  for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
-    const sampleRow = bottomFirst ? 1 - y : 1 + y;
-    const depth = pixels[4 * (sampleRow * SIZE + 1 + x)];
-    if (!Number.isFinite(depth) || Math.abs(depth - clearDepth) < 1e-6) {
-      positions.push(null);
-      continue;
-    }
-    const u = (column + x * SPACING + 0.5) / width;
-    const v = (row + y * SPACING + 0.5) / height;
-    positions.push(new THREE.Vector3(u * 2 - 1, 1 - v * 2, depthIsClip ? depth : depth * 2 - 1)
-      .applyMatrix4(inverseViewProjection));
+function boxHit(ray, collider, bottom, top) {
+  const { obb, minX, maxX, minZ, maxZ } = collider;
+  const testRay = obb ? localRay : ray;
+  if (obb) {
+    const { cx, cz, hx, hz, cs, sn } = obb;
+    const { x, y, z } = ray.origin;
+    const d = ray.direction;
+    localRay.origin.set((x - cx) * cs - (z - cz) * sn, y, (x - cx) * sn + (z - cz) * cs);
+    localRay.direction.set(d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs);
+    bounds.min.set(-hx - FOAM_RADIUS, bottom - FOAM_RADIUS, -hz - FOAM_RADIUS);
+    bounds.max.set(hx + FOAM_RADIUS, top + FOAM_RADIUS, hz + FOAM_RADIUS);
+  } else {
+    bounds.min.set(minX - FOAM_RADIUS, bottom - FOAM_RADIUS, minZ - FOAM_RADIUS);
+    bounds.max.set(maxX + FOAM_RADIUS, top + FOAM_RADIUS, maxZ + FOAM_RADIUS);
   }
-
-  const center = positions[4];
-  if (!center || center.distanceTo(sight.origin) > range + 0.12) return null;
-  const tangent = (a, b) => {
-    const before = positions[a]?.clone().sub(center).negate();
-    const after = positions[b]?.clone().sub(center);
-    if (!before) return after;
-    if (!after) return before;
-    return before.lengthSq() < after.lengthSq() ? before : after;
-  };
-  const horizontal = tangent(3, 5), vertical = tangent(1, 7);
-  let normal = null;
-  // At a silhouette, a sample on the other side can be metres away.
-  const limit = Math.max(0.10, center.distanceTo(sight.origin) * 0.035);
-  if (horizontal?.length() < limit && vertical?.length() < limit) {
-    normal = horizontal.cross(vertical).normalize();
-    if (normal.lengthSq() < 0.5) normal = null;
+  if (bounds.containsPoint(testRay.origin) || !testRay.intersectBox(bounds, point)) return null;
+  const distance = point.distanceTo(testRay.origin);
+  const normal = new THREE.Vector3();
+  for (const axis of ['x', 'y', 'z']) {
+    if (Math.abs(point[axis] - bounds.min[axis]) < 0.001) normal[axis] = -1;
+    else if (Math.abs(point[axis] - bounds.max[axis]) < 0.001) normal[axis] = 1;
   }
-  if (normal && normal.dot(sight.direction) > 0) normal.negate();
-  const projected = normal && sight.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center), new THREE.Vector3());
-  const position = projected && projected.distanceTo(center) < limit ? projected : center;
-  return { position, normal, distance: position.distanceTo(sight.origin) };
+  if (obb) {
+    const { x, z } = normal;
+    normal.x = x * obb.cs + z * obb.sn;
+    normal.z = -x * obb.sn + z * obb.cs;
+  }
+  return { distance, normal: normal.normalize() };
 }
 
-export function createPaintSurfaceReader(renderer, depthTexture) {
-  // The bundled WebGL path needs this extension for a floating-point color target.
-  if (renderer.backend.isWebGLBackend && !renderer.backend.extensions.has('EXT_color_buffer_float')) return null;
+function polygonHit(ray, polygon, bottom, top, limit) {
+  const o = ray.origin;
+  const d = ray.direction;
+  let hit = null;
+  for (const ring of [polygon.outer, ...polygon.holes]) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const divisor = d.x * dz - d.z * dx;
+      if (Math.abs(divisor) < 1e-7) continue;
+      const x = a.x - o.x, z = a.z - o.z;
+      const normal = new THREE.Vector3(dz, 0, -dx).normalize();
+      if (normal.dot(d) > 0) normal.negate();
+      const toward = -normal.dot(d);
+      const distance = (x * dz - z * dx) / divisor - FOAM_RADIUS / toward;
+      const edgeLength = Math.hypot(dx, dz);
+      const along = ((o.x + d.x * distance - a.x) * dx + (o.z + d.z * distance - a.z) * dz) / edgeLength;
+      const y = o.y + distance * d.y;
+      if (distance < -0.002 || distance > limit || along < -FOAM_RADIUS || along > edgeLength + FOAM_RADIUS
+          || y < bottom - FOAM_RADIUS || y > top + FOAM_RADIUS) continue;
+      limit = Math.max(0, distance);
+      hit = { distance: limit, normal };
+    }
+  }
+  if (d.y < -1e-7) {
+    const distance = (top + FOAM_RADIUS - o.y) / d.y;
+    if (distance >= 0 && distance <= limit && polygonContains(polygon, o.x + d.x * distance, o.z + d.z * distance)) {
+      hit = { distance, normal: new THREE.Vector3(0, 1, 0) };
+    }
+  }
+  return hit;
+}
 
-  const target = new THREE.RenderTarget(SIZE, SIZE, { type: THREE.FloatType, depthBuffer: false, samples: 0 });
-  const centerUV = uniform(new THREE.Vector2());
-  const spanUV = uniform(new THREE.Vector2());
-  const material = new THREE.NodeMaterial({ depthTest: false, depthWrite: false });
-  const sampleUV = centerUV.add(uv().sub(0.5).mul(spanUV));
-  material.fragmentNode = vec4(texture(depthTexture, sampleUV).r, 0, 0, 1);
-  const quad = new THREE.QuadMesh(material);
+// Sweep only this movement step. Neighboring scenery comes from the city's collider
+// grid, and the ground query includes the height of sidewalks and raised paths.
+export function sweepFoamBall(ray, distance, nearby, ground) {
+  if (distance < 1e-6) return null;
+  const midpoint = ray.at(distance / 2, new THREE.Vector3());
+  const end = ray.at(distance, new THREE.Vector3());
+  const minRayX = Math.min(ray.origin.x, end.x) - FOAM_RADIUS;
+  const maxRayX = Math.max(ray.origin.x, end.x) + FOAM_RADIUS;
+  const minRayZ = Math.min(ray.origin.z, end.z) - FOAM_RADIUS;
+  const maxRayZ = Math.max(ray.origin.z, end.z) + FOAM_RADIUS;
+  let hit = null;
+  for (const collider of nearby(midpoint.x, midpoint.z, distance / 2 + FOAM_RADIUS)) {
+    if (collider.disabled || collider.knock?.down || !Number.isFinite(collider.maxY)) continue;
+    const { minX, minZ, maxX, maxZ } = collider;
+    if (maxX < minRayX || minX > maxRayX || maxZ < minRayZ || minZ > maxRayZ) continue;
+    const top = collider.maxY;
+    const bottom = collider.minY ?? ground((minX + maxX) / 2, (minZ + maxZ) / 2, ray.origin.y) - 0.3;
+    const limit = hit?.distance ?? distance;
+    const candidate = collider.polygon
+      ? polygonHit(ray, collider.polygon, bottom, top, limit)
+      : boxHit(ray, collider, bottom, top);
+    if (candidate && candidate.distance <= limit && candidate.normal.dot(ray.direction) < 0) hit = candidate;
+  }
 
-  return {
-    async sample(camera, sight, range) {
-      const { width, height } = depthTexture.image;
-      if (width < 7 || height < 7) return undefined;
-      const column = Math.floor(width / 2), row = Math.floor(height / 2);
-      centerUV.value.set((column + 0.5) / width, (row + 0.5) / height);
-      spanUV.value.set(SIZE * SPACING / width, SIZE * SPACING / height);
-      const view = {
-        width, height, column, row, sight, range,
-        inverseViewProjection: new THREE.Matrix4().multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse),
-        bottomFirst: renderer.backend.isWebGLBackend,
-        depthIsClip: camera.reversedDepth || camera.coordinateSystem === THREE.WebGPUCoordinateSystem,
-        clearDepth: camera.reversedDepth ? 0 : 1,
-      };
-      const previousTarget = renderer.getRenderTarget();
-      const previousMRT = renderer.getMRT();
-      try {
-        renderer.setMRT(null);
-        renderer.setRenderTarget(target);
-        quad.render(renderer);
-      } finally {
-        renderer.setRenderTarget(previousTarget);
-        renderer.setMRT(previousMRT);
-      }
-      const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE);
-      if (!(pixels instanceof Float32Array) || pixels.length !== SIZE * SIZE * 4
-          || pixels[4 * Math.floor(SIZE * SIZE / 2) + 3] < 0.99) return undefined;
-      return visiblePaintSurface(pixels, view);
-    },
-    dispose() {
-      target.dispose();
-      material.dispose();
-    },
+  const clearance = (t) => {
+    ray.at(t, point);
+    return point.y - FOAM_RADIUS - ground(point.x, point.z, point.y);
   };
+  const limit = hit?.distance ?? distance;
+  let last = 0;
+  const step = 0.24;
+  for (let t = Math.min(step, limit); last < limit; t = Math.min(t + step, limit)) {
+    if (clearance(t) <= 0) {
+      let a = last, b = t;
+      for (let i = 0; i < 7; i++) {
+        const middle = (a + b) / 2;
+        if (clearance(middle) > 0) a = middle;
+        else b = middle;
+      }
+      ray.at(b, point);
+      const { x, y, z } = point;
+      const dx = ground(x - 0.15, z, y) - ground(x + 0.15, z, y);
+      const dz = ground(x, z - 0.15, y) - ground(x, z + 0.15, y);
+      const normal = new THREE.Vector3(dx, 0.3, dz).normalize();
+      if (normal.dot(ray.direction) < 0) hit = { distance: b, normal };
+      break;
+    }
+    last = t;
+  }
+  return hit;
+}
+
+export function stepFoamBall(position, velocity, dt, nearby, ground) {
+  const count = Math.max(1, Math.ceil(dt * 60));
+  const step = dt / count;
+  let bounced = false;
+  let settled = false;
+  for (let i = 0; i < count; i++) {
+    velocity.y -= 12.5 * step;
+    const distance = velocity.length() * step;
+    if (distance < 1e-6) continue;
+    motion.origin.copy(position);
+    motion.direction.copy(velocity).normalize();
+    const contact = sweepFoamBall(motion, distance, nearby, ground);
+    if (!contact) {
+      position.addScaledVector(velocity, step);
+      continue;
+    }
+    motion.at(contact.distance, position).addScaledVector(contact.normal, 0.004);
+    const along = velocity.dot(contact.normal);
+    velocity.addScaledVector(contact.normal, -1.46 * along).multiplyScalar(contact.normal.y > 0.55 ? 0.70 : 0.83);
+    bounced ||= along < -1;
+    if (contact.normal.y > 0.55 && velocity.lengthSq() < 0.65) {
+      velocity.set(0, 0, 0);
+      settled = true;
+      break;
+    }
+  }
+  return { bounced, settled };
 }

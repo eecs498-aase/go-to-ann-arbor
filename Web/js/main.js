@@ -45,8 +45,7 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
-import { Paintball } from './paintball.js';
-import { createPaintSurfaceReader } from './paintball-surface.js';
+import { FoamBlaster } from './paintball.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1898,7 +1897,7 @@ async function initApp() {
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
-    paintball.reset();
+    foamBlaster.reset();
     const cm = controllerManager;
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -2946,18 +2945,11 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
-  const baseDepthResolve = scenePass.renderTarget.resolveDepthBuffer;
-  const baseDepthStore = scenePass.renderTarget.storeMultisampledDepthBuffer;
-  let paintSurface;
-  const paintball = new Paintball({
+  const foamBlaster = new FoamBlaster({
     scene, controller: controllerManager, cameraSystem, canvas: renderer.domElement,
     selectCamera, notice: showNotice, blocked: () => mapSystem.isFullMapOpen || split.drawn,
     playingActivity: () => golf.active || fishing.active,
     onWalkChange: () => renderControlHints(controllerManager.activeMode),
-    readSurface: (camera, sight, range) => {
-      if (paintSurface === undefined) paintSurface = createPaintSurfaceReader(renderer, scenePass.renderTarget.depthTexture);
-      return paintSurface?.sample(camera, sight, range);
-    },
     loadSurfaces: (x, z, reach) => {
       for (const dx of [-reach, reach]) for (const dz of [-reach, reach]) lawnsOf(lawnSquareKey(x + dx, z + dz));
     },
@@ -3071,13 +3063,13 @@ async function initApp() {
         audioSystem.setEnabled(!audioSystem.enabled);
         break;
       case 'KeyP':
-        paintball.toggle();
+        foamBlaster.toggle();
         break;
       case 'KeyJ':
-        paintball.fire();
+        foamBlaster.fire();
         break;
       case 'KeyR':
-        if (paintball.reload()) break;
+        if (foamBlaster.reload()) break;
         carRadio.tune(e.shiftKey ? -1 : 1);
         break;
       case 'KeyB':
@@ -3560,7 +3552,7 @@ async function initApp() {
       swingFoci[1] = split.drawn ? split.second?.cm.entities.person.position : null;
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
-    paintball.prepareMovement();
+    foamBlaster.prepareMovement();
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
     {
       const cm = controllerManager, look = cm.carLook;
@@ -3609,7 +3601,7 @@ async function initApp() {
       waterSplash.update(dt, cameraSystem.camera);
     }
     cameraSystem.update(dt, elapsed);
-    paintball.update(dt);
+    foamBlaster.update(dt);
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
@@ -3853,13 +3845,7 @@ async function initApp() {
       ]);
       moonPart.made.update(cameraSystem.camera);
       starsPart.made.update(cameraSystem.camera, starsAt(cameraSystem.camera));
-    } else {
-      const readPaintSurface = Boolean(paintball.pendingShot && paintball.readSurface);
-      scenePass.renderTarget.resolveDepthBuffer = baseDepthResolve || readPaintSurface;
-      scenePass.renderTarget.storeMultisampledDepthBuffer = baseDepthStore || readPaintSurface;
-      renderPipeline.render();
-      paintball.afterRender();
-    }
+    } else renderPipeline.render();
     gpuTime.end();
     mark('render');
     prof.n++;
@@ -4080,7 +4066,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); paintball.dispose(); paintSurface?.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); foamBlaster.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
