@@ -1238,8 +1238,9 @@ async function initApp() {
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
-  // Delivery Rush: stop the car on Main Street to pick up an order (delivery-rush.js)
-  const delivery = new DeliveryRush({ cm: controllerManager, notice: (t, secs) => showNotice(t, secs) });
+  // Delivery Rush: stop the car on Main Street to pick up an order and drive it to its drop-off (delivery-rush.js)
+  const delivery = new DeliveryRush({ cm: controllerManager, notice: (t, secs) => showNotice(t, secs),
+    setRoute: (to) => { mapSystem.waypoint = to; } });
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
