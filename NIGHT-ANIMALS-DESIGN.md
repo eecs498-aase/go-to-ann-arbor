@@ -11,7 +11,10 @@ Hackathon 3 design, EECS 498, Dec 10 2026. This replaces the zombie design of th
 - On foot at night the player carries a paintball gun (put away by day). A click on the city (a
   click, not a drag, so the orbit camera still works) or the **Y** key fires a paintball along the
   view in a visible arc. A raccoon is chased off by 3 hits: it turns tail, runs and is gone.
-- The top line counts animals chased off. Each animal about is a dot on the minimap.
+- The top line reads "Animals chased off 4 · Gun level 1 · Hearts 3". Each animal about is a dot on
+  the minimap: yellow-green for a raccoon, a bigger orange one for a coyote, a bigger red one for the bear.
+- An animal that reaches the player bites ("A raccoon bit you") and runs off; at 0 of 3 hearts a
+  panel shows the count, the best and Restart.
 - By day none come out, and any still about run off and vanish.
 
 ## Where it hooks in
@@ -49,7 +52,7 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | raccoon | 3 | 0.55 m, 0.28 m | 2.0 | 1 heart | grey-brown, dark eye mask, ringed tail |
 | 2 | coyote | 9 | 0.95 m, 0.58 m | 2.8 | 1 heart | tan-grey, tall legs, bushy dark-tipped tail |
-| 3 | black bear (final boss) | many | about 1.6 m, 0.9 m | slow, short charge | 2 hearts | black, tan muzzle |
+| 3 | black bear (final boss) | 30 | 1.6 m, 0.9 m | 1.3, a 4.2 charge inside 8 m | 2 hearts | black, tan muzzle |
 
 - At 5 chased off the gun goes to tier 2 with the notice "Paintball gun upgraded". After that new
   animals are about half raccoons and half coyotes; raccoons already out stay. One tier 2 ball
@@ -61,7 +64,8 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 
 - `update()` starts with a cheap check: not night, nothing about, nothing in the air, return.
 - New animals only at night and on foot (`cm.activeMode === 'person'`), never while golfing or
-  fishing. Waves grow slowly with the count chased off. Cap 12 about, 6 on a phone.
+  fishing. Waves grow slowly: 2 about at first, one more for each 3 chased off, a new one every
+  2.5 to 5 s while there is room. Cap 12 about, 6 on a phone.
 - Not night: none new; those about run off and vanish within about 2 s.
 - In a car, on a bike, flying or paddling: animals keep coming at the player's position, none new
   come out, and the gun is foot only.
@@ -72,21 +76,22 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 - [x] 2. Paintball gun: click or Y fires an arcing ball; key hint added
 - [x] 3. 3 hits chases a raccoon off; HUD count
 - [x] 3b. Required: every animal about is a dot on the minimap, bigger and a different colour for a coyote
-- [ ] 4. Paint splats on the ground and paint on hit animals, capped
-- [ ] 5. Several animals with a cap, growing waves, running off at sunrise, none by day
-- [ ] 5b. Gun upgrade at 5 chased off, and coyotes mixed in; tier in the HUD
-- [ ] 6. Bites: an animal that reaches the player takes a heart; at zero a panel with score, best and Restart
-- [ ] 7. A crosshair while the gun is out (the HUD's own `i-locate` icon)
+- [x] 4. Paint splats on the ground and paint on hit animals, capped
+- [x] 5. Several animals with a cap, growing waves, running off at sunrise, none by day
+- [x] 5b. Gun upgrade at 5 chased off, and coyotes mixed in; tier in the HUD
+- [x] 6. Bites: an animal that reaches the player takes a heart; at zero a panel with score, best and Restart
+- [x] 7. A crosshair while the gun is out (the HUD's own `i-locate` icon)
 - [ ] 8. Sounds only if the game's sound helper makes it trivial
-- [ ] 9. Last, only if time allows: the black bear. Otherwise it stays the next step.
+- [x] 9. Last, only if time allows: the black bear. Otherwise it stays the next step.
 
-Steps 1 to 3b were first built with zombies and are being moved to the animal bodies in the next
-commit.
+Steps 1 to 3b were first built with zombies, then moved to the animal bodies. Sound (step 8) is
+next: main.js's audioSystem.cue('thud', place, loudness) could give a splat for little work.
 
 ## Out of scope
 
 Other animals beyond the table, multiplayer, pointer lock, downloaded assets, changes to map data
-or the three.js copies, refactors of existing code. Wall splats only if cheap.
+or the three.js copies, refactors of existing code. Wall splats were left out: the game has no
+ray test against walls, so splats land on the ground and on the animals only.
 
 ## How it is tested
 
