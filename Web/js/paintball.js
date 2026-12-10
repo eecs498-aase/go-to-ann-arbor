@@ -211,6 +211,8 @@ export class Paintball {
     this.tracer.position.copy(start).lerp(end, 0.5);
     this.tracer.quaternion.setFromUnitVectors(UP, delta.divideScalar(length));
     this.tracer.scale.y = length;
+    // The city disables automatic scene-wide matrix updates.
+    this.tracer.updateMatrixWorld();
     this.tracer.material.color.setHex(color);
     this.tracer.visible = true;
     this.shotTime = 0.065;
