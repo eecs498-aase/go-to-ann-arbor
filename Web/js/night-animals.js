@@ -17,8 +17,13 @@ const ANIMALS = [
   { level: 1, kind: 'raccoon', name: 'Raccoons', hp: 3, speed: 2.0, len: 0.55, shoulder: 0.28, girth: 0.2, head: 0.13, snout: 0.07,
     ear: 0.045, tail: 0.3, tailR: 0.05, coat: 0x6f665c, belly: 0x8d857a, dark: 0x1b1a19, light: 0xd9d4cb, mask: true, rings: true, gait: 7.5 },
   { level: 2, kind: 'coyote', name: 'Coyotes', hp: 9, speed: 2.8, len: 0.95, shoulder: 0.58, girth: 0.26, head: 0.15, snout: 0.15,
-    ear: 0.09, tail: 0.38, tailR: 0.06, coat: 0x9c8466, belly: 0xc9b89c, dark: 0x3b3128, light: 0xe2d8c6, mask: false, rings: false, gait: 5.2 }
+    ear: 0.09, tail: 0.38, tailR: 0.06, coat: 0x9c8466, belly: 0xc9b89c, dark: 0x3b3128, light: 0xe2d8c6, mask: false, rings: false, gait: 5.2 },
+  // the rare one: a black bear, one a night once enough are chased off; a slow walk and a short charge when close
+  { level: 3, kind: 'black bear', name: 'Black bear', hp: 30, speed: 1.3, charge: 4.2, bite: 2, len: 1.6, shoulder: 0.9, girth: 0.46, head: 0.24,
+    snout: 0.11, ear: 0.07, tail: 0.1, tailR: 0.06, coat: 0x161412, belly: 0x1f1c19, dark: 0x0c0b0a, light: 0xb08a5a, muzzle: 0xb08a5a,
+    mask: false, rings: false, gait: 3.2, boss: true }
 ];
+const BOSS_AT = 15; // chased off in a night before the bear comes
 // the paintball gun by tier: defeats to reach it, damage a ball, shots a second, its paint
 const GUN = [
   { kills: 0, damage: 1, rate: 4, paint: 0xff2f9a },
@@ -73,7 +78,7 @@ function buildAnimal(a) {
   head.position.set(0, bodyY + R * 0.45 + (a.level > 1 ? 0.12 : 0), L * 0.52);
   g.add(head);
   part(geos.ball, mat(a.coat), a.head, a.head * 0.85, a.head, 0, 0, 0, head);
-  const snout = part(geos.cone, mat(a.coat), a.head * 0.45, a.snout + a.head * 0.4, a.head * 0.45, 0, -a.head * 0.2, a.head * 0.7 + a.snout * 0.4, head);
+  const snout = part(geos.cone, mat(a.muzzle || a.coat), a.head * 0.45, a.snout + a.head * 0.4, a.head * 0.45, 0, -a.head * 0.2, a.head * 0.7 + a.snout * 0.4, head);
   snout.rotation.x = Math.PI / 2;
   part(geos.ball, mat(a.dark), 0.018, 0.016, 0.016, 0, -a.head * 0.2, a.head * 0.85 + a.snout * 0.95, head); // nose
   if (a.mask) part(geos.ball, mat(a.dark), a.head * 1.02, a.head * 0.32, a.head * 0.8, 0, a.head * 0.12, a.head * 0.3, head);
@@ -129,6 +134,7 @@ export class NightAnimals {
     this.safe = 0; // a moment after a bite before the next can land
     this.over = false;
     this.best = Number(load('nightAnimalsBest')) || 0;
+    this.bossDone = false; // the bear comes once a night
     this.build();
     this.listen();
     this.debugHandle();
@@ -260,6 +266,7 @@ export class NightAnimals {
       an.fleeing = 0.001;
       this.score++;
       log(`[night animals] chased off a ${an.a.kind} (${this.score})`);
+      if (an.a.boss) { this.endRound(true); return; }
       const next = GUN[this.tier];
       if (next && this.score >= next.kills) {
         this.tier++;
@@ -295,12 +302,13 @@ export class NightAnimals {
     this.tier = 1;
     this.safe = 1.5;
     this.spawnIn = 2;
+    this.bossDone = false;
     this.panel.classList.remove('show');
   }
 
   update(dt) {
     const night = !!this.isNight();
-    if (night !== this.night) { this.night = night; this.onChange?.(); }
+    if (night !== this.night) { this.night = night; if (night) this.bossDone = false; this.onChange?.(); }
     // by day with nothing about and nothing in the air: nothing to do
     if (!night && !this.list.length && !this.balls.length) {
       if (this.group.visible) { this.group.visible = false; this.line.classList.remove('show'); this.aim.classList.remove('show'); }
@@ -314,6 +322,11 @@ export class NightAnimals {
     this.safe -= dt;
     if (night && onFoot && !this.busy() && !this.over) {
       this.spawnIn -= dt;
+      if (!this.bossDone && this.score >= BOSS_AT) {
+        this.bossDone = true;
+        this.spawnNear(28, 3);
+        this.notice?.('A black bear has wandered into town', 3);
+      }
       if (this.spawnIn <= 0 && this.list.length < this.wanted()) { this.spawnNear(undefined, this.nextLevel()); this.spawnIn = 2.5 + Math.random() * 2.5; }
     }
     this.moveBalls(dt);
@@ -344,7 +357,7 @@ export class NightAnimals {
         an.wobble += dt;
         // a scurry: dashes and pauses, weaving a little
         const dash = 0.6 + 0.4 * Math.sin(an.wobble * 1.7) * Math.sin(an.wobble * 0.6 + 1);
-        speed = d > 0.7 ? an.speed * Math.max(0.2, dash) : 0;
+        speed = d > 0.7 ? (a.charge && d < 8 ? a.charge : an.speed * Math.max(0.2, dash)) : 0;
         // close enough on foot: a bite, and it runs off
         if (d < a.len * 0.5 + 0.45 && this.cm.activeMode === 'person' && this.safe <= 0) this.bite(an);
         const want = Math.atan2(dx, dz) + Math.sin(an.wobble * 1.1) * 0.3;
@@ -441,6 +454,8 @@ export class NightAnimals {
       get level2() { return about(2); },
       get level1Alive() { return about(1); },
       get level2Alive() { return about(2); },
+      get bossAlive() { return about(3); },
+      spawnBoss(d = 12) { self.bossDone = true; return self.spawnNear(d, 3) ? self.list.length - 1 : -1; },
       get minimapDots() { return self.mapDots; },
       get balls() { return self.balls.length; },
       debug() {
