@@ -82,6 +82,7 @@
   </script>
   <script type="module" src="./js/main.js"></script>
   <link rel="stylesheet" href="./css/style.css?v=20261031-titlebar" />
+  <link rel="stylesheet" href="./css/paintball.css" />
 </head>
 <body>
   <!-- Icon sprite (24 × 24 stroke icons, drawn in currentColor) -->
@@ -174,6 +175,9 @@
       </button>
       <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
+      </button>
+      <button id="btn-paintball" class="tool-btn" type="button" aria-label="Paintball" aria-pressed="false" title="Equip paintball on foot [P]">
+        <span class="paintball-icon" aria-hidden="true"></span><span class="tool-label">Paintball</span>
       </button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
@@ -464,5 +468,12 @@
     </div>
   </section>
 
+  <div id="paintball-reticle" hidden aria-hidden="true"></div>
+  <section id="paintball-hud" hidden aria-label="Paintball controls">
+    <span class="paintball-counter"><span data-ammo>6 / 6</span> paintballs</span>
+    <button type="button" class="paintball-reload">Reload <kbd>R</kbd></button>
+    <small>Drag to aim · Click or tap to fire <kbd>J</kbd></small>
+    <span class="paintball-status" role="status"></span>
+  </section>
 </body>
 </html>
