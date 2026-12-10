@@ -1,3 +1,4 @@
+import { PLAYER_LOOK, CharacterAccessories } from './character-look.js';
 import { BIKE_OFF_DV, carBikeGroup, bikeOnCar } from './car-bikes.js';
 import { carCargoGroup } from './car-cargo.js';
 import { carDecorGroup, TREE_OFF_DV } from './holidays.js';
@@ -256,8 +257,6 @@ const TRAIN_STEP_DOWN = 3;
 const CHUTE_HEIGHT = 7;
 // The helicopter's ceiling: high enough for a long skydive (about half a minute of free fall); audio-sources.js has it too
 const HELI_CEILING = 1500;
-// The player as they look on foot, on the bike and in the kayak alike (pedestrians.js: the seed dresses them)
-const PLAYER_LOOK = { seed: 4.2, scale: 1.0, girth: 1.02, hair: 0.18 };
 
 // White wireless earbuds in the player's ears while their music plays (radio.js): in the head bone's space (+Y up the
 // head, +Z the face, PersonRig.headPosition), a glossy bud in each ear with its short stem hanging down toward the jaw
@@ -550,7 +549,12 @@ function createGoBluePlateTexture() {
 }
 
 class ThirdPersonControllerManager {
-  constructor(scene, colliders = []) {
+  constructor(scene, colliders = [], characterStyle = null) {
+    this.characterStyle = characterStyle;
+    if (characterStyle) {
+      this.characterAccessories = new CharacterAccessories();
+      scene.add(this.characterAccessories);
+    }
     this.scene = scene;
     this.colliders = colliders;
     this._colliderCells = null; // built on first use, see nearColliders()
@@ -930,7 +934,7 @@ class ThirdPersonControllerManager {
     root.name = 'PlayerPerson';
 
     // One skinned person, posed in world space every frame by its rig (walk, run, turn, jump)
-    const crowd = new PersonCrowd(1, { farDistance: Infinity });
+    const crowd = new PersonCrowd(1, { farDistance: Infinity, style: this.characterStyle });
     crowd.meshes.forEach((m) => this.scene.add(m));
     const rig = new PersonRig({ ...PLAYER_LOOK, armSwing: 1.0 });
 
@@ -1693,7 +1697,7 @@ class ThirdPersonControllerManager {
 
     // Skinned rider (see pedestrians.js), posed every frame with its hands on the grips and feet on the pedals; the
     // helmet rides on its head
-    const riderCrowd = new PersonCrowd(1, { farDistance: Infinity });
+    const riderCrowd = new PersonCrowd(1, { farDistance: Infinity, style: this.characterStyle });
     riderCrowd.meshes.forEach((m) => this.scene.add(m));
     const riderRig = new PersonRig(PLAYER_LOOK); // the player themselves, as dressed on foot
     const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), helmetMat);
@@ -2063,7 +2067,7 @@ class ThirdPersonControllerManager {
     tiltPivot.add(pedalBoat);
 
     // The paddler (see pedestrians.js), sitting in the cockpit with their hands on the shaft
-    const paddlerCrowd = new PersonCrowd(1, { farDistance: Infinity });
+    const paddlerCrowd = new PersonCrowd(1, { farDistance: Infinity, style: this.characterStyle });
     paddlerCrowd.meshes.forEach((m) => this.scene.add(m));
     const paddlerRig = new PersonRig(PLAYER_LOOK);
 
@@ -3325,6 +3329,17 @@ class ThirdPersonControllerManager {
         k.earbuds.visible = false;
         if (k.paddlerCrowd.updates > 2) k._paddlerHidden = true;
       }
+    }
+    if (this.characterAccessories) {
+      const ridingBike = this.activeMode === 'cyclist';
+      const paddling = this.activeMode === 'kayak';
+      const car = this.entities.car;
+      const ridingMotorbike = this.activeMode === 'car' && car?.riderPose;
+      const personVisible = p && !p._charHidden && !p.onBus && (!p.riding || ridingMotorbike);
+      const rig = ridingBike ? b?.riderRig : paddling ? k?.paddlerRig : personVisible ? p.rig : null;
+      const helmet = ridingBike || (ridingMotorbike && car.riderMesh?.isMesh) || (b?._thrown && p?.fallen);
+      if (rig) this.characterAccessories.place(rig, this.characterStyle.look, helmet);
+      else this.characterAccessories.visible = false;
     }
   }
 
