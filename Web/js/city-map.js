@@ -1,3 +1,4 @@
+import { drawQuestMarker } from './quest-markers.js';
 import { GEO } from './city-geodata.js';
 import {
   ROADS,
@@ -738,6 +739,9 @@ class CityMapSystem {
     if (needle) needle.setAttribute('transform', `rotate(${-GRID_BEARING} 22 22)`);
 
     this.modal = document.getElementById('fullmap-modal');
+    this.modal?.addEventListener('keydown', (event) => {
+      if (event.key === 'Tab') event.stopPropagation();
+    });
     this.fullCanvas = document.getElementById('fullmap-canvas');
     this.fullCanvasWrap = document.getElementById('fullmap-canvas-wrap');
     this.fullCtx = this.fullCanvas ? this.fullCanvas.getContext('2d') : null;
@@ -771,6 +775,8 @@ class CityMapSystem {
     this.textWidths = new Map();
     // No GPS route until a teleport sets one; Clear route on the full map takes it away
     this.waypoint = null;
+    this.questMarkers = [];
+    this.questGuide = null;
 
     // Street names measured before the web font arrived would be spaced for the fallback font: measure & draw again
     if (document.fonts) {
@@ -793,7 +799,7 @@ class CityMapSystem {
     const fullIslandBtn = document.getElementById('map-view-all');
     this.clearRouteBtn = document.getElementById('map-clear-route');
     this.clearRouteBtn?.addEventListener('click', () => {
-      this.waypoint = null;
+      this.clearNavigation();
       this.renderFullMap();
     });
 
@@ -908,8 +914,9 @@ class CityMapSystem {
         if (this.cursor.on) this.showCursor(false);
         if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
           const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
+          const quest = this.questMarkerAt(mx, my, rect.width, rect.height);
           if (this.elHoverInfo) {
-            this.elHoverInfo.textContent = `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
+            this.elHoverInfo.textContent = quest ? `${quest.title} · Select quest` : `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
             delete this.elHoverInfo.dataset.place;
           }
         }
@@ -1080,8 +1087,55 @@ class CityMapSystem {
     else if (this.onTeleport) this.onTeleport(best.x, best.z);
   }
 
+  setQuestMarkers(markers, guideId) {
+    this.questMarkers = markers;
+    this.questGuide = markers.find((marker) => marker.id === guideId) || null;
+    if (this.isFullMapOpen) this.queueFullMap();
+  }
+
+  clearNavigation() {
+    if (this.waypoint) this.waypoint = null;
+    else this.onClearQuestRoute?.();
+  }
+
+  focusQuestMarker(id) {
+    const marker = this.questMarkers.find((item) => item.id === id);
+    if (!marker || !this.isFullMapOpen) return;
+    this.viewZoom = Math.max(this.viewZoom, 0.75);
+    const { w } = this.fullSize();
+    this.viewCenterX = marker.x - (w <= 600 ? w * 0.19 / this.viewZoom : 0);
+    this.viewCenterZ = marker.z;
+    this.renderFullMap();
+  }
+
+  questMarkerAt(mx, my, w, h) {
+    let hit = null;
+    let distance = 19;
+    for (const marker of this.questMarkers) {
+      const x = (marker.x - this.viewCenterX) * this.viewZoom + w / 2;
+      const y = (marker.z - this.viewCenterZ) * this.viewZoom + h / 2;
+      const d = Math.hypot(mx - x, my - y);
+      if (d < distance || (d === distance && marker.tracked)) { hit = marker; distance = d; }
+    }
+    return hit;
+  }
+
+  drawQuestMarkers(ctx, toX, toY, markers, radius) {
+    // Draw the tracked icon last if pins overlap.
+    for (const tracked of [false, true]) {
+      for (const marker of markers) {
+        if (marker.tracked === tracked) drawQuestMarker(ctx, toX(marker.x), toY(marker.z), marker, radius);
+      }
+    }
+  }
+
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
+    const quest = this.questMarkerAt(mx, my, w, h);
+    if (quest) {
+      this.onQuestSelect?.(quest.id, false, true);
+      return;
+    }
     let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
     // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water)
     const r = 12 / this.viewZoom;
@@ -1151,8 +1205,8 @@ class CityMapSystem {
       const wPos = this.clampToTown(this.screenToWorld(c.x, c.y, w, h));
       this.waypoint = { x: wPos.x, z: wPos.z, name: getLocationLabel(wPos.x, wPos.z) };
       changed = true;
-    } else if (clear && this.waypoint) {
-      this.waypoint = null;
+    } else if (clear && (this.waypoint || this.questGuide)) {
+      this.clearNavigation();
       changed = true;
     }
     if (go) {
@@ -1168,7 +1222,9 @@ class CityMapSystem {
     }
     if (changed) this.queueFullMap();
     const at = this.screenToWorld(c.x, c.y, w, h);
-    this.cursorPlace = getLocationLabel(at.x, at.z);
+    const quest = this.questMarkerAt(c.x, c.y, w, h);
+    this.cursorPlace = quest?.title || getLocationLabel(at.x, at.z);
+    this.cursorOverQuest = Boolean(quest);
     this.drawCursorHint();
   }
 
@@ -1193,7 +1249,8 @@ class CityMapSystem {
     if (!el || !this.cursor.on) return;
     const place = this.cursorPlace || '';
     // (written again when the route is set or cleared, as Y's part comes and goes with it)
-    const key = `${place}|${this.waypoint ? 1 : 0}`;
+    const hasRoute = Boolean(this.waypoint || this.questGuide);
+    const key = `${place}|${hasRoute}|${this.cursorOverQuest}`;
     if (!force && el.dataset.place === key) return;
     el.dataset.place = key;
     el.replaceChildren(place);
@@ -1202,9 +1259,10 @@ class CityMapSystem {
       if (!g) return;
       el.append(' · ', g, ` ${text}`);
     };
-    part(BUTTON.A, 'teleport here');
+    part(BUTTON.A, this.cursorOverQuest ? 'select quest' : 'teleport here');
+    part(BUTTON.RIGHT, 'quests');
     part(BUTTON.X, 'set route');
-    if (this.waypoint) part(BUTTON.Y, 'clear route');
+    if (hasRoute) part(BUTTON.Y, 'clear route');
     part(STICK.RIGHT, 'pan');
     const zoomIn = glyph(TRIGGER.RT), zoomOut = glyph(TRIGGER.LT);
     if (zoomIn && zoomOut) el.append(' · ', zoomOut, ' ', zoomIn, ' zoom');
@@ -1222,6 +1280,7 @@ class CityMapSystem {
   toggleFullMap(open) {
     this.isFullMapOpen = Boolean(open);
     if (!this.isFullMapOpen) {
+      this.modal?.querySelector('#map-quests :focus')?.blur();
       this.cancelPan();
       // the search field gives the keys and the controller back to the game (an engine may keep a hidden field focused)
       this.elSearchInput?.blur();
@@ -1254,8 +1313,10 @@ class CityMapSystem {
         this.showCursor(true);
         if (this.elCursor) this.elCursor.style.transform = `translate(${this.cursor.x}px, ${this.cursor.y}px)`;
         this.cursorPlace = getLocationLabel(this.viewCenterX, this.viewCenterZ);
+        this.cursorOverQuest = false;
         this.drawCursorHint(true);
       } else if (this.elHoverInfo) {
+        document.getElementById('close-fullmap-btn')?.focus({ preventScroll: true });
         this.elHoverInfo.textContent = this.hoverDefault;
         delete this.elHoverInfo.dataset.place;
       }
@@ -1563,14 +1624,14 @@ class CityMapSystem {
 
   // The GPS route along the streets for a player at (x, z) (`r`: this map, or another player's radar): found again
   // when the waypoint changes or the player has gone 15 m from where it was last found, from the player otherwise
-  routeFor(r, x, z) {
+  routeFor(r, x, z, waypoint) {
     const c = r.route;
-    if (c && c.waypoint === this.waypoint && Math.hypot(x - c.x, z - c.z) < 15) {
+    if (c && c.waypoint === waypoint && Math.hypot(x - c.x, z - c.z) < 15) {
       c.pts[0].x = x;
       c.pts[0].z = z;
       return c.pts;
     }
-    r.route = { waypoint: this.waypoint, x, z, pts: findRoute(x, z, this.waypoint.x, this.waypoint.z) };
+    r.route = { waypoint, x, z, pts: findRoute(x, z, waypoint.x, waypoint.z) };
     return r.route.pts;
   }
 
@@ -1693,12 +1754,12 @@ class CityMapSystem {
       }
     }
 
-    // GPS route to the active waypoint
-    if (this.waypoint) {
-      const wx = toX(this.waypoint.x);
-      const wy = toY(this.waypoint.z);
-      drawRoute(ctx, this.routeFor(r, px, pz), toX, toY, 3);
-      drawWaypoint(ctx, wx, wy, 4.5);
+    // Quest guidance belongs to the primary player. Manual waypoints take priority.
+    const tracked = r === this ? this.questMarkers.find((marker) => marker.tracked) : null;
+    const route = this.waypoint || (r === this ? this.questGuide : null);
+    if (route && (route === this.waypoint || Math.hypot(px - route.x, pz - route.z) >= 25)) {
+      drawRoute(ctx, this.routeFor(r, px, pz, route), toX, toY, 3);
+      if (route === this.waypoint) drawWaypoint(ctx, toX(route.x), toY(route.z), 4.5);
     }
 
     // Landmark blips
@@ -1725,6 +1786,9 @@ class CityMapSystem {
     for (const site of this.workSites || []) {
       const sx = toX(site.x), sy = toY(site.z);
       if (Math.abs(sx) < w * 0.48 && Math.abs(sy) < h * 0.48) drawWorkSign(ctx, sx, sy, 5);
+    }
+    if (tracked && Math.abs(toX(tracked.x)) < w * 0.46 && Math.abs(toY(tracked.z)) < h * 0.46) {
+      this.drawQuestMarkers(ctx, toX, toY, [tracked], 6);
     }
     // the cruiser after the player: on the radar's edge when it's farther than the radar shows
     if (this.pursuer) {
@@ -1780,7 +1844,7 @@ class CityMapSystem {
 
   renderFullMap() {
     if (this.fullQueued) { clearTimeout(this.fullQueued); this.fullQueued = 0; }
-    this.clearRouteBtn?.classList.toggle('hidden', !this.waypoint);
+    this.clearRouteBtn?.classList.toggle('hidden', !this.waypoint && !this.questGuide);
     if (!this.fullCtx || !this.fullCanvas || !this.isFullMapOpen) return;
     const ctx = this.fullCtx;
     const dpr = this.fullDpr || 1;
@@ -1844,14 +1908,12 @@ class CityMapSystem {
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
 
-    // GPS route on the full map
-    if (this.waypoint) {
-      const wx = toX(this.waypoint.x);
-      const wy = toY(this.waypoint.z);
-      drawRoute(ctx, this.routeFor(this, ent.position.x, ent.position.z), toX, toY, 4);
-      drawWaypoint(ctx, wx, wy, 7);
+    // Keep quest markers visible at the destination after the route line ends.
+    const route = this.waypoint || this.questGuide;
+    if (route && (route === this.waypoint || Math.hypot(ent.position.x - route.x, ent.position.z - route.z) >= 25)) {
+      drawRoute(ctx, this.routeFor(this, ent.position.x, ent.position.z, route), toX, toY, 4);
+      if (route === this.waypoint) drawWaypoint(ctx, toX(route.x), toY(route.z), 7);
     }
-
 
     // Road work: an orange diamond at each closed block
     for (const site of this.workSites || []) {
@@ -1861,6 +1923,8 @@ class CityMapSystem {
     if (this.pursuer) drawPolice(ctx, toX(this.pursuer.x), toY(this.pursuer.z), 5);
     if (this.policeHeli) drawPoliceHeli(ctx, toX(this.policeHeli.x), toY(this.policeHeli.z), 6);
 
+
+    this.drawQuestMarkers(ctx, toX, toY, this.questMarkers, 12);
 
     // Live Player Blip & Heading Arrow, with a slow pulse to find it at a glance
     const px = toX(ent.position.x);
