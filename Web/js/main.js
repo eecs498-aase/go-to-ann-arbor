@@ -65,6 +65,7 @@ import { LIFT } from './ground-lifts.js';
 import { buildCascades, CASCADE_START } from './cascades.js';
 import { buildRiverPeople } from './river-people.js';
 import { buildAnimals } from './animals.js';
+import { buildDog } from './dog.js';
 import { buildBandShell } from './band-shell.js';
 import { buildRestrooms } from './restrooms.js';
 import { buildDraftedHouses } from './drafted-houses.js';
@@ -840,9 +841,11 @@ async function initApp() {
   // Lamp: Ann Arbor's animals, near the player only; never anyone's obstacle (animals.js)
   // (none on the Xbox, where they're never shown: an empty part, so their models and shaders aren't made there at all)
   const animalsPart = live.keep('animals', () => cityPart((g) => (XBOX ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/deer.js'] });
+  // One static dog at its own sidewalk spot beside the default player start; dog interactions and movement come later.
+  const dogPart = live.keep('dog', () => cityPart((g) => buildDog(g)), { inputs: [heights], from: ['js/dog.js'] });
   // the rooms behind the shopfronts' glass, near the player: furniture and people (shop-interiors.js)
   const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
-  const parts = [rigsPart, specialsPart, shopRoomsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
+  const parts = [rigsPart, specialsPart, shopRoomsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, dogPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
   for (const part of parts) {
     scene.add(part.group);
     cullAlso(part.culled);
@@ -1112,6 +1115,9 @@ async function initApp() {
     // in the Argo Cascades' channel just above its first drop, facing down it (cascades.js)
     kayak: { ...CASCADE_START }
   };
+  // On the east sidewalk of Main St, just ahead of the default car start on William so the dog is in the opening view;
+  // independent of saved player positions.
+  const DOG_START = { x: -16, z: 218, heading: -Math.PI / 2 };
 
   // Fly's start: the player's flying machine is that parked helicopter (its spot stands empty while it's theirs, and a
   // plane taken before goes back to its own spot), at rest on the apron
@@ -1208,6 +1214,9 @@ async function initApp() {
       if (saved.riverTaken >= 0) riverPeoplePart.made.take?.(saved.riverTaken);
     }
   } catch { /* Missing or unavailable storage does not prevent playing. */ }
+
+  // Place the dog at its own fixed sidewalk spot beside the default player spawn.
+  dogPart.made.placeAt(DOG_START.x, DOG_START.z, DOG_START.heading);
 
   function savePlayerState() {
     try {
