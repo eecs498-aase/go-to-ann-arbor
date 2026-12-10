@@ -1245,6 +1245,13 @@ async function initApp() {
     questScene.bag.visible = quest.stage === 'searching';
     controllerManager.keysSuspended = false;
   };
+  const chooseAnswer = (event) => {
+    if (event.key !== '1' && event.key !== '2') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) offer.close(event.key === '1' ? 'yes' : 'no');
+  };
+  offer.addEventListener('keydown', chooseAnswer);
   offer.addEventListener('close', answerOffer);
   function interactWithStudentOrBag(position) {
     quest.interact(position);
@@ -4056,7 +4063,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { offer.removeEventListener('close', answerOffer); if (offer.open) offer.close();
+    dispose() { offer.removeEventListener('keydown', chooseAnswer); offer.removeEventListener('close', answerOffer); if (offer.open) offer.close();
       questScene.crowd.meshes.forEach(m => m.removeFromParent()); questScene.pin.removeFromParent(); questScene.bag.removeFromParent();
       stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });

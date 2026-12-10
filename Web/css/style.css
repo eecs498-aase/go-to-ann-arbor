@@ -1831,15 +1831,41 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
 
 #backpack-offer {
-  max-width: min(24rem, 85vw);
-  padding: 1.25rem;
-  border: 1px solid #ffffff45;
-  border-radius: 12px;
-  background: #202729;
+  position: fixed;
+  inset: auto 0 max(1.5rem, env(safe-area-inset-bottom)) 0;
+  margin: 0 auto;
+  width: min(46rem, calc(100% - 2rem));
+  max-width: none;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid #ffffff50;
+  border-radius: 16px;
+  background: #182022f5;
+  box-shadow: 0 6px 28px #0005;
   color: white;
-  font: inherit;
 }
-#backpack-offer p { margin: 0 0 1rem; }
-#backpack-offer button { padding: .5rem 1.4rem; border: 0; border-radius: 6px; font: inherit; cursor: pointer; }
-#backpack-offer button[value=yes] { background: #ffcb05; }
-#backpack-offer::backdrop { background: #1118; }
+#backpack-offer form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem clamp(1rem, 4vw, 3rem);
+  align-items: center;
+}
+#backpack-question {
+  grid-row: span 2;
+  font: 500 clamp(1rem, 2vw, 1.25rem)/1.45 system-ui, sans-serif;
+}
+#backpack-offer button {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-width: 5.5rem;
+  min-height: 2.75rem;
+  padding: .45rem .85rem;
+  border: 1px solid #ffffff50;
+  border-radius: 8px;
+  background: #303a3d;
+  color: white;
+  font: 600 1rem system-ui, sans-serif;
+}
+#backpack-offer button[value=yes] { background: #ffcb05; color: #242015; }
+#backpack-offer kbd { opacity: .8; font: inherit; }
+#backpack-offer::backdrop { background: #1115; }
