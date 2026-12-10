@@ -1787,6 +1787,31 @@ body.split .split-divider {
 .golf-line.swinging .golf-meter { opacity: 1; }
 body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 
+/* Kerrytown Night Run (night-run.js): the clock top centre, under the toolbar's row, with what it is over it and the
+   gate to go for under it; the next gate's tag over the view, amber as its posts */
+.nightrun-hud {
+  position: fixed; left: 50%; top: 74px; transform: translateX(-50%); z-index: 6; pointer-events: none;
+  display: none; flex-direction: column; align-items: center; gap: 2px;
+  color: #fff; font: 700 15px/1.2 system-ui, sans-serif; text-align: center; white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.75), 0 0 18px rgba(0, 0, 0, 0.5);
+}
+.nightrun-hud.show { display: flex; }
+.nightrun-title { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; }
+.nightrun-clock { font-size: 46px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.nightrun-hud[data-phase="countdown"] .nightrun-clock { font-size: 64px; color: #ffb21e; }
+.nightrun-hud[data-phase="finished"] .nightrun-title { color: #ffb21e; opacity: 1; }
+.nightrun-hud[data-phase="void"] .nightrun-title { color: #ff5a4f; opacity: 1; }
+.nightrun-hud[data-phase="void"] .nightrun-clock { font-size: 30px; }
+.nightrun-tag {
+  position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; transform: translate(-50%, -100%);
+  display: none; flex-direction: column; align-items: center; gap: 2px; color: #ffb21e;
+  font: 700 15px system-ui, -apple-system, sans-serif; white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 8px rgba(0, 0, 0, 0.5);
+}
+.nightrun-tag svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)); }
+body.touch-enabled .nightrun-hud { top: 64px; }
+body.touch-enabled .nightrun-clock { font-size: 34px; }
+
 /* Lamp: chased by a cruiser (city-map.js setPursuer): the radar's edge flashes red and blue */
 #minimap-card.chased { animation: chase-flash 0.5s steps(1, end) infinite; }
 @keyframes chase-flash {

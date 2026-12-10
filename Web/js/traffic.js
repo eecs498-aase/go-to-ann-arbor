@@ -4037,7 +4037,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // of the road, on the sidewalk, and through a crosswalk with someone in it
   const watch = { edge: null, s: 0, lane: -1, over: 0, speeding: false, against: 0, againstDone: false, walk: 0, walkDone: false, passed: new WeakSet() };
   function watchDriving(dt) {
-    if (!player.active || player.mode !== 'car' || player.police || player.rail) { watch.edge = null; watch.over = watch.against = watch.walk = 0; return; }
+    // (Lamp: nor while a Night Run is on, night-run.js: its lap's speed, lights and lines aren't put on the record)
+    if (!player.active || player.mode !== 'car' || player.police || player.rail || player.eventRun) { watch.edge = null; watch.over = watch.against = watch.walk = 0; return; }
     const sp = Math.hypot(player.vx, player.vz), mph = sp / 0.44704;
     const hx = player.vx / (sp || 1), hz = player.vz / (sp || 1);
     // speeding: once for each stretch of it, at its worst (on the record only: offence)
@@ -4145,7 +4146,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         // (it sees the speeding, on the record now even with nobody else about, but speeding alone isn't worth
         // going after them for: it's the nearest cruiser when they do something worse, dispatch)
         const limit = speedLimitAt(player.x, player.z, Math.atan2(player.vx, player.vz));
-        if (limit && mph > limit + 10 && !player.siren && !watch.speeding) {
+        if (limit && mph > limit + 10 && !player.siren && !player.eventRun && !watch.speeding) {
           offence('speed', `${Math.round(mph)} in a ${limit}`, mph - limit, false, 0);
           watch.speeding = true;
         }
@@ -4708,6 +4709,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     },
     // the clock traffic goes by, for the frame's to go on from when the game's code runs again (main.js)
     get clock() { return clock; },
+    // Lamp: a Night Run on or over (night-run.js): while it's on, the player's driving isn't watched for the road's rules
+    // (watchDriving, the speed trap's radar); a crash or knocking someone down still counts
+    setEventRun(on) { player.eventRun = !!on; },
     offence: (kind, detail = null) => offence(kind, detail, 0, null, kind === 'fixture' ? 0 : 2),
     crowdStats: pedestrianSystem.stats,
     setPedestrianHitListener: (fn) => pedestrianSystem.setHitListener((x, z, speed, who = 0, ...rest) => {
