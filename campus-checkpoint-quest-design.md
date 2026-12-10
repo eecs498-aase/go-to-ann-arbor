@@ -30,3 +30,15 @@ Serve `Web/` with `python3 -m http.server 8000 --directory Web` and open [localh
 1. Start the tour. Confirm six numbered pins appear, **Show on Map** centers on East Quad, and the current minimap pin matches Alex’s position. Select a pin and confirm it opens its clue.
 2. Complete all six activities, using the pins to navigate. At each stop, verify the matching pin becomes checked and the HUD and minimap point to the next guide. Try a wrong answer, an out-of-order visit, and arrival by teleport. Verify progress advances only after the right activity.
 3. Complete the final recap and confirm the message, checked route, and cleared active marker. Test keyboard activation, restart and reload behavior, and check DevTools for quest errors.
+
+## Campus bike time trial
+
+**Start Bike Trial** puts the player on a bike at the starting line near East Quad. A short countdown ends with **Go**, which starts the timer and reveals the course. The proposed route follows East University Avenue south, turns east onto Hill Street, and finishes northbound on Church Street. Verify the route and gate clearances in Chrome before finalizing placement.
+
+- **Map.** Numbered bike checkpoints appear on the full map and the next gate appears on the minimap only during the timed run. The next gate is highlighted, and cleared gates show checkmarks. Bike markers use a distinct style from the walking tour. **Course Map** centers the map on the route while the timer keeps running.
+- **Ride-through gates.** Place visible arches across the riding path with an arrow showing the required direction. A checkpoint counts when the bike crosses the plane of the next numbered gate, between its posts and below its crossbar, in the arrow’s direction. Riding around, over, or backward through a gate gives no credit. The HUD shows elapsed time and gates cleared.
+- **Finish and retry.** Crossing the last gate stops the clock, clears the course markers, and shows the finish time and personal best. Save the best valid time locally. **Cancel Trial**, teleporting, or switching out of cycling ends the run without recording a time. **Retry** returns the bike to the start.
+
+**Implementation.** Use shared checkpoint coordinates and headings for the 3D gates and map pins. Compare the bike’s previous and current positions to detect a gate crossing even if it passes through the opening between frames.
+
+**Chrome acceptance checks.** Confirm bike pins are absent before **Go**, then follow the map and ride through every gate. Confirm the next gate updates after each valid crossing. Ride around a post, cross backward, skip a gate, and try teleporting mid-run. Verify each case gives no checkpoint credit. Finish twice, reload, and confirm the faster time persists and bike pins disappear when the run ends.
