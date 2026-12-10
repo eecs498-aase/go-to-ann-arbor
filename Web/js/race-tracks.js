@@ -26,3 +26,31 @@ export const RACE_TRACKS = [
       [-22.3, 111.9, 20.5],
     ] },
 ];
+
+// --- gate geometry (pure: no browser, so check-routes-style tests can run it in node) -----------------------------------
+// A track's gates: each one's centre, the way it is driven through (from the gate before it, the first from the start
+// line) and half its width. The gate stands across that way.
+export function gateFrames(track) {
+  const n = track.checkpoints.length;
+  const g = { n, x: new Float32Array(n), z: new Float32Array(n), fx: new Float32Array(n), fz: new Float32Array(n), half: new Float32Array(n), heading: new Float32Array(n) };
+  let px = track.start.x, pz = track.start.z;
+  for (let i = 0; i < n; i++) {
+    const [x, z, w] = track.checkpoints[i];
+    const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz) || 1;
+    g.x[i] = x; g.z[i] = z; g.fx[i] = dx / d; g.fz[i] = dz / d; g.half[i] = w / 2; g.heading[i] = Math.atan2(dx, dz);
+    px = x; pz = z;
+  }
+  return g;
+}
+
+// Did the car, moving from (x0, z0) to (x1, z1) in one frame, go through gate i the right way and between its pylons?
+// The segment is tested against the gate's line, so a fast car that is on one side one frame and the other the next still
+// counts. Returns how far along the step it crossed (0 to 1), or -1.
+export function crossesGate(g, i, x0, z0, x1, z1) {
+  const s0 = (x0 - g.x[i]) * g.fx[i] + (z0 - g.z[i]) * g.fz[i];
+  const s1 = (x1 - g.x[i]) * g.fx[i] + (z1 - g.z[i]) * g.fz[i];
+  if (!(s0 < 0 && s1 >= 0)) return -1;
+  const t = s0 / (s0 - s1);
+  const lateral = (x0 + (x1 - x0) * t - g.x[i]) * g.fz[i] - (z0 + (z1 - z0) * t - g.z[i]) * g.fx[i];
+  return Math.abs(lateral) <= g.half[i] ? t : -1;
+}

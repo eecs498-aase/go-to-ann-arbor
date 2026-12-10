@@ -2,7 +2,7 @@
 // race in an NPC-free copy of the city. RacePlay follows golf-play.js's pattern: made with the scene, the controllers and
 // the camera, asked for each frame (`update`), `active` while a race is on, `quit()` to end it. The state is 'idle' until
 // a race begins (the steps after this one add the circle, the prompt and the race itself).
-import { RACE_TRACKS } from './race-tracks.js';
+import { RACE_TRACKS, gateFrames, crossesGate } from './race-tracks.js';
 import { RaceFx } from './race-fx.js';
 import { RaceHud } from './race-hud.js';
 import { groundHeight } from './terrain.js';
@@ -38,6 +38,9 @@ export class RacePlay {
     this.saved = null; // free roam as it was when the race began (enter, leave)
     this.frozen = null; // the game's snapshot() from then: what a close mid-race saves, so the race car is never kept as theirs
     this.track = null; // the race on
+    // the race itself: gates, the car's last place, which gate is next, the lap, the clock (nothing here is allocated per frame)
+    this.g = null; this.next = 0; this.lap = 1; this.t0 = 0; this.tEnd = 0; this.lapStart = 0; this.lapTimes = []; this.hudAt = 0;
+    this.px = 0; this.pz = 0; this.hasPrev = false; this.count = 0; this.shownCount = -1;
     this.t = 0; // s since the state began
     this.asked = null; // the track the prompt is open for
     this.dismissed = false; // the prompt was answered in this circle: not asked again until the player has left it
@@ -123,7 +126,71 @@ export class RacePlay {
       if (this.t >= FADE + 0.05) { this.restore(); this.state = 'ending'; this.t = 0; this.hud.fade(false); }
     } else if (this.state === 'ending') {
       if (this.t >= FADE) { this.state = 'idle'; this.t = 0; this.track = null; this.frozen = null; this.onChange?.(); }
-    } else if (pad && pad.pressed & BUTTON.B) this.exit(); // (temporary: the pause menu replaces it, step 14)
+    } else {
+      if (this.state === 'grid') this.countdown(dt);
+      else if (this.state === 'racing') this.drive(dt);
+      this.readout(false);
+      if (pad && pad.pressed & BUTTON.B) this.exit(); // (temporary: the pause menu replaces it, step 14)
+    }
+  }
+
+  // 3, 2, 1, GO with the car held on the line (controllers.js raceHold); the clock starts at GO
+  countdown(dt) {
+    this.count -= dt;
+    const n = Math.ceil(this.count);
+    if (n !== this.shownCount && n > 0) { this.shownCount = n; this.notice(String(n), 1); }
+    if (this.count <= 0) {
+      this.cm.raceHold = false;
+      this.state = 'racing';
+      this.t0 = this.lapStart = performance.now();
+      this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hasPrev = false;
+      this.fx.showGates(0, 1 < this.g.n ? 1 : -1, RACE_DEV.debug);
+      this.notice('GO!', 1);
+      log(`[race] GO: ${this.track.name}, ${this.lapsOf(this.track)} laps, ${this.g.n} gates a lap`);
+    }
+  }
+
+  // racing: the car's step this frame against the next gate (the segment test: a fast car that is before it one frame and
+  // past it the next still counts). The gates are passed in order: crossing a later one counts for nothing. A lap ends at
+  // the finish gate, the last of the list; the last lap's ends the race
+  drive(dt) {
+    const car = this.cm.entities.car, x = car.position.x, z = car.position.z, g = this.g, i = this.next;
+    if (this.hasPrev) {
+      const t = crossesGate(g, i, this.px, this.pz, x, z);
+      if (t >= 0) this.passed(i, performance.now() - (1 - t) * dt * 1000);
+    }
+    this.px = x; this.pz = z; this.hasPrev = true;
+  }
+
+  passed(i, at) {
+    const g = this.g, laps = this.lapsOf(this.track);
+    if (RACE_DEV.debug) log(`[race] gate ${i + 1}/${g.n} lap ${this.lap}/${laps} at ${((at - this.t0) / 1000).toFixed(2)} s`);
+    if (i < g.n - 1) { this.next = i + 1; this.fx.showGates(this.next, this.next + 1 < g.n ? this.next + 1 : this.lap < laps ? 0 : -1, RACE_DEV.debug); return; }
+    // the finish gate: the lap is done
+    this.lapTimes.push(at - this.lapStart);
+    this.lapStart = at;
+    if (this.lap >= laps) {
+      this.tEnd = at;
+      this.state = 'finished';
+      this.fx.showGates(-1, -1, RACE_DEV.debug);
+      log(`[race] FINISH ${((at - this.t0) / 1000).toFixed(2)} s, laps ${this.lapTimes.map((l) => (l / 1000).toFixed(2)).join(' ')}`);
+      this.notice('FINISH', 3);
+      return;
+    }
+    this.lap++; this.next = 0;
+    this.fx.showGates(0, g.n > 1 ? 1 : -1, RACE_DEV.debug);
+    this.notice(`LAP ${this.lap}`, 1.5);
+  }
+
+  // the readout, at most 30 times a second (and only the texts that changed are written: race-hud.js)
+  readout(force) {
+    const now = performance.now();
+    if (!force && now - this.hudAt < 33) return;
+    this.hudAt = now;
+    const ms = this.state === 'racing' ? now - this.t0 : this.state === 'finished' ? this.tEnd - this.t0 : 0;
+    const car = this.cm.entities.car, finished = this.state === 'finished';
+    this.hud.setRace(finished ? this.lapsOf(this.track) : this.lap, this.lapsOf(this.track), ms, Math.round(Math.abs(car.speed) * 2.237),
+      finished ? this.g.n : this.next, this.g.n);
   }
 
   // Free roam saved, the NPC systems suspended, the player put in the race car on the start line
@@ -148,6 +215,14 @@ export class RacePlay {
     b.teleport(track.start.x, track.start.z, track.start.heading);
     car.speed = 0;
     this.hud.setRacing(true);
+    // the gates, the car held on the line, and 3-2-1
+    this.g = gateFrames(track);
+    this.fx.buildGates(this.g, this.g.n - 1);
+    this.fx.showGates(-1, -1, RACE_DEV.debug);
+    cm.raceHold = true;
+    this.count = 3.99; this.shownCount = -1;
+    this.hud.showRace(true);
+    this.readout(true);
   }
 
   // Free roam back as it was: NPCs, their own car (or the one they took), their own place beside the circle
@@ -157,6 +232,9 @@ export class RacePlay {
     this.saved = null;
     document.body.classList.remove('racing');
     this.hud.setRacing(false);
+    this.hud.showRace(false);
+    this.fx.clearGates();
+    cm.raceHold = false;
     b.npcs(false);
     // the car they had (a taken one or their own) in place of the race car, wherever it stood
     if (cm.activeMode !== 'car') b.selectMode('car');

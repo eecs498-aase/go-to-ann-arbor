@@ -1850,3 +1850,12 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 #race-fade.now { transition: none; }
 body.racing .hud, body.racing #mode-popover, body.racing #camera-popover, body.racing #radio-popover { display: none !important; }
 @media (prefers-reduced-motion: reduce) { #race-fade { transition-duration: 0.01s; } }
+
+/* Street Races: the race readout (race-hud.js): plain text for now, the underground look comes later */
+#race-hud { display: none; position: fixed; top: 14px; left: 0; right: 0; z-index: 55; pointer-events: none;
+  flex-direction: column; align-items: center; gap: 4px; color: #fff; text-align: center;
+  font: 700 16px/1.2 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.08em; text-shadow: 0 1px 3px #000, 0 0 10px #000; }
+#race-hud.show { display: flex; }
+#race-hud .race-time { font-size: 38px; font-style: italic; color: #ffcb05; }
+#race-hud .race-speed { position: fixed; right: 18px; bottom: 18px; font-size: 30px; font-style: italic; }
+#race-hud .race-lap { color: #19d9ff; }

@@ -3358,7 +3358,7 @@ class ThirdPersonControllerManager {
     if (this.activeMode === 'car') {
       this._motoThrow = 0;
       const c = this.entities.car, px = c.position.x, pz = c.position.z, py = c.position.y;
-      this.updateCar(dt, elapsed);
+      if (this.raceHold) { c.speed = 0; c.vx = 0; c.vz = 0; } else this.updateCar(dt, elapsed); // races: held on the grid until GO (race-play.js)
       this.pools?.trap(c, px, py, pz, dt);
       if (this._motoThrow) this.throwMotoRider(this._motoThrow);
     } else if (this.activeMode === 'cyclist') {
