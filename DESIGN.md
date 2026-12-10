@@ -29,13 +29,15 @@ The nozzle's physics effect is deliberately exaggerated for fun: it should visib
 
 ### Existing files to change
 
-- `Web/js/special-vehicles.js` — define the firetruck as a special vehicle, including its model, handling, and nozzle mount.
-- `Web/js/controllers.js` — drive the nozzle from the `Z`/left-trigger input and apply the resulting recoil acceleration to the player vehicle.
-- `Web/js/traffic.js` — let active traffic vehicles receive the water stream's force.
-- `Web/js/pedestrian-system.js` — let active pedestrians receive the water stream's force.
-- `Web/js/main.js` — create, update, and connect the water-cannon system to the game simulation.
-- `Web/js/water-splash.js` — render water impacts and spray emitted by the nozzle.
+- `Web/index.html` — add a sixth HUD vehicle-mode option for the firetruck, labelled with the `6` shortcut.
+- `Web/js/main.js` — hook `Digit6` to firetruck selection, move the current camera shortcut as needed, and create, update, and connect the water-cannon system to the game simulation.
+- `Web/js/special-vehicles.js` — add the firetruck's procedural model asset, large red appearance, forward-facing nozzle mount, heavyweight handling, and special-vehicle logic.
+- `Web/js/controllers.js` — use the car physics engine for the firetruck, tune its slower acceleration, drive the nozzle from the `Z`/left-trigger input, and apply recoil acceleration.
+- `Web/js/trees.js` — make water-hit trees uproot and be displaced while keeping the instanced tree field and its colliders consistent.
+- `Web/js/traffic.js` — integrate water forces with active traffic vehicles if their existing physics-object interface is insufficient.
+- `Web/js/pedestrian-system.js` — integrate water forces with active pedestrians if their existing physics-object interface is insufficient.
+- `Web/js/water-splash.js` — reuse or extend the existing water-impact and spray rendering where appropriate.
 
 ### New files to add
 
-- `Web/js/firetruck-water.js` — own water-stream intersection tests, force application to simulation objects, and recoil-force calculation.
+- `Web/js/firetruck-water.js` — own the nozzle's 40-metre water-stream geometry and visuals, intersection tests, force application to simulation objects, and recoil-force calculation.
