@@ -64,81 +64,6 @@ and any constraints discovered in the current code. A short implementation
 note in the Stage 1 PR/commit should point to that update. This stage may be
 folded into Stage 1 if the interfaces are already unambiguous.
 
-### Stage 0 research record (2026-12-10)
-
-The special-car seam is unambiguous. Stage 1 will add `firetruck` entries to
-`SPECIALS`, `SPECIAL_HANDLING`, `SPECIAL_REVERSE`, and `PAINTS` in
-`Web/js/special-vehicles.js`; add its branch to `createSpecialEntity()`; and
-retain its named `THREE.Group` nozzle mount in the returned entity as
-`nozzleMount`. `ThirdPersonControllerManager.createCarEntity()` already routes
-every `SPECIALS` kind through `createSpecialEntity()`, `restyleCar()` accepts
-such a kind and preserves its world pose, and `updateCar()` calls
-`stepSpecial()` after vehicle motion and wheel pose. `stripCar()` must also
-clear `nozzleMount` and any firetruck-only action state. `enterOrExit()` treats
-the active car normally, while `main.js` saves `carLook` and the car entity
-with the general player state, so no special save format is needed.
-
-`main.js` should make `6` call the same `restyleCar()`-based active-car path
-used by the existing mode choices, rather than add a second persistent entity.
-That preserves the established `F` exit/re-entry and save ownership model.
-The displaced camera-number dispatch and labels are in `Web/index.html` and
-the keyboard/HUD handling in `Web/js/main.js`; Stage 1 must update both in one
-change.
-
-Initial owning constants:
-
-| Owner | Constants / initial values |
-| --- | --- |
-| `special-vehicles.js` | Firetruck collider half-size `[1.45, 5.2]` m; mass `15000` kg; speed `25` m/s; acceleration `1.8` m/s²; power-speed `7` m/s; brake `5.8` m/s²; grip `6.3`; cornering `5.8`; wheelbase `6.0` m; steer `4.6`; reverse `3` m/s. `FIRETRUCK_NOZZLE = { position: [0, 2.35, 4.95], direction: [0, -0.055, 1] }` is in the vehicle-local +z-forward frame. |
-| new `firetruck-water.js` | `MAX_RANGE = 40` m, `STREAM_RADIUS = 0.55` m, `STREAM_SAMPLES = 20`, near/far visual radii `0.16/0.045` m, impact mist pool `96`, `MAX_DT = 1/20` s, per-target cooldown `0.18` s, car impulse cap `2.4` m/s, pedestrian impulse cap `7.5` m/s (including `3.2` m/s upward), tree uproot threshold `0.72` normalized stream exposure, and recoil acceleration `0.42` m/s² opposite the nozzle direction. |
-
-The water module remains independent of simulation modules: it receives
-`createFiretruckWater(scene, targets)`, where `targets.query(origin, direction,
-range, radius)` returns lightweight candidate records and records expose only
-an `applyWaterForce(hit)` callback. This is a small read-only target registry,
-not a shared simulation array. It is necessary because there is no common
-motion API: `traffic.js` owns traffic velocity in `cars` and its private
-`shove()`/`writeTrafficVelocity()` path; `pedestrian-system.js` owns its
-private ragdoll state in `peds` and `knockBy()`; and parked cars are exposed by
-the controller's collider query as `collider.parked` and activated with
-`parkedCars.wake(car)`.
-
-Stage 3 will add these narrow adapters rather than let water mutate internals:
-
-* `trafficSystem.applyWaterForce(vehicle, hit)` in `traffic.js`, using the
-  existing velocity/road-constrained knock path (`v.vx`, `v.vz`, `shove()` and
-  suspension reaction); its candidates come from the already public
-  `trafficSystem.cars`.
-* `pedestrianSystem.applyWaterForce(pedestrian, hit)` in
-  `pedestrian-system.js`, sharing `knockBy()`/ragdoll recovery semantics; its
-  candidates come from the existing public `trafficSystem.peds`.
-* A `main.js` parked-car adapter which updates `collider.parked.vx/vz/w` with
-  mass-scaled capped impulse and calls `parkedCars.wake()`. Candidates come
-  from `controllerManager.nearColliders()` and are de-duplicated by car.
-* A `main.js` tree adapter for `collider.knock.kind === 'tree'`, backed by a
-  small `createKnockdowns().applyWaterForce(collider, hit)` addition in
-  `knockdowns.js`. It will mark the existing collider down and use its existing
-  `pose`, `onFall`, and `onLie` path, which already removes the upright tree
-  from collision and creates the fallen-tree collider. Champion/fixed trees
-  remain excluded by `obstacleBox()`.
-
-The frame order is: controller movement (`controllerManager.update()`, whose
-car update finishes `stepSpecial()`), then `firetruckWater.update()` using
-`nozzleMount.getWorldPosition()` and `getWorldDirection()` after its matrix is
-current, then parked-body stepping/collider refresh, then traffic and
-pedestrian updates. Water force writes must happen before those target systems
-step, and recoil must be applied once to the active car's velocity state after
-controller movement, never once per hit. The water visual must hide/reset when
-the active mode is not the firetruck, on `F` exit, and on feature recreation.
-
-Relevant constraints discovered: terrain height is available through
-`groundHeight()` in `terrain.js`; hydrant water is an existing bounded pooled
-effect in `hydrant-spray.js` but is not suitable as a vehicle stream; tree
-instances are streamed, so target discovery must use live colliders rather
-than all tree sites; and neither traffic nor parked cars should be teleported.
-All per-frame queries must be capped to the 40 m corridor and must use the
-cooldown above to avoid repeated impulses at low frame rates.
-
 ## Stage 1 — Truck visual, HUD, and spawning
 
 **User-compliance checkpoint 1:** The HUD shows a sixth Firetruck option;
@@ -148,6 +73,23 @@ or show a new control yet.
 **Files:** `Web/index.html`, `Web/js/main.js`, `Web/js/special-vehicles.js`,
 `Web/js/controllers.js`; update camera shortcut labels/handlers displaced by
 the new `6` shortcut.
+
+**Implementation guidance:** Add `firetruck` to `SPECIALS`, `SPECIAL_HANDLING`,
+`SPECIAL_REVERSE`, and `PAINTS` in `special-vehicles.js`, then add its branch
+to `createSpecialEntity()`. Use collider half-size `[1.45, 5.2]` m, mass
+`15000` kg, speed `25` m/s, acceleration `1.8` m/s², power-speed `7` m/s,
+brake `5.8` m/s², grip `6.3`, cornering `5.8`, wheelbase `6.0` m, steer `4.6`,
+and reverse `3` m/s. Preserve a named `THREE.Group` as `nozzleMount`, at local
+`FIRETRUCK_NOZZLE = { position: [0, 2.35, 4.95], direction: [0, -0.055, 1] }`
+in the vehicle's +z-forward frame.
+
+`ThirdPersonControllerManager.createCarEntity()` already sends every
+`SPECIALS` kind to `createSpecialEntity()`, and `restyleCar()` retains the car's
+world pose. Clear `nozzleMount` and firetruck-only action state in
+`stripCar()`. Make `6` use the existing active-car `restyleCar()` path rather
+than add a persistent entity: `enterOrExit()` and `main.js`'s general
+`carLook`/car-entity save state then preserve normal `F` exit, re-entry, and
+reload behavior without a firetruck-specific save format.
 
 1. Add an accessible Firetruck button to both applicable vehicle-mode UIs,
    labelled `Firetruck` and `6`. Use the existing vehicle icon or add a small
@@ -198,6 +140,24 @@ isolation, before it affects the world.
 `Web/js/touch-controls.js` as required, and `Web/index.html` only if a visible
 touch control/control hint needs markup.
 
+**Implementation guidance:** Own stream constants in `firetruck-water.js`:
+`MAX_RANGE = 40` m, `STREAM_RADIUS = 0.55` m, `STREAM_SAMPLES = 20`, near/far
+visual radii `0.16/0.045` m, impact-mist pool `96`, `MAX_DT = 1/20` s, and
+recoil acceleration `0.42` m/s² opposite the nozzle direction. Use
+`groundHeight()` from `terrain.js` for ground termination. The bounded pooled
+hydrant effect in `hydrant-spray.js` is useful reference material but is not a
+vehicle-stream implementation.
+
+The module contract is `createFiretruckWater(scene, targets)` and its
+deterministic update receives the world nozzle pose. Place its `main.js` call
+after `controllerManager.update()` (whose car update has completed
+`stepSpecial()`), derive pose from `nozzleMount.getWorldPosition()` and
+`getWorldDirection()`, and apply the one returned recoil acceleration to the
+active car velocity state. Run it before parked-body stepping and
+`trafficSystem.update()` so later stages can write forces before their target
+systems step. Hide/reset it outside an active firetruck, on `F` exit, and on
+feature recreation.
+
 1. Add a firetruck-only action state driven by `KeyZ` and the left trigger;
    ensure it is ignored outside a firetruck, while typing, and while the map
    is open. Add keyboard/gamepad/touch control hints using the project's
@@ -239,6 +199,33 @@ objects, and uproots/displaces trees.
 `Web/js/controllers.js`, `Web/js/traffic.js`, `Web/js/pedestrian-system.js`,
 `Web/js/trees.js`, plus the existing parked-car/knockdown module(s) identified
 in Stage 0.
+
+**Implementation guidance:** `targets` is a small read-only registry, not a
+shared simulation array: `targets.query(origin, direction, range, radius)`
+returns lightweight candidate records that expose only `applyWaterForce(hit)`.
+This is required because traffic, pedestrians, parked cars, and trees do not
+share a motion API. Keep its 40 m corridor query bounded and use a
+per-target cooldown of `0.18` s; cap car impulse at `2.4` m/s, pedestrian
+impulse at `7.5` m/s (including `3.2` m/s upward), and tree exposure at the
+`0.72` uproot threshold. Tree discovery must use live colliders rather than
+all tree sites because tree instances stream in and out.
+
+Add narrow adapters rather than mutate simulation internals:
+
+* `trafficSystem.applyWaterForce(vehicle, hit)` in `traffic.js`, using its
+  private `v.vx`/`v.vz`, `shove()`, and suspension path; candidates come from
+  the existing public `trafficSystem.cars`.
+* `pedestrianSystem.applyWaterForce(pedestrian, hit)` in
+  `pedestrian-system.js`, reusing `knockBy()`/ragdoll recovery; candidates come
+  from public `trafficSystem.peds`.
+* A `main.js` parked-car adapter which changes `collider.parked.vx/vz/w` with
+  mass-scaled impulse and calls `parkedCars.wake()`; query
+  `controllerManager.nearColliders()` and de-duplicate cars.
+* A `main.js` tree adapter for `collider.knock.kind === 'tree'`, backed by a
+  `createKnockdowns().applyWaterForce(collider, hit)` addition in
+  `knockdowns.js`. Reuse its `pose`, `onFall`, and `onLie` path to remove the
+  upright collider and establish the fallen-tree collider. Fixed/champion trees
+  are already excluded by `obstacleBox()`.
 
 1. Give the nozzle a broad-phase target query limited to the 40 m stream
    corridor, then exact segment/capsule tests. Process only visible/active
