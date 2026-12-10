@@ -26,7 +26,7 @@ Hackathon 3 design, EECS 498, Dec 10 2026. This replaces the zombie design of th
 | night test | `lightingSystem.lookId === 'midnight'`, as main.js already uses for the night sounds |
 | `Web/js/city-map.js` | a dot per animal on the minimap, drawn where the police cruiser's dot is (`drawAnimal`) |
 | `Web/css/style.css` | `.animals-line`, copying the `.golf-line` look |
-| helpers reused | `groundHeight` (terrain.js), `showNotice` (main.js), `save`/`load` (lamp-game.js), `TOUCH_DEVICE` (device-tier.js) |
+| helpers reused | the walking ground `cm.getGroundHeight(x, z, 'person')` (controllers.js, roads and decks), `groundHeight` (terrain.js) as a fallback, `showNotice` (main.js), `save`/`load` (lamp-game.js), `TOUCH_DEVICE` (device-tier.js) |
 
 Bodies are built in code from low-poly three.js shapes (body, head, snout, ears, four legs on hip
 and shoulder pivots for a run cycle, tail). No textures, no downloaded models.
@@ -65,7 +65,8 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 - `update()` starts with a cheap check: not night, nothing about, nothing in the air, return.
 - New animals only at night and on foot (`cm.activeMode === 'person'`), never while golfing or
   fishing. Waves grow slowly: 2 about at first, one more for each 3 chased off, a new one every
-  2.5 to 5 s while there is room. Cap 12 about, 6 on a phone.
+  2.5 to 5 s while there is room. Cap 12 about, 6 on a touch device (`TOUCH_DEVICE` in device-tier.js: phones and tablets,
+  an iPad included, and a Mac with a touch screen).
 - Not night: none new; those about run off and vanish within about 2 s.
 - In a car, on a bike, flying or paddling: animals keep coming at the player's position, none new
   come out, and the gun is foot only.
@@ -81,11 +82,11 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 - [x] 5b. Gun upgrade at 5 chased off, and coyotes mixed in; tier in the HUD
 - [x] 6. Bites: an animal that reaches the player takes a heart; at zero a panel with score, best and Restart
 - [x] 7. A crosshair while the gun is out (the HUD's own `i-locate` icon)
-- [ ] 8. Sounds only if the game's sound helper makes it trivial
+- [x] 8. Sound: a soft thud where a ball bursts, from the game's own `audioSystem.cue('thud', ...)`
 - [x] 9. Last, only if time allows: the black bear. Otherwise it stays the next step.
 
-Steps 1 to 3b were first built with zombies, then moved to the animal bodies. Sound (step 8) is
-next: main.js's audioSystem.cue('thud', place, loudness) could give a splat for little work.
+Steps 1 to 3b were first built with zombies, then moved to the animal bodies. No groan or
+growl was added: the game has no animal sound to reuse.
 
 ## Out of scope
 

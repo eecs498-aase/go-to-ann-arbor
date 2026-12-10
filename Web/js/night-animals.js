@@ -111,7 +111,8 @@ function buildAnimal(a) {
 }
 
 export class NightAnimals {
-  constructor({ scene, cm, cameraSystem, canvas, notice, isNight, setTime, busy, onChange }) {
+  constructor({ scene, cm, cameraSystem, canvas, notice, isNight, setTime, busy, onChange, cue }) {
+    this.cue = cue;
     this.scene = scene;
     this.cm = cm;
     this.cameraSystem = cameraSystem;
@@ -181,10 +182,13 @@ export class NightAnimals {
   // a click that isn't a drag fires toward where it was; the fire key fires straight along the view
   listen() {
     const ac = this.listening = new AbortController(), opt = { signal: ac.signal };
+    // (one pointer's press at a time: a second finger down, as in a pinch, is no click)
     let down = null;
-    this.canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) down = { x: e.clientX, y: e.clientY, t: performance.now() }; }, opt);
+    this.canvas.addEventListener('pointerdown', (e) => {
+      down = down || e.button !== 0 ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+    }, opt);
     window.addEventListener('pointerup', (e) => {
-      if (!down || e.button !== 0) return;
+      if (!down || e.button !== 0 || e.pointerId !== down.id) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), held = performance.now() - down.t;
       down = null;
       if (moved > 6 || held > 400 || !this.gunOut()) return;
@@ -242,6 +246,7 @@ export class NightAnimals {
     const an = { a, x, z, yaw: 0, hp: a.hp, phase: Math.random() * 6, wobble: Math.random() * 10, fleeing: 0, size: 1,
       speed: a.speed * (0.85 + Math.random() * 0.3), body };
     body.group.position.set(x, this.ground(x, z), z);
+    an.gy = body.group.position.y;
     this.group.add(body.group);
     this.list.push(an);
     log(`[night animals] a ${a.kind} came out at ${x.toFixed(0)}, ${z.toFixed(0)}`);
@@ -371,7 +376,8 @@ export class NightAnimals {
       b.legs[0].rotation.x = b.legs[3].rotation.x = s * swing;
       b.legs[1].rotation.x = b.legs[2].rotation.x = -s * swing;
       b.tail.rotation.y = Math.sin(an.phase * 0.5) * 0.25;
-      b.group.position.set(an.x, this.ground(an.x, an.z) + Math.abs(Math.cos(an.phase)) * 0.03 * swing, an.z);
+      an.gy = this.ground(an.x, an.z);
+      b.group.position.set(an.x, an.gy + Math.abs(Math.cos(an.phase)) * 0.03 * swing, an.z);
       b.group.rotation.y = an.yaw;
       b.group.scale.setScalar(an.size);
     }
@@ -389,7 +395,7 @@ export class NightAnimals {
         b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h;
         for (const an of this.list) {
           if (an.fleeing) continue;
-          const a = an.a, base = this.ground(an.x, an.z);
+          const a = an.a, base = an.gy;
           if (b.y < base || b.y > base + a.shoulder + a.head * 2) continue;
           // the body as a line from tail to head, and the ball near it
           const fx = Math.sin(an.yaw), fz = Math.cos(an.yaw), rx = b.x - an.x, rz = b.z - an.z;
@@ -412,6 +418,8 @@ export class NightAnimals {
 
   // where a ball bursts: on an animal a blob of paint that stays on it, on the ground a splat
   splatted(b, an) {
+    // a soft thud where it bursts (the game's own collision sound, audio-system.js cue)
+    this.cue?.('thud', b, an ? 0.35 : 0.18);
     if (an) {
       const body = an.body.group;
       if (body.children.length > 40) return;
@@ -436,8 +444,8 @@ export class NightAnimals {
     this.splats.instanceColor.needsUpdate = true;
   }
 
-  // the animals' places for the minimap (city-map.js draws a dot for each)
-  dots() { return this.list.filter((an) => !an.fleeing).map((an) => ({ x: an.x, z: an.z, level: an.a.level })); }
+  // the animals for the minimap (city-map.js draws a dot for each not running off): the list itself, not a copy
+  dots() { return this.list; }
 
   debugHandle() {
     const self = this;

@@ -1243,8 +1243,8 @@ async function initApp() {
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // feral animals at night, and the paintball gun on foot (night-animals.js)
   const nightAnimals = new NightAnimals({ scene, cm: controllerManager, cameraSystem, canvas: renderer.domElement, notice: (t, secs) => showNotice(t, secs),
-    isNight: () => lightingSystem.lookId === 'midnight', setTime: (id) => selectTime(id), busy: () => golf.active || fishing.active,
-    onChange: () => renderControlHints(controllerManager.activeMode) });
+    isNight: () => lightingSystem.lookId === 'midnight', setTime: (id) => selectTime(id), busy: () => golf.active || fishing.active || mapSystem.isFullMapOpen,
+    onChange: () => renderControlHints(controllerManager.activeMode), cue: (kind, at, loud) => audioSystem?.cue(kind, at, loud) });
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {

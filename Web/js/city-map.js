@@ -1756,8 +1756,9 @@ class CityMapSystem {
     if (this.animals) {
       let n = 0;
       for (const an of this.animals.dots()) {
+        if (an.fleeing) continue;
         const ax = toX(an.x), ay = toY(an.z);
-        if (Math.abs(ax) < w * 0.48 && Math.abs(ay) < h * 0.48) { drawAnimal(ctx, ax, ay, an.level); n++; }
+        if (Math.abs(ax) < w * 0.48 && Math.abs(ay) < h * 0.48) { drawAnimal(ctx, ax, ay, an.a.level); n++; }
       }
       this.animals.mapDots = n;
     }
