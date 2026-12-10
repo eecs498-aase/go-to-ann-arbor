@@ -137,6 +137,18 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
     return result;
   }
 
+  // Trees take a few bounded hits before going over. Fixed/champion trees have
+  // no knock record, so they are naturally excluded by this narrow adapter.
+  function applyWaterForce(collider, hit) {
+    const item = collider?.knock;
+    if (!item || item.down || item.kind !== 'tree') return false;
+    item.waterExposure = Math.min(1, (item.waterExposure || 0) + Math.max(0, hit.exposure || 0));
+    if (item.waterExposure < 0.72) return false;
+    const dx = hit.direction?.x || 0, dz = hit.direction?.z || 0;
+    const speed = Math.max(giveOf(item, 1500), 9);
+    return Boolean(hit(collider, speed, 1500, dx, dz));
+  }
+
   // Thrown off at about the car's speed, a little up, tumbling about an axis across its path; its centre of mass
   // (a little above its foot) flies as a ball does
   const flying = [];
@@ -245,7 +257,7 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
   }
 
   // what's in the air or still sliding, each with `fly` { x, y, z, vx, vy, vz }, for main.js to see what it hits
-  return { hit, update, flying, get falling() { return falling.length + flying.length; } };
+  return { hit, applyWaterForce, update, flying, get falling() { return falling.length + flying.length; } };
 }
 
 export { createKnockdowns };

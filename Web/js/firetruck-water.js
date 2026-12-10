@@ -9,6 +9,8 @@ const FAR_RADIUS = 0.225;
 const IMPACT_MIST_POOL = 96;
 const MAX_DT = 1 / 20;
 const RECOIL_ACCELERATION = 1.4;
+const TARGET_COOLDOWN = 0.18;
+const MAX_TARGETS_PER_FRAME = 64;
 const clampDt = (dt) => Math.max(0, Math.min(MAX_DT, Number.isFinite(dt) ? dt : 0));
 
 // First terrain crossing along the finite world-space stream. Exported for browser-side geometry checks.
@@ -37,6 +39,18 @@ function aimAtGround(origin, direction, heightAt = groundHeight) {
   return new THREE.Vector3(x - origin.x, heightAt(x, z) - origin.y, z - origin.z).normalize();
 }
 
+// Returns the first point where a finite segment comes within `radius` of a
+// target sphere. The registry uses conservative target radii, making this a
+// stable capsule test without allocating Three.js raycast objects every frame.
+function segmentCapsuleHit(origin, direction, length, target, radius = STREAM_RADIUS) {
+  const dx = direction.x, dy = direction.y, dz = direction.z;
+  const px = target.x - origin.x, py = target.y - origin.y, pz = target.z - origin.z;
+  const along = Math.max(0, Math.min(length, px * dx + py * dy + pz * dz));
+  const ox = px - dx * along, oy = py - dy * along, oz = pz - dz * along;
+  const r = radius + (target.radius || 0.5);
+  return ox * ox + oy * oy + oz * oz <= r * r ? along : -1;
+}
+
 function createFiretruckWater(scene, targets = null) {
   for (const old of scene.children.filter((child) => child.name === 'FiretruckWater')) scene.remove(old);
   const group = new THREE.Group(); group.name = 'FiretruckWater'; group.visible = false; scene.add(group);
@@ -52,6 +66,7 @@ function createFiretruckWater(scene, targets = null) {
   const mist = new THREE.Points(mistGeometry, mistMaterial); mist.frustumCulled = false; group.add(mist);
   const axis = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), direction = new THREE.Vector3(), recoil = { x: 0, z: 0, acceleration: 0 };
   let clock = 0;
+  const hitAt = new WeakMap();
   function update(dt, nozzlePose, active) {
     dt = clampDt(dt); clock += dt;
     if (!active || !nozzlePose?.origin || !nozzlePose?.direction) { group.visible = false; recoil.x = recoil.z = recoil.acceleration = 0; return recoil; }
@@ -66,7 +81,21 @@ function createFiretruckWater(scene, targets = null) {
       mistPositions[o] = hit.x + Math.cos(angle) * radius; mistPositions[o + 1] = hit.y + 0.05 + (i % 7) * 0.045; mistPositions[o + 2] = hit.z + Math.sin(angle) * radius;
     }
     mistGeometry.attributes.position.needsUpdate = true;
-    void targets; // Stage 3 uses this registry; Stage 2 intentionally has no target effects.
+    // Target systems stay private behind a query/apply adapter. A short
+    // cooldown prevents a held stream from repeatedly launching one body.
+    if (targets?.query) {
+      const candidates = targets.query(at, direction, hit.distance, STREAM_RADIUS) || [];
+      let tested = 0;
+      for (const candidate of candidates) {
+        if (tested++ >= MAX_TARGETS_PER_FRAME) break;
+        if (!candidate?.target || typeof candidate.applyWaterForce !== 'function') continue;
+        const distance = segmentCapsuleHit(at, direction, hit.distance, candidate, STREAM_RADIUS);
+        if (distance < 0 || clock - (hitAt.get(candidate.target) ?? -Infinity) < TARGET_COOLDOWN) continue;
+        const falloff = 1 - 0.45 * distance / Math.max(1, hit.distance);
+        candidate.applyWaterForce({ direction, distance, impulse: (candidate.impulse || 2.4) * falloff, exposure: 0.28 * falloff });
+        hitAt.set(candidate.target, clock);
+      }
+    }
     const horizontalDirection = Math.hypot(direction.x, direction.z); recoil.acceleration = RECOIL_ACCELERATION;
     recoil.x = horizontalDirection ? -direction.x / horizontalDirection * recoil.acceleration : 0; recoil.z = horizontalDirection ? -direction.z / horizontalDirection * recoil.acceleration : 0;
     return recoil;
@@ -76,4 +105,4 @@ function createFiretruckWater(scene, targets = null) {
   return { update, reset, dispose, group };
 }
 
-export { MAX_RANGE, STREAM_RADIUS, STREAM_SAMPLES, MAX_DT, RECOIL_ACCELERATION, streamImpact, aimAtGround, createFiretruckWater };
+export { MAX_RANGE, STREAM_RADIUS, STREAM_SAMPLES, MAX_DT, RECOIL_ACCELERATION, streamImpact, aimAtGround, segmentCapsuleHit, createFiretruckWater };

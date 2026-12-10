@@ -761,7 +761,6 @@ async function initApp() {
   }
   // a hydrant knocked off its main gushes water (hydrant-spray.js)
   const hydrantSpray = createHydrantSpray(scene);
-  const firetruckWater = createFiretruckWater(scene, null);
   const firetruckNozzleOrigin = new THREE.Vector3();
   const firetruckNozzleDirection = new THREE.Vector3();
   const skidEffects = createSkidEffects(scene);
@@ -801,6 +800,49 @@ async function initApp() {
     },
     onLie: (it) => layDown(it)
   });
+  // The water cannon sees a deliberately small, read-only view of the world.
+  // Each record owns its force adapter, keeping traffic, pedestrians, parked
+  // cars, and streamed tree colliders out of the renderer/controller module.
+  const firetruckTargets = {
+    query(origin, direction, range, radius) {
+      const out = [], nearby = (x, z, r) => {
+        const dx = x - origin.x, dz = z - origin.z;
+        const along = dx * direction.x + dz * direction.z;
+        const acrossX = dx - direction.x * along, acrossZ = dz - direction.z * along;
+        return along >= -2 && along <= range + 2 && acrossX * acrossX + acrossZ * acrossZ <= (radius + r + 1.5) ** 2;
+      };
+      for (const v of trafficSystem.cars) if (v.edge && nearby(v.x, v.z, v.halfWidth || 1)) {
+        out.push({ target: v, x: v.x, y: groundHeight(v.x, v.z) + 0.8, z: v.z, radius: Math.max(v.halfWidth || 0.9, 1), impulse: 2.4,
+          applyWaterForce: (hit) => trafficSystem.applyWaterForce(v, hit) });
+      }
+      for (const p of trafficSystem.peds) if (p.placed && nearby(p.x, p.z, 0.4)) {
+        out.push({ target: p, x: p.x, y: groundHeight(p.x, p.z) + 0.9, z: p.z, radius: 0.9, impulse: 7.5,
+          applyWaterForce: (hit) => trafficSystem.applyWaterForceToPedestrian(p, hit) });
+      }
+      const seenParked = new Set();
+      for (const c of controllerManager.nearColliders(origin.x, origin.z, range + 3)) {
+        const p = c.parked;
+        if (p && !seenParked.has(p) && nearby(p.x, p.z, p.halfW || 1)) {
+          seenParked.add(p);
+          out.push({ target: p, x: p.x, y: groundHeight(p.x, p.z) + 0.8, z: p.z, radius: Math.max(p.halfW || 0.9, 1), impulse: 2.4,
+            applyWaterForce: (hit) => {
+              const scale = Math.min(1, 1600 / Math.max(800, p.mass || 1600));
+              p.vx += hit.direction.x * hit.impulse * scale;
+              p.vz += hit.direction.z * hit.impulse * scale;
+              p.w += (hit.direction.x * Math.cos(p.yaw) - hit.direction.z * Math.sin(p.yaw)) * hit.impulse * 0.12;
+              parkedCars.wake(p);
+            } });
+        }
+        const tree = c.knock;
+        if (tree?.kind === 'tree' && !tree.down && nearby(tree.x, tree.z, tree.r || 0.3)) {
+          out.push({ target: c, x: tree.x, y: tree.g + tree.height * 0.5, z: tree.z, radius: tree.height * 0.5 + Math.max(0.35, tree.trunk || 0.2), impulse: 0,
+            applyWaterForce: (hit) => knockdowns.applyWaterForce(c, hit) });
+        }
+      }
+      return out;
+    }
+  };
+  const firetruckWater = createFiretruckWater(scene, firetruckTargets);
   // What's been knocked down lies in the way where it fell: a box along it, from its foot the way it fell. A felled tree,
   // its trunk and crown, is a wall; a pole, a lamp post or a signal's mast is a log in the road, driven over with a
   // jolt and stepped over on foot. Traffic stops short of any of them across its lane (stillBodies, below).
