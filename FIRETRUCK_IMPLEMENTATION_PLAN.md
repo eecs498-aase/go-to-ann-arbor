@@ -80,7 +80,7 @@ to `createSpecialEntity()`. Use collider half-size `[1.45, 5.2]` m, mass
 `15000` kg, speed `25` m/s, acceleration `1.8` m/s², power-speed `7` m/s,
 brake `5.8` m/s², grip `6.3`, cornering `5.8`, wheelbase `6.0` m, steer `4.6`,
 and reverse `3` m/s. Preserve a named `THREE.Group` as `nozzleMount`, at local
-`FIRETRUCK_NOZZLE = { position: [0, 2.35, 4.95], direction: [0, -0.055, 1] }`
+`FIRETRUCK_NOZZLE = { position: [0, 3.42, 4.5], direction: [0, -0.055, 1] }`
 in the vehicle's +z-forward frame.
 
 `ThirdPersonControllerManager.createCarEntity()` already sends every

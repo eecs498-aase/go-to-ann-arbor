@@ -61,7 +61,7 @@ const PAINTS = {
 };
 const DK = 0x26282a, CH = 0xdfe2e5, STEEL = 0x55595d, AMBER = 0xf09018, RED = 0xb3141b, LAMP = 0xf3efe0, GL = 0x1b2329;
 // In the vehicle's +z-forward model frame. Stage 2 reads this named mount instead of duplicating body geometry.
-const FIRETRUCK_NOZZLE = { position: [0, 2.35, 4.95], direction: [0, -0.055, 1] };
+const FIRETRUCK_NOZZLE = { position: [0, 3.42, 4.5], direction: [0, -0.055, 1] };
 // a box with its edges and corners rounded (radius `r`)
 const rbox = (w, h, d, r, hex, x, y, z, rx, ry, rz, opt) => piece(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2) * 0.999), hex, x, y, z, rx, ry, rz, opt);
 
@@ -439,9 +439,6 @@ function firetruckBodyGeo() {
   for (const sx of [-1, 1]) p.push(rod([sx * 1.04, 2.9, -3.4], [sx * 1.04, 2.9, 1.4], 0.035, metal, SHINE, 8));
   for (const z of [-2.9, -1.8, -0.7, 0.4]) p.push(rod([-1.04, 2.9, z], [1.04, 2.9, z], 0.025, metal, SHINE, 8));
   for (const x of [-0.55, 0.55]) p.push(cyl(0.28, 0.28, 0.55, 0xd4d7d8, x, 2.86, -1.45, 16, 0, 0, Math.PI / 2, SHINE));
-  p.push(rbox(1.55, 0.1, 0.24, 0.04, dark, 0, 2.72, 3.28));
-  p.push(rbox(0.58, 0.12, 0.19, 0.04, RED, -0.42, 2.79, 3.28, 0, 0, 0, SHINE));
-  p.push(rbox(0.58, 0.12, 0.19, 0.04, 0x2c64c7, 0.42, 2.79, 3.28, 0, 0, 0, SHINE));
   return merge(p);
 }
 function firetruckWheelGeo(side, rear) {
@@ -521,11 +518,19 @@ function createSpecialEntity(look, root, reuseLights, roadWorkMat) {
       root.add(steerPivot);
       wheels.push({ steerPivot, tire, isFront: front });
     }
+    // The large deck gun's supply pipe rises from the middle of the body, bends over the roof, then runs forward.
+    const pipePath = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 2.42, -0.35), new THREE.Vector3(0, 2.72, -0.15),
+      new THREE.Vector3(0, 3.42, 0.35), new THREE.Vector3(0, 3.42, FIRETRUCK_NOZZLE.position[2])
+    ]);
+    const pipe = new THREE.Mesh(new THREE.TubeGeometry(pipePath, 28, 0.17, 12, false), new THREE.MeshStandardNodeMaterial({ color: 0x879097, roughness: 0.32, metalness: 0.85 }));
+    pipe.castShadow = pipe.receiveShadow = true;
+    chassisPivot.add(pipe);
     const nozzleMount = new THREE.Group();
     nozzleMount.name = 'nozzleMount';
     nozzleMount.position.set(...FIRETRUCK_NOZZLE.position);
     nozzleMount.rotation.x = Math.atan2(-FIRETRUCK_NOZZLE.direction[1], FIRETRUCK_NOZZLE.direction[2]);
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.62, 16).rotateX(Math.PI / 2).translate(0, 0, 0.29), new THREE.MeshStandardNodeMaterial({ color: 0x879097, roughness: 0.35, metalness: 0.8 }));
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 1.1, 20).rotateX(Math.PI / 2).translate(0, 0, 0.52), new THREE.MeshStandardNodeMaterial({ color: 0x879097, roughness: 0.35, metalness: 0.8 }));
     nozzle.castShadow = nozzle.receiveShadow = true;
     nozzleMount.add(nozzle);
     chassisPivot.add(nozzleMount);
