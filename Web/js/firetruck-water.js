@@ -40,10 +40,12 @@ function aimAtGround(origin, direction, heightAt = groundHeight) {
 function createFiretruckWater(scene, targets = null) {
   for (const old of scene.children.filter((child) => child.name === 'FiretruckWater')) scene.remove(old);
   const group = new THREE.Group(); group.name = 'FiretruckWater'; group.visible = false; scene.add(group);
-  const streamMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xccecff, emissive: 0x234958, roughness: 0.08, transparent: true, opacity: 0.85, depthWrite: false });
+  // Deliberately opaque and double-sided: a transparent surface disappeared against road and sky from the chase view.
+  // This must read as one continuous, solid water volume from the deck gun to the ground.
+  const streamMaterial = new THREE.MeshBasicNodeMaterial({ color: 0x68d8ff, side: THREE.DoubleSide, fog: false });
   // The water starts narrow at the nozzle and is over five times wider at its far end.
   const stream = new THREE.Mesh(new THREE.CylinderGeometry(FAR_RADIUS, NEAR_RADIUS, 1, 16, 1, true).translate(0, 0.5, 0), streamMaterial);
-  stream.frustumCulled = false; group.add(stream);
+  stream.frustumCulled = false; stream.renderOrder = 4; group.add(stream);
   const mistPositions = new Float32Array(IMPACT_MIST_POOL * 3), mistGeometry = new THREE.BufferGeometry();
   mistGeometry.setAttribute('position', new THREE.BufferAttribute(mistPositions, 3));
   const mistMaterial = new THREE.PointsMaterial({ color: 0xe6f6ff, size: 0.34, transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true });
