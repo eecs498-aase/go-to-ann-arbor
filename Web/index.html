@@ -149,6 +149,8 @@
     <div id="hud-location" class="location" aria-live="off"></div>
     <!-- the quest being followed (quests.js): its name, its type in its colour, what to do now -->
     <div id="hud-quest" class="panel quest-card" aria-live="polite" hidden></div>
+    <!-- the quest's messages, a short log typed in under the card (quests.js say) -->
+    <div id="hud-quest-log" class="quest-log" aria-live="polite"></div>
   </header>
 
   <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->
@@ -222,6 +224,11 @@
 
   <!-- A quest's action front and centre near its glowing door: the interact key and what it does (quests.js) -->
   <button id="quest-prompt" class="quest-prompt" type="button" hidden></button>
+  <!-- On a touch screen in a quest's fight: punch and parry (quest-fight.js) -->
+  <div id="quest-fight-pad" class="quest-fight-pad" hidden>
+    <button id="quest-fight-parry" class="qf-btn qf-parry" type="button">Parry</button>
+    <button id="quest-fight-punch" class="qf-btn qf-punch" type="button">Punch</button>
+  </div>
 
   <!-- A quest's own card: the menu to order from, what was learned at the end (quests.js) -->
   <div id="quest-dialog" class="panel quest-dialog" role="dialog" aria-label="Quest" hidden></div>

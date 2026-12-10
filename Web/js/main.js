@@ -1594,7 +1594,8 @@ async function initApp() {
     onMapInput: (input, dt) => mapSystem.gamepad(input, dt),
     onRadio: (dir) => carRadio.tune(dir),
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell
-    onHorn: () => { if (!mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); },
+    // (in a quest's fight B is the parry, not the horn: quests.js)
+    onHorn: () => { if (mapSystem.isFullMapOpen || quests?.parry()) return; audioSystem.honk(controllerManager.getActiveEntity()); },
     // the pad's up, as L: a cruiser's or the ambulance's lights and siren
     // (towing, the strobes wait for the pad's up to be let go of before it's held long enough to sling: a sling never
     // flips them too)
@@ -1668,6 +1669,8 @@ async function initApp() {
   // Fishing (fishing-play.js): aim, hold to load the cast and let go; hold to reel, a fresh press sets the hook;
   // forward and back change the bait
   controlHints.fishing = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Cast · Reel' }, { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Bait' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop fishing' }];
+  // In a quest's fight (quest-fight.js): punch and parry
+  controlHints.fight = [{ keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], pad: [STICK.LEFT], does: 'Move' }, { keys: ['KeyJ'], pad: [BUTTON.X], does: 'Punch' }, { keys: ['KeyK'], pad: [BUTTON.B], does: 'Parry' }];
   // On a playground swing: forward and back pump it, F jumps off
   controlHints.swing = [{ keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Pump' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Jump off' }];
   // Getting out of a car on the move or the helicopter in the air is a jump, and its hint says so
@@ -1776,6 +1779,7 @@ async function initApp() {
     if (mode === 'car' && controllerManager.entities.car.train) mode = 'train';
     if (mode === 'person' && golf.active) mode = 'golf';
     if (mode === 'person' && fishing.active) mode = 'fishing';
+    if (mode === 'person' && quests?.fighting) mode = 'fight';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
     const pad = on.kind === 'controller';
     const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
@@ -2953,6 +2957,8 @@ async function initApp() {
       return k;
     },
     press: () => getInOrOut(),
+    camera: () => cameraSystem.camera,
+    audio: () => audioSystem,
     onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)

@@ -38,10 +38,22 @@ outline and a faint wash over the object, with a faint strip on the ground where
 door is part of the storefront shader rather than a mesh, so its glow is fitted over the painted door using the
 shop's bay record. Nothing floats in the air. It shows from about 40 m away.
 
-**Interact prompt.** Close to an interactable, the action is shown front and centre on screen, below the middle:
-the interact key (F, or the controller's button) and what it does, such as *F  Order coffee*. It appears small and
-faint from about 15 m away and grows as the player nears the glow. It's full size and bright once the key will work.
+**Interact prompt.** When the interact key will work, the action appears front and centre on screen, below the
+middle: the interact key (F, or the controller's button) and what it does, such as *F  Order coffee*. It appears at
+full size the moment it's available, with a quick fade and no growing or popping, and disappears as soon as it isn't.
 On a touch screen, tapping the prompt does the action. The usual hint at the bottom of the screen stays too.
+
+**Quest log.** A quest's messages (*Ordered a latte*, *Their friends jumped in*, *Fight broken up*) don't use the
+game's big centre-screen notice. They go into a small log under the quest card at the top left: each new line types
+itself in at the bottom, at most four lines show, and each fades out after about six seconds. The log stays up after
+a quest ends, so its last line (won or lost) can still be read.
+
+**Celebration.** When a quest is won, a celebration plays in the centre of the screen for about 3 seconds:
+*QUEST COMPLETE* in large letters over the quest's name and its colour-coded type label, a burst of confetti in
+maize, blue and the type's colour, and a short rising chime (silent when the game's sound is off). It doesn't take
+input and fades on its own. Anything the quest shows afterwards, like the exploration fact card, waits until it's
+done. A lost quest gets no celebration, only its line in the quest log. Under reduced motion, the confetti is left
+out and the banner just fades in and out.
 
 **Non-goals for the pilot:** rewards, currency, or unlocks; quest chains; more than one active quest at a time;
 saving progress partway through a quest; a quest editor. Split screen only needs to not break: the quest belongs to

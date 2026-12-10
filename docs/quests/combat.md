@@ -3,7 +3,7 @@
 ## Purpose
 
 Combat quests put the player in a hand-to-hand fight at a real place. They add the game's first fist mechanics
-(`melee.js`), which later quests can reuse.
+(`quest-fight.js`), which later quests can reuse.
 
 ## Fist mechanics
 
@@ -11,15 +11,18 @@ Combat quests put the player in a hand-to-hand fight at a real place. They add t
 
 | Action | Keyboard | Controller | Touch |
 | --- | --- | --- | --- |
-| Attack | Left click / J | X | Attack button |
-| Parry | Right click / K | B | Parry button |
+| Attack | J or F | X | Punch button |
+| Parry | K | B | Parry button |
 
-The combat buttons only show while a fight is active. Outside a fight these inputs do what they do today.
+During a fight, F and the controller's X (normally get in / interact) punch, and B (normally the horn) parries. The
+touch buttons only show on touch screens, and only while a fight is active. The mouse is left for the camera.
 
-**Attack.** A punch hits the nearest enemy in front of the player within about 1.5 m. Each hit does 1 damage, and
-enemies have 3 health. There's a short recovery of about 0.4 s after each punch, so mashing is slower than timing.
+**Attack.** A punch hits the nearest enemy in front of the player within about 1.8 m. Each hit does 1 damage.
+There's a short recovery of about 0.35 s after each punch, so mashing is slower than timing.
 
-**Enemy telegraph.** Before an enemy attacks, a red indicator appears above their head for about 0.6 s. Then the
+**Enemy telegraph.** Before an enemy attacks, a red warning appears on screen over their head: a red circle with
+an exclamation mark that fills as the punch winds up (0.5 s in the first wave, quicker later). If the attacker is
+off screen or behind the camera, the warning sits at the screen's edge and points toward them. It flashes as the
 punch lands.
 
 **Parry.** Parry is timed against the telegraph:
@@ -29,14 +32,32 @@ punch lands.
 - **Parry too early or with no indicator:** the player whiffs and is open for about 0.5 s.
 - **No parry:** the player takes 1 damage.
 
-**Player health.** 5 hearts, shown on the HUD only during a fight. At 0 the player is knocked down (the existing
-ragdoll, `knockDown`) and the fight is lost.
+**Player health.** The player survives 5 punches: a health bar of 5 segments, at the bottom centre of the screen
+just above the control hints (clear of the toolbar at the top), shown only
+during a fight. Each punch that lands takes one segment, and the screen's edges flash red. At 0 the player is
+knocked down (the existing ragdoll, `knockDown`) and the fight is lost.
+
+**Enemy health.** A small bar over each attacker's head, shown once they've turned hostile.
+
+**Feel.** Every punch should land hard:
+
+- **Sound:** a synthesized punch, a low thump with a slap on top, louder on a double-damage hit. A parried punch
+  makes a sharp block sound, and a swing that hits nothing makes a quiet whoosh.
+- **Smoke:** a puff of dust or smoke bursts at the point of impact and fades in about half a second. A parry makes
+  a smaller, paler puff.
+- **Animation:** punches snap out in about 0.07 s. The puncher lunges a step forward and twists their chest into
+  the punch, then pulls back. Whoever is hit snaps their head and shoulders back and is knocked back.
+- **Camera:** a short shake on every hit, given or taken, as the car already has on a crash, a little stronger than
+  a crash's. It's left out when the system asks for reduced motion.
+
+**Difficulty.** Enemies punch often: up to 3 attack at once, and each attacker swings again 0.35 to 0.75 s after
+recovering. Waves have 3, 3, then 6 health, with telegraphs of 0.5, 0.45 and 0.38 s.
 
 **Knockdown.** An enemy at 0 health goes limp through the existing pedestrian ragdoll (`startRagdoll` in
 pedestrians.js). Unlike today's ragdolls, they stay down until the fight ends.
 
 **Enemies** are pedestrians from the existing crowd (`PersonRig`) with a fight brain: approach, circle, telegraph,
-punch. No more than two attack at once; the rest circle and wait, so the parry stays readable.
+punch. No more than three attack at once; the rest circle and wait.
 
 ## Pilot: Break up a fight on the Diag
 
@@ -46,11 +67,11 @@ punch. No more than two attack at once; the rest circle and wait, so the parry s
 2. **Arrive.** Within about 25 m, two students are shoving each other by the M, with a crowd ring standing around
    them. The hint reads *Break it up*.
 3. **Wave 1.** Pressing the hint turns both brawlers on the player.
-4. **Wave 2.** When both are down, a notice reads *Their friends jumped in*, and 2 more arrive from the crowd.
-5. **Wave 3.** One last brawler, tougher at 5 health with a shorter 0.45 s telegraph.
-6. **Win.** When everyone is down, the notice reads *Fight broken up* and the status becomes *Won*. The crowd
+4. **Wave 2.** When both are down, the quest log reads *Their friends jumped in*, and 2 more arrive from the crowd.
+5. **Wave 3.** One last brawler, tougher at 6 health with a shorter 0.38 s telegraph.
+6. **Win.** When everyone is down, the quest log reads *Fight broken up* and the status becomes *Won*. The crowd
    disperses and the downed brawlers get up and leave.
-7. **Lose.** At 0 hearts the notice reads *You got knocked out* and the status becomes *Lost*. The quest can be
+7. **Lose.** With an empty health bar the quest log reads *You got knocked out* and the status becomes *Lost*. The quest can be
    retried from the panel.
 
 ### Data
@@ -59,9 +80,9 @@ punch. No more than two attack at once; the rest circle and wait, so the parry s
 { id: 'diag-fight', type: 'fight', name: 'Break up a fight on the Diag',
   at: 'diag',                                  // city-config.js view
   playerHealth: 5,
-  waves: [ { count: 2, health: 3, telegraph: 0.6 },
-           { count: 2, health: 3, telegraph: 0.6 },
-           { count: 1, health: 5, telegraph: 0.45 } ] }
+  waves: [ { count: 2, health: 3, telegraph: 0.5 },
+           { count: 2, health: 3, telegraph: 0.45 },
+           { count: 1, health: 6, telegraph: 0.38 } ] }
 ```
 
 ## Rules
@@ -72,6 +93,5 @@ punch. No more than two attack at once; the rest circle and wait, so the parry s
 
 ## Open questions
 
-- Animations: can `PersonRig` play a punch pose, or do we need new keyframes? This is the largest unknown.
-- Mouse buttons currently orbit the camera when dragged. A click (not a drag) can be an attack, or we can use J/K only.
+- Animations: `PersonRig` now takes a procedural fist pose (guard, punch, block). It needs a look in play to judge it.
 - Tuning: the telegraph length and the damage numbers need a playtest.

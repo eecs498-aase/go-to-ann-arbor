@@ -10,6 +10,7 @@ import { GEO } from './city-geodata.js';
 import { groundHeight } from './terrain.js';
 import { shopBays, bayDoorLeft } from './shop-types.js';
 import { LIFT } from './ground-lifts.js';
+import { FightPlay, FIGHT_SPAWN_RANGE } from './quest-fight.js';
 
 export const QUEST_TYPES = {
   explore: { label: 'Exploration', color: '#4cd18a' },
@@ -23,14 +24,20 @@ export const QUESTS = [
     shop: 'Comet Coffee', // its door is found from its sign (GEO.signs) and its bay (shop-types.js)
     radius: 2.6, leaveRadius: 10, waitSecs: 9,
     menu: ['Drip coffee', 'Latte', 'Cappuccino', 'Tea'],
+    retry: true,
     fact: 'Comet Coffee pours from a narrow storefront in Nickels Arcade, the glass-roofed passage between State St and Maynard St that opened in 1918.'
+  },
+  {
+    id: 'diag-fight', type: 'combat', name: 'Break up a fight on the Diag', place: 'Central Campus · The Diag',
+    at: { x: 839.5, z: 305.5 }, // a few steps south of the block M (diag-m.js), where the walks meet
+    radius: 6, retry: true, playerHealth: 5,
+    waves: [{ count: 2, health: 3, telegraph: 0.5 }, { count: 2, health: 3, telegraph: 0.45 }, { count: 1, health: 6, telegraph: 0.38 }]
   }
 ];
 
 // what the player can use for a quest (a door to order at) glows in this, and nothing else does (docs/quests/README.md)
 export const INTERACT_COLOR = '#35e0ff';
 const GLOW_RANGE = 40; // metres the glow shows from
-const PROMPT_RANGE = 15; // metres the on-screen prompt shows from, growing as the player nears
 const STAND_OUT = 1.3; // metres in front of the door the player stands to use it
 
 const STATUS_WORDS = { available: 'Not started', active: 'Active', won: 'Won', lost: 'Lost' };
@@ -82,15 +89,18 @@ function typeLabel(type) {
 const distWords = (m) => (m >= 1000 ? `${(m / 1609.34).toFixed(1)} mi` : m < 30 ? `${Math.max(1, Math.round(m))} m` : `${Math.round(m / 10) * 10} m`);
 
 export class QuestSystem {
-  constructor({ scene, cm, mapSystem, notice, onChange, keyGlyph, press }) {
+  constructor({ scene, cm, mapSystem, notice, onChange, keyGlyph, press, camera, audio }) {
     this.scene = scene;
     this.cm = cm;
     this.mapSystem = mapSystem;
-    this.notice = notice;
+    // (a quest's messages go to its log under the card, not the big notice: say)
+    this.notice = (text) => this.say(text);
+    this.logEl = document.getElementById('hud-quest-log');
+    this.lines = [];
     this.onChange = onChange || (() => {});
     this.keyGlyph = keyGlyph || (() => el('kbd', null, 'F')); // the interact key as this input draws it
     this.press = press || (() => this.interact());
-    this.quests = QUESTS.map((q) => ({ ...q, target: shopFront(q.shop) })).filter((q) => q.target);
+    this.quests = QUESTS.map((q) => ({ ...q, target: q.shop ? shopFront(q.shop) : { ...q.at } })).filter((q) => q.target);
     const kept = load('quests') || {};
     this.status = Object.fromEntries(this.quests.map((q) => [q.id, ['won', 'lost'].includes(kept.status?.[q.id]) ? kept.status[q.id] : 'available']));
     this.active = null; // the quest being followed
@@ -106,9 +116,20 @@ export class QuestSystem {
     this.prompt?.addEventListener('click', () => this.press());
     this.buildBeacon();
     this.buildGlow();
+    // a combat quest's fight (quest-fight.js), and its keys: J punches (as F does), K parries
+    this.audio = audio || (() => null);
+    this.fight = new FightPlay({ scene, cm, camera, notice: (t) => this.say(t), audio, glowColor: INTERACT_COLOR,
+      onWin: () => this.won(), onLose: (words) => this.lost(words) });
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || !this.fighting || e.target?.closest?.('input, textarea, [contenteditable]')) return;
+      if (e.code === 'KeyJ') this.fight.attack();
+      else if (e.code === 'KeyK') this.fight.parry();
+    });
+    document.getElementById('quest-fight-punch')?.addEventListener('click', () => this.fight.attack());
+    document.getElementById('quest-fight-parry')?.addEventListener('click', () => this.fight.parry());
     document.getElementById('quests-popover')?.addEventListener('beforetoggle', (e) => { if (e.newState === 'open') this.renderList(); });
     this.renderList();
-    if (kept.active && this.quests.some((q) => q.id === kept.active && this.status[q.id] !== 'lost')) this.start(kept.active, true);
+    if (kept.active && this.quests.some((q) => q.id === kept.active && this.canStart(q))) this.start(kept.active, true);
   }
 
   // a tall, faint column of the type's colour over where the quest is headed, seen over the roofs
@@ -167,13 +188,39 @@ export class QuestSystem {
     return true;
   }
 
+  // a line in the quest log: typed in at the bottom, at most four shown, each gone after about six seconds
+  say(text) {
+    if (!this.logEl) return;
+    const line = el('div', 'quest-log-line');
+    this.logEl.appendChild(line);
+    this.lines.push({ el: line, text, shown: 0, age: 0 });
+    while (this.lines.length > 4) this.lines.shift().el.remove();
+    log(`[quests] ${text}`);
+  }
+  tickLog(dt) {
+    for (const l of this.lines) {
+      l.age += dt;
+      if (l.shown < l.text.length) {
+        l.shown = Math.min(l.text.length, l.shown + dt * 70);
+        l.el.textContent = l.text.slice(0, Math.ceil(l.shown));
+      }
+      if (l.age > 6 && !l.el.classList.contains('fade')) l.el.classList.add('fade');
+    }
+    while (this.lines.length && this.lines[0].age > 6.6) this.lines.shift().el.remove();
+  }
+
+  canStart(q) { return this.status[q.id] !== 'lost' || q.retry !== false; }
+  get fighting() { return this.active?.type === 'combat' && this.fight.fighting; }
+
   keep() { save('quests', { status: this.status, active: this.active?.id ?? null }); }
 
   // makes a quest the one followed (`quiet`: brought back from the save, no notice)
   start(id, quiet = false) {
     const q = this.quests.find((o) => o.id === id);
-    if (!q || this.status[id] === 'lost') return;
+    if (!q || !this.canStart(q)) return;
     this.closeDialog();
+    // (a fight lost a moment ago and still winding down is set out afresh for the retry)
+    if (q.type === 'combat' && this.fight.state === 'over') this.fight.clearOut();
     this.active = q;
     this.step = 'go';
     this.drink = null;
@@ -183,7 +230,7 @@ export class QuestSystem {
     this.beacon.visible = true;
     this.mapSystem.questMark = { x: q.target.x, z: q.target.z, color: t.color };
     q.door = null;
-    this.placeDoor(q);
+    if (q.shop) this.placeDoor(q);
     // (the GPS route too when brought back from the save, unless the player is already there)
     this.mapSystem.waypoint = { x: q.target.x, z: q.target.z, name: q.name };
     if (!quiet) this.notice(q.name, 2.2);
@@ -201,6 +248,7 @@ export class QuestSystem {
   }
 
   clear() {
+    this.fight.leave();
     this.active = null;
     this.step = null;
     this.beacon.visible = false;
@@ -225,6 +273,7 @@ export class QuestSystem {
   // what the get-in key does here, for its hint ('' nothing)
   hintWords() {
     if (!this.active) return '';
+    if (this.active.type === 'combat') return this.fighting ? 'Punch' : this.step === 'go' && this.atDoor() && this.fight.state === 'idle' ? 'Break it up' : '';
     if (this.step === 'go' && this.atDoor()) return 'Order coffee';
     if (this.step === 'menu') return `Order ${this.menuPick().toLowerCase()}`;
     if (this.step === 'ready' && this.atDoor()) return `Grab ${this.drink.toLowerCase()}`;
@@ -233,11 +282,41 @@ export class QuestSystem {
   // the get-in key pressed: true if the quest took it
   interact() {
     if (!this.active) return false;
+    if (this.active.type === 'combat') {
+      if (this.fighting) { this.fight.attack(); return true; }
+      if (this.step === 'go' && this.atDoor() && this.fight.state === 'idle') { this.step = 'fight'; this.fight.begin(); this.onChange(); return true; }
+      return false;
+    }
     if (this.step === 'go' && this.atDoor()) { this.openMenu(); return true; }
     if (this.step === 'menu') { this.order(this.menuPick()); return true; }
     if (this.step === 'ready' && this.atDoor()) { this.complete(); return true; }
     if (this.dialog && !this.dialog.hidden) { this.closeDialog(); return true; }
     return false;
+  }
+
+  // the controller's B (main.js, in place of the horn): a parry while fighting
+  parry() {
+    if (!this.fighting) return false;
+    this.fight.parry();
+    return true;
+  }
+
+  // a combat quest's fight won or lost (quest-fight.js): what's set out stays to wind down
+  won() {
+    const q = this.active;
+    if (!q) return;
+    this.status[q.id] = 'won';
+    log(`[quests] won ${q.id}`);
+    this.clear();
+    this.celebrate(q);
+  }
+  lost(words) {
+    const q = this.active;
+    if (!q) return;
+    this.status[q.id] = 'lost';
+    log(`[quests] lost ${q.id}: ${words}`);
+    this.notice(`${words} · Quest failed`, 2.6);
+    this.clear();
   }
 
   openMenu() {
@@ -275,16 +354,93 @@ export class QuestSystem {
     const q = this.active;
     this.status[q.id] = 'won';
     log(`[quests] won ${q.id}`);
-    this.notice('Quest complete', 2.2);
     const drink = this.drink;
     this.clear();
-    this.openDialog([
+    // (the fact card once the celebration's done)
+    this.celebrate(q, () => this.openDialog([
       typeLabel(q.type),
       el('div', 'quest-dialog-title', q.name),
       el('div', 'quest-dialog-sub', `You grabbed a ${drink.toLowerCase()}.`),
       el('p', 'quest-dialog-fact', q.fact),
       (() => { const b = el('button', 'pop-item quest-menu-item', 'Close'); b.type = 'button'; b.addEventListener('click', () => this.closeDialog()); return b; })()
-    ]);
+    ]));
+  }
+
+  // a quest won (docs/quests/README.md): QUEST COMPLETE in the middle of the screen over its name and type, confetti
+  // in maize, blue and the type's colour, a rising chime; about three seconds, then `then`
+  celebrate(q, then = null) {
+    this.celebration?.end();
+    const color = QUEST_TYPES[q.type].color;
+    const box = el('div', 'quest-celebrate');
+    box.style.setProperty('--quest-color', color);
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const canvas = still ? null : el('canvas', 'quest-confetti');
+    const card = el('div', 'quest-celebrate-card');
+    card.append(el('div', 'quest-celebrate-title', 'Quest complete'), el('div', 'quest-celebrate-name', q.name), typeLabel(q.type));
+    if (canvas) box.appendChild(canvas);
+    box.appendChild(card);
+    document.body.appendChild(box);
+    this.chime();
+    // the confetti: thrown up and out from just over the banner, falling and fluttering
+    const W = window.innerWidth, H = window.innerHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const colors = ['#ffcb05', '#00274c', '#ffffff', color, color];
+    const bits = canvas ? Array.from({ length: 140 }, (_, i) => {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4, v = 380 + Math.random() * 620;
+      return { x: W / 2 + (Math.random() - 0.5) * 120, y: H * 0.44, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6.3,
+        vr: (Math.random() - 0.5) * 14, w: 6 + Math.random() * 7, h: 4 + Math.random() * 5, c: colors[i % colors.length], flip: Math.random() * 6.3 };
+    }) : [];
+    let ctx = null;
+    if (canvas) { canvas.width = W * dpr; canvas.height = H * dpr; ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr); }
+    const t0 = performance.now(), LIFE = 3.2;
+    let last = t0, raf = 0, done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      cancelAnimationFrame(raf);
+      box.remove();
+      if (this.celebration === handle) this.celebration = null;
+      then?.();
+    };
+    const frame = (now) => {
+      const t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (t > LIFE) { end(); return; }
+      if (ctx) {
+        ctx.clearRect(0, 0, W, H);
+        for (const b of bits) {
+          b.vy += 900 * dt; b.vx *= 1 - 1.2 * dt; b.vy *= 1 - 0.9 * dt;
+          b.x += b.vx * dt; b.y += b.vy * dt; b.r += b.vr * dt; b.flip += dt * 9;
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, (LIFE - t) / 0.8);
+          ctx.translate(b.x, b.y); ctx.rotate(b.r); ctx.scale(1, Math.cos(b.flip));
+          ctx.fillStyle = b.c;
+          ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+          ctx.restore();
+        }
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    const handle = { end };
+    this.celebration = handle;
+  }
+
+  // a short rising chime, C E G C, through the city's own sound (silent with it off)
+  chime() {
+    const a = this.audio?.(), ctx = a?.context;
+    if (!ctx || !a.enabled || ctx.state !== 'running' || !a.mix) return;
+    const t = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(), at = t + i * 0.11;
+      o.type = 'triangle';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(i === 3 ? 0.45 : 0.32, at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + (i === 3 ? 1.1 : 0.5));
+      o.connect(g).connect(a.mix);
+      o.start(at);
+      o.stop(at + 1.2);
+    });
   }
 
   openDialog(children) {
@@ -314,7 +470,9 @@ export class QuestSystem {
           this.onChange();
         }
       }
-      if (!q.door && (this.doorWait = (this.doorWait || 0) - dt) <= 0) { this.doorWait = 0.5; this.placeDoor(q); }
+      // a combat quest: its fight set out once the player's near enough to see it
+      if (q.type === 'combat' && !this.fight.state && this.distance() < FIGHT_SPAWN_RANGE) this.fight.setOut(q);
+      if (q.shop && !q.door && (this.doorWait = (this.doorWait || 0) - dt) <= 0) { this.doorWait = 0.5; this.placeDoor(q); }
       // the beacon only while there's still somewhere to go; the glow on the door once it's near
       const d = this.distance();
       this.beacon.visible = this.step === 'go' && d > 6;
@@ -328,12 +486,22 @@ export class QuestSystem {
         this.glowStep.opacity = live * 0.07;
       }
     }
+    this.fight.update(dt);
+    this.tickLog(dt);
+    const pad = document.getElementById('quest-fight-pad');
+    if (pad && pad.hidden === this.fighting) pad.hidden = !this.fighting;
     this.renderPrompt();
     this.renderCard();
   }
 
   objective() {
     const q = this.active, d = this.distance();
+    if (q.type === 'combat') {
+      if (this.fighting) return this.fight.waveWords();
+      if (d < 20 && this.cm.activeMode !== 'person') return 'Get out and walk over';
+      if (d < q.radius) return 'Break up the fight';
+      return `Head to the Diag · ${distWords(d)}`;
+    }
     if (this.step === 'go') {
       if (d < 20 && this.cm.activeMode !== 'person') return 'Get out and walk to the door';
       if (d < q.radius) return 'Order at the door';
@@ -345,20 +513,17 @@ export class QuestSystem {
     return '';
   }
 
-  // the action front and centre on screen: the interact key and what it does, small and faint from PROMPT_RANGE,
-  // growing as the player nears the door, full size and bright once the key will work (docs/quests/README.md)
+  // the action front and centre on screen once the interact key will work: the key and what it does
+  // (docs/quests/README.md)
   renderPrompt() {
     const e = this.prompt;
     if (!e) return;
     const q = this.active;
     const words = !q || this.cm.activeMode !== 'person' ? ''
+      : q.type === 'combat' ? (this.step === 'go' && this.fight.state === 'idle' ? 'Break it up' : '')
       : this.step === 'go' ? 'Order coffee' : this.step === 'ready' ? `Grab ${this.drink.toLowerCase()}` : '';
-    const d = words ? this.distance() : Infinity;
-    if (!words || d > PROMPT_RANGE) { if (!e.hidden) e.hidden = true; return; }
-    const near = Math.min(1, Math.max(0, (PROMPT_RANGE - d) / (PROMPT_RANGE - q.radius)));
-    const ready = this.atDoor();
-    e.style.setProperty('--near', ready ? 1 : near.toFixed(3));
-    e.classList.toggle('ready', ready);
+    // (only once the key will work: it appears at full size, with no growing toward it)
+    if (!words || !this.atDoor()) { if (!e.hidden) e.hidden = true; return; }
     // (the key drawn again only when the input changes: a keyboard's F, a controller's own button)
     const glyph = this.keyGlyph();
     const key = `${words}|${glyph?.outerHTML ?? ''}`;
@@ -400,8 +565,8 @@ export class QuestSystem {
       const st = this.active?.id === q.id ? 'active' : this.status[q.id];
       const b = el('button', `pop-item tp-btn quest-item${st === 'active' ? ' active' : ''}`);
       b.type = 'button';
-      b.disabled = st === 'lost';
-      b.append(el('span', 'pop-name', q.name), typeLabel(q.type), el('span', 'pop-sub', `${q.place} · ${STATUS_WORDS[st]}`));
+      b.disabled = !this.canStart(q) && st !== 'active';
+      b.append(el('span', 'pop-name', q.name), typeLabel(q.type), el('span', 'pop-sub', `${q.place} · ${STATUS_WORDS[st]}${st === 'lost' && q.retry !== false ? ' · try again' : ''}`));
       b.addEventListener('click', () => {
         if (st === 'active') this.stop(); else this.start(q.id);
         document.getElementById('quests-popover')?.hidePopover?.();
@@ -419,6 +584,8 @@ export class QuestSystem {
   }
 
   dispose() {
+    this.celebration?.end();
+    this.fight.dispose();
     this.beacon.removeFromParent();
     this.beacon.geometry.dispose();
     this.beaconMat.dispose();
