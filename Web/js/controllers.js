@@ -3180,7 +3180,13 @@ class ThirdPersonControllerManager {
   // Pose the skinned characters once every entity has moved: the pedestrian's rig walks (or runs, turns, jumps) it to
   // where it now is, planting its feet on the ground; the cyclist sits on the bike, hands on the grips, feet on the
   // pedals, helmet on its head
+  isFreeWalking() {
+    const p = this.entities.person;
+    return this.activeMode === 'person' && !p.riding && !p.onBus && !p.golf && !p.fishing && !p.sitting && !p.swing && !p.chute && !p.fallen && !p.swimming;
+  }
+
   poseCharacters(dt, focusPos = null) {
+    if (this.paintball && !this.isFreeWalking()) this.paintball.hide();
     const focus = focusPos || this.getActiveEntity()?.position;
     const maxDistSq = 320 * 320;
 
@@ -3224,7 +3230,10 @@ class ThirdPersonControllerManager {
         else if (p.chute) p.rig.skydive(dt, p.position.x, p.position.y + 0.5 + 0.45 * p.chute.open, p.position.z, p.heading, p.chute.flat || 0, p.chute.bank || 0, p.chute.track || 0, p.chute.open);
         else if (p.fallen?.getUp >= 0) p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, 0, true, DIVE_GET_UP + p.fallen.getUp);
         else if (p.swimming) p.rig.swim(dt, p.position.x, (waterLevel(p.position.x, p.position.z) ?? p.position.y + 1) + Math.min(0, p.position.y + 1 - (waterLevel(p.position.x, p.position.z) ?? p.position.y + 1)), p.position.z, p.heading, Math.min(1, Math.abs(p.speed) / 1.8));
-        else if (!p.fallen) p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, jumpAir);
+        else if (!p.fallen) {
+          p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, jumpAir);
+          if (this.paintball && this.isFreeWalking()) this.paintball.pose(p);
+        }
         p.crowd.begin();
         p.crowd.add(p.rig, 0);
         p.crowd.end();
