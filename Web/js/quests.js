@@ -1,14 +1,18 @@
 // Quests: goals that send the player across town and know when they are done (QUESTS.md). A quest is a list of
 // stops, each a landmark's id from city-config.js with the radius within which it counts. A stop is reached on the
 // ground: flying over it doesn't count. While one is on, a panel under the street signs says which stop and how far,
-// and the stop is the GPS route. First version: one quest of one stop, started from the console with
-// `quests.start('campus')`.
-import { log } from '../lamp-game.js';
+// and the stop is the GPS route. The quest on and the ones finished are saved (`quests`), so a reload keeps them.
+// For now one quest, started from the console with `quests.start('campus')`.
+import { log, save, load } from '../lamp-game.js';
 import { LANDMARKS } from './city-config.js';
 import { groundHeight } from './terrain.js';
 
 const QUESTS = {
-  campus: { name: 'Campus Welcome', stops: [{ id: 'burton', radius: 40 }] }
+  campus: { name: 'Campus Welcome', stops: [
+    { id: 'diag', radius: 40 },
+    { id: 'burton', radius: 40 },
+    { id: 'union', radius: 50 } // (a big building: its point is in the middle of it)
+  ] }
 };
 const MAX_HEIGHT = 5; // metres over the ground
 
@@ -32,6 +36,7 @@ export class QuestSystem {
     quit.onmousedown = (e) => e.preventDefault();
     quit.onclick = () => this.quit();
     this.active = null; // { id, stop }
+    this.done = load('quests')?.done ?? []; // ids of the quests finished
     this.route = null; // the GPS route's end, as set for the stop
     this.shown = '';
     panel.classList.add('hidden');
@@ -50,6 +55,7 @@ export class QuestSystem {
     this.drop();
     this.active = { id, stop: 0 };
     const to = this.head();
+    this.keep();
     log(`[quest] started ${id}: ${to?.name} at ${to?.x.toFixed(0)}, ${to?.z.toFixed(0)}`);
     this.notice(`${QUESTS[id].name}: go to ${to?.name}`, 4);
     return true;
@@ -67,8 +73,11 @@ export class QuestSystem {
     log(`[quest] reached ${to.name}`);
     if (++this.active.stop < quest.stops.length) {
       this.notice(`Reached ${to.name}. Next: ${this.head().name}`, 4);
+      this.keep();
     } else {
+      if (!this.done.includes(this.active.id)) this.done.push(this.active.id);
       this.drop();
+      this.keep();
       this.notice(`Quest complete: ${quest.name}`, 5);
     }
   }
@@ -78,6 +87,7 @@ export class QuestSystem {
     log(`[quest] quit ${this.active.id}`);
     this.notice(`Quit: ${QUESTS[this.active.id].name}`, 3);
     this.drop();
+    this.keep();
   }
 
   // The GPS route to the stop being headed for
@@ -105,6 +115,12 @@ export class QuestSystem {
     this.panel.classList.remove('hidden');
   }
 
-  snapshot() { return this.active && { ...this.active }; }
-  restore(s) { if (s && QUESTS[s.id]?.stops[s.stop]) { this.active = { ...s }; this.head(); } }
+  keep() { save('quests', { active: this.active, done: this.done }); }
+
+  // The quest that was on at the last close (or before a change of the code), taken up again at its stop: called
+  // once the map is there to take its route
+  resume() {
+    const s = load('quests')?.active;
+    if (s && QUESTS[s.id]?.stops[s.stop]) { this.active = { ...s }; this.head(); }
+  }
 }

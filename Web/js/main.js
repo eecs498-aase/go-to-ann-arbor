@@ -3980,7 +3980,7 @@ async function initApp() {
     return { version: 2, activeMode: controllerManager.activeMode, entities, camera: cameraSystem.activePresetId,
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
-             split: { on: split.on, offered: split.offered, second: split.second?.snapshot() ?? null }, golf: golf.snapshot(), fishing: fishing.snapshot(), quests: quests.snapshot(),
+             split: { on: split.on, offered: split.offered, second: split.second?.snapshot() ?? null }, golf: golf.snapshot(), fishing: fishing.snapshot(),
              // (a train the player has: where on its line, and how fast it's going)
              train: controllerManager.entities.car.train ? { ...controllerManager.carLook, v: controllerManager.entities.car.train.v } : null };
   }
@@ -4001,7 +4001,6 @@ async function initApp() {
     if (typeof state.hudHidden === 'boolean' && hudToggleBtn && state.hudHidden !== document.body.classList.contains('hud-minimized')) hudToggleBtn.click();
     if (state.map === true) mapSystem.toggleFullMap(true);
     // split screen as it was: the second player where they were, drawn again once the frame sees both controllers
-    quests.restore(state.quests);
     if (state.golf && controllerManager.activeMode === 'person') golf.restore(state.golf);
     if (state.fishing && controllerManager.activeMode === 'person') fishing.restore(state.fishing);
     if (state.split) { split.on = state.split.on === true; split.offered = state.split.offered === true; split.kept = state.split.second; }
@@ -4028,6 +4027,7 @@ async function initApp() {
     stopFilling?.();
     stopFilling = fillWindow(renderer, (w, h) => { stage = { w, h }; fitCameras(); });
     const was = pendingRestore(); if (was) startFrom(was); else golf.resume(); // (a golf round saved at the last close)
+    quests.resume();
   // (on an Xbox too: the runtime's own steps, from 1920x1080, undid its smaller size and left it at 960x540 or full size)
   }, frame: guardedFrame, touch: false, keyboard: false, snapshot, sharp: XBOX || TIER.name !== 'phone', fill: FILLS,
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.

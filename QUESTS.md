@@ -23,7 +23,7 @@ Give the player goals that send them across town and know when they are done. Th
 
 ## Where it hooks in
 - **New `Web/js/quests.js`:** the quest data and a `QuestSystem` class, built the way `GolfPlay` is. It takes callbacks (`notice`, `setWaypoint`) and does not reach into other systems.
-- **`main.js`:** create it beside `golf` and `fishing`; call `update(dt)` each frame with the player's position; set `mapSystem.waypoint`; add `snapshot`/`restore` for live reloads.
+- **`main.js`:** create it beside `golf` and `fishing`; call `update(position)` each frame; set `mapSystem.waypoint`; call `resume()` at startup to take up the saved quest.
 - **`index.html` and `css/style.css`:** the button, list and panel, hidden along with the rest of the HUD.
 - Stop positions come from `LANDMARKS` in `city-config.js`.
 
