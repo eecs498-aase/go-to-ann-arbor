@@ -870,6 +870,7 @@ class ThirdPersonControllerManager {
   // Find a fully clear arrival before moving the player. Sequential collision pushes can leave a player trapped
   // between overlapping buildings, so test whole candidate footprints instead; retain the old position if none fits.
   findTeleportPosition(x, z, heading, altitude, atY) {
+    if (this.racetrack?.holds(x, z)) return { x, z }; // (on the racetrack, past the town's edges: racetrack.js)
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
     const heli = this.activeMode === 'helicopter';
     const radius = heli ? 4.5 : this.activeMode === 'person' ? 0.48 : 0.65;
@@ -2445,6 +2446,9 @@ class ThirdPersonControllerManager {
   }
 
   getGroundHeight(x, z, mode = 'person', y) {
+    // on the racetrack, far off past the countryside: its road and its own ground (racetrack.js)
+    const raced = this.racetrack?.top(x, z);
+    if (raced != null) return raced;
     // Lamp: the ground's own height there (terrain.js), with what's laid on it, and up on a road work's dirt pile
     // (road-work.js pileTop), which is driven and walked over like a ramp
     // and on the airport's pavement, laid over the town's lawn (airport.js PAVE)
@@ -2702,6 +2706,8 @@ class ThirdPersonControllerManager {
   // `gathered`: colliders already gathered for this frame ({ list, gx, gz, r }, updateCar), used while they still
   // cover the reach around pos
   resolveHorizontalCollision(pos, radius, carEntity = null, entity = carEntity, gathered = null) {
+    // on the racetrack: kept inside its armco, and nothing of the town's (racetrack.js)
+    if (this.racetrack?.holds(pos.x, pos.z)) { this.racetrack.keepOn(pos, radius, carEntity, entity, this); return; }
     // The detailed town (the helicopter may roam out over the countryside around it)
     const mode = entity?.type || this.activeMode;
     const heli = mode === 'helicopter';
