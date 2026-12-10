@@ -45,6 +45,7 @@ import { decoOf, createCarDecor } from './holidays.js';
 import { rackOf, bikeHexOf, createCarBikes } from './car-bikes.js';
 import { TRACTOR, TRAILERS, PICKUP_HITCH, towStep, towStraight, createRigDrawer, paintFor, rgbOf, ROLLBACK, rollbackTop } from './trailers.js';
 import { findMidblockCrossings, pressMid, midState, jayCrossing, dropJays } from './midblock-crossings.js';
+import { signalShift } from './net/room-clock.js';
 
 // Cars and buses follow the road graph, obey signals, yield at crossings and react to collisions.
 // Vehicles replenish around the player; pedestrian-system.js manages the nearby walking population.
@@ -672,7 +673,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // traffic waits for them, and a lane that only turns left goes by its arrow (a flashing yellow arrow is a green it
   // yields on, as any left turn does)
   const phaseOf = (e, lane = -1) => {
-    const n = e.to, t = clock + (n.offset || 0);
+    const n = e.to, t = clock + signalShift() + (n.offset || 0); // (multiplayer: the room's clock, net/room-clock.js)
     if (e.axisIndex !== 0) return signalPhase(t, false);
     if (!n.leftPhase) return signalPhase(t, true);
     if (lane >= 0 && e.leftArrow && (e.leftMask >> lane) & 1) { const a = leftArrow(t, true, true); return a === 'flash' ? 'green' : a; }
@@ -1142,7 +1143,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (d < 4 && v.speed < 0.6) v.rtorAt = n;
     if (v.rtorAt !== n || v.wait < 1.2) return false;
     if (e.axisIndex === 0 && n.leftPhase) {
-      const { cycle, leftAmber } = SIGNAL_TIMING, t = (((clock + (n.offset || 0)) % cycle) + cycle) % cycle;
+      const { cycle, leftAmber } = SIGNAL_TIMING, t = (((clock + signalShift() + (n.offset || 0)) % cycle) + cycle) % cycle;
       if (t < leftAmber) return false;
     }
     const f = m.to;
@@ -1186,7 +1187,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // between junctions: its own, midblock-crossings.js midState)
   function walkPhase(p) {
     if (p.node?.mid) return midState(p.node, clock);
-    return pedSignal(clock + (p.node?.offset || 0), p.group !== 0, !!p.node?.leftPhase, p.len - 4);
+    return pedSignal(clock + signalShift() + (p.node?.offset || 0), p.group !== 0, !!p.node?.leftPhase, p.len - 4);
   }
 
   // Lamp: crossing at a light against the hand, as people do when nothing's coming (Ann Arbor's students not least):

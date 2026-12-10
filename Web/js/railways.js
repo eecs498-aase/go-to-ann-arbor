@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { epochNow } from './net/room-clock.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GEO } from './city-geodata.js';
 import { groundHeight, groundUnderStreets, riverbedHeight, deckTop, bridgeDecks } from './terrain.js';
@@ -932,7 +933,7 @@ function buildRailways(group, crossings = [], wolverine = null) {
   // it braking down the line toward the platform, standing there between its arrival and departure, or pulling away;
   // with no train due it is off the end of the line, out of sight
   const runTimetable = (t, dt, onHorn) => {
-    const now = localTime(Date.now());
+    const now = localTime(epochNow()); // (the room's clock in multiplayer: net/room-clock.js)
     let stop = null, into = Infinity;
     // (once the timetable's last day has passed, its trains keep running on their weekdays as they did, not none)
     // (the last of its service periods)
@@ -962,7 +963,7 @@ function buildRailways(group, crossings = [], wolverine = null) {
   // A freight on its runs (TRAINS `runs`): in from its end of the line at line speed, braking to a stop near the far
   // end, switching there, and out again with its engines leading, off the end; out of sight between runs
   const runFreight = (t, dt, onHorn) => {
-    const now = localTime(Date.now());
+    const now = localTime(epochNow()); // (the room's clock in multiplayer: net/room-clock.js)
     const V = t.speed, P = t.path.length, dirIn = t.inDir;
     const stopAt = dirIn > 0 ? P - 15 : 15;
     const tIn = (P + 100) / V + V / BRAKE, tOut = (P + t.length + 100) / V + V / PULL;
@@ -1089,6 +1090,14 @@ function buildRailways(group, crossings = [], wolverine = null) {
     t.standing = stand;
     if (stand) log(`[rail] the ${t.label} left standing at ${t.s.toFixed(0)} m along its line`);
   };
+  // (multiplayer) another player in the room took it, or let it go: off the line here while it's theirs, and then
+  // back on its timetable
+  result.setRemoteTaken = (name, on) => {
+    const t = result.trains.find((k) => k.name === name);
+    if (!t) return;
+    t.remoteTaken = Boolean(on);
+    if (!on) { t.stopKey = null; t.hidden = false; }
+  };
   // a new game: every train back on its timetable
   result.home = () => { for (const t of result.trains) { t.driven = false; t.standing = false; t.v = 0; t.stopKey = null; } };
   // Where its driver sits: the lead cab, its seat's height, and the way the train's head points (a heading as the
@@ -1200,6 +1209,8 @@ function buildRailways(group, crossings = [], wolverine = null) {
         t.stopKey = null;
         log(`[rail] the ${t.label} left standing is back on its timetable`);
       }
+      // another player in the room is driving it (net/index.js): theirs to draw, so off the line here
+      if (t.remoteTaken && !t.driven) { if (!t.hidden) hide(t); return; }
       const was = t.s;
       // the player's: driven (result.drive), or braking to a stop on its own once nobody is
       if (t.driven || t.standing) { if (t.driven && --t.held <= 0) runOn(t, dt); }
