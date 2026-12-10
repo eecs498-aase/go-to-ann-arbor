@@ -45,6 +45,7 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
+import { FieldGoalPlay } from './fieldgoal-play.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1240,6 +1241,10 @@ async function initApp() {
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // field goals at Michigan Stadium: from outside its north wall (or the kick spot) on foot, Kick a field goal
+  // (fieldgoal-play.js)
+  const fieldGoal = new FieldGoalPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
+    soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -1665,6 +1670,8 @@ async function initApp() {
   // Fishing (fishing-play.js): aim, hold to load the cast and let go; hold to reel, a fresh press sets the hook;
   // forward and back change the bait
   controlHints.fishing = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Cast · Reel' }, { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Bait' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop fishing' }];
+  // Kicking field goals (fieldgoal-play.js): one button snaps, sets the power and stops the aim needle
+  controlHints.fieldgoal = [{ keys: ['Space'], pad: [BUTTON.A], does: 'Snap · Power · Aim' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop kicking' }];
   // On a playground swing: forward and back pump it, F jumps off
   controlHints.swing = [{ keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Pump' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Jump off' }];
   // Getting out of a car on the move or the helicopter in the air is a jump, and its hint says so
@@ -1688,15 +1695,23 @@ async function initApp() {
     const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
     return c && !c.sit ? -1 : spot;
   }
+  // whether F starts kicking field goals here, as the tee: not while something to get into is in reach
+  function kickHere(p) {
+    if (!fieldGoal.spotNear(p.position.x, p.position.z)) return false;
+    const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
+    return !c || !!c.sit;
+  }
   function getInNow() {
     const cm = controllerManager, p = cm.entities.person;
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
     if (p.onBus) return 'Get off';
     if (golf.active) return 'Stop golfing';
     if (fishing.active) return 'Stop fishing';
+    if (fieldGoal.active) return 'Stop kicking';
     if (p.swing) return 'Jump off';
     if (!p.sitting && teeToPlay(p) >= 0) return 'Play golf';
     if (!p.sitting && spotToFish(p) >= 0) return 'Fish';
+    if (!p.sitting && kickHere(p)) return 'Kick a field goal';
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
     if (trafficSystem.boardBus(p.position.x, p.position.z, 5, true)) return 'Board the bus';
     const c = cm.enterOrExit(parkedCars, trafficSystem, true);
@@ -1771,6 +1786,7 @@ async function initApp() {
     if (mode === 'car' && controllerManager.entities.car.train) mode = 'train';
     if (mode === 'person' && golf.active) mode = 'golf';
     if (mode === 'person' && fishing.active) mode = 'fishing';
+    if (mode === 'person' && fieldGoal.active) mode = 'fieldgoal';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
     const pad = on.kind === 'controller';
     const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
@@ -1895,6 +1911,7 @@ async function initApp() {
     // with it)
     if (golf.active) golf.quit();
     if (fishing.active) fishing.quit();
+    if (fieldGoal.active) fieldGoal.quit();
     p.fallen = null;
     // (and the computer judged afresh: see watchWork)
     save('slowWork', null);
@@ -2160,11 +2177,13 @@ async function initApp() {
     // golf: from a tee, a round; while playing, stopped
     if (was === 'person' && golf.active) { golf.quit(); return; }
     if (was === 'person' && fishing.active) { fishing.quit(); return; }
+    if (was === 'person' && fieldGoal.active) { fieldGoal.quit(); return; }
     if (was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus) {
       const tee = teeToPlay(p);
       if (tee >= 0) { golf.start(tee); return; }
       const spot = spotToFish(p);
       if (spot >= 0) { fishing.start(spot); return; }
+      if (kickHere(p)) { fieldGoal.start(); return; }
     }
     // on a bench, a chair or the bleachers: up again; on a swing, a jump off it
     if (was === 'person' && p.sitting) { cm.standUp(); return; }
@@ -3508,6 +3527,7 @@ async function initApp() {
     gamepadControls.update(dt);
     golf.update(dt);
     fishing.update(dt);
+    fieldGoal.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -4026,7 +4046,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); fieldGoal.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
