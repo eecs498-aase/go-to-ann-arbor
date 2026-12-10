@@ -1829,3 +1829,25 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* The inventory (loot.js): what the player carries, over the minimap, shown once there's something in it; folded [I]
+   to the selected item */
+.inventory {
+  min-width: 168px;
+  padding: 10px 12px;
+  color: var(--text);
+  font: 500 13px/1.3 var(--font-sans);
+}
+.inventory[hidden] { display: none; }
+.inv-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px;
+  color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.inventory.folded .inv-head { margin-bottom: 2px; }
+.inv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.inv-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; color: var(--text-2); }
+.inv-row.selected { background: var(--hover); color: var(--text); }
+.inv-swatch { width: 10px; height: 10px; flex: none; border-radius: 3px; background: var(--c); box-shadow: 0 0 6px var(--c); }
+.inv-name { flex: 1; }
+.inv-count { font-variant-numeric: tabular-nums; }
+.inv-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--text-3); font-size: 11px; }

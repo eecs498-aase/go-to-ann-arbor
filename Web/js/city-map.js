@@ -693,6 +693,14 @@ function drawRoute(ctx, pts, toX, toY, width) {
   ctx.stroke();
 }
 
+// A loot crate (loot.js): a small square in its item's color on a dark edge
+function drawLootSign(ctx, x, y, r, color) {
+  ctx.fillStyle = MAP.halo;
+  ctx.fillRect(x - r - 1.5, y - r - 1.5, 2 * r + 3, 2 * r + 3);
+  ctx.fillStyle = color;
+  ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+}
+
 // Waypoint: a maize target
 function drawWaypoint(ctx, x, y, r) {
   ctx.fillStyle = MAP.halo;
@@ -1701,6 +1709,12 @@ class CityMapSystem {
       drawWaypoint(ctx, wx, wy, 4.5);
     }
 
+    // Loot crates still out (loot.js)
+    for (const c of this.lootSpots || []) {
+      const lx = toX(c.x), ly = toY(c.z);
+      if (Math.abs(lx) < w * 0.48 && Math.abs(ly) < h * 0.48) drawLootSign(ctx, lx, ly, 3, c.color);
+    }
+
     // Landmark blips
     for (const lm of LANDMARKS) {
       const lx = toX(lm.x);
@@ -1850,6 +1864,12 @@ class CityMapSystem {
       const wy = toY(this.waypoint.z);
       drawRoute(ctx, this.routeFor(this, ent.position.x, ent.position.z), toX, toY, 4);
       drawWaypoint(ctx, wx, wy, 7);
+    }
+
+    // Loot crates still out (loot.js)
+    for (const c of this.lootSpots || []) {
+      const lx = toX(c.x), ly = toY(c.z);
+      if (Math.abs(lx) < v.w * 0.5 && Math.abs(ly) < v.h * 0.5) drawLootSign(ctx, lx, ly, 4.5 * iconScale(v.s), c.color);
     }
 
 

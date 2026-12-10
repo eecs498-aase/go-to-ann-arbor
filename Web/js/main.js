@@ -45,6 +45,8 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
+import { Loot } from './loot.js';
+import { Bombs } from './bombs.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1240,6 +1242,30 @@ async function initApp() {
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // Lamp: loot crates about the town, picked up on foot, and what the player carries (loot.js)
+  // (one that can't be made leaves the game without it rather than stopping the city loading: said in the log)
+  let loot = null;
+  try {
+    loot = new Loot({ scene, cm: controllerManager, places: TELEPORT_LOCATIONS,
+      groundAt: (x, z) => controllerManager.getGroundHeight(x, z, 'person', groundHeight(x, z) + 0.5),
+      clearAt: (x, z) => controllerManager.footClear?.(x, z) ?? true, notice: (t, secs) => showNotice(t, secs), store: { save, load },
+      cue: (kind, at) => audioSystem.cue(kind, at, 0.6), keyLabel: (code) => label(code, input()),
+      onChange: () => renderControlHints(controllerManager.activeMode) });
+  } catch (e) {
+    log(`[loot] left out: ${e?.stack || e}`);
+  }
+  // (and where the key hints can ask what's carried before this point in the start is reached)
+  controllerManager.loot = loot;
+  // Lamp: bombs thrown on foot (bombs.js; Q, throwBomb), going off in blastAt
+  let bombs = null;
+  try {
+    bombs = new Bombs({ scene, groundAt: (x, z, y) => controllerManager.getGroundHeight(x, z, 'person', y),
+      solidAt: (x, y, z, r) => controllerManager.solidAt?.(x, y, z, r) ?? false,
+      onBlast: (b) => { try { blastAt(b.x, b.y, b.z); } catch (e) { log(`[bomb] the blast failed: ${e?.stack || e}`); } },
+      cue: (kind, at, k) => audioSystem.cue(kind, at, k) });
+  } catch (e) {
+    log(`[bombs] left out: ${e?.stack || e}`);
+  }
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -1411,6 +1437,83 @@ async function initApp() {
     else cm.knockDown(vx * 1.1, 1.5 + speed * 0.2, vz * 1.1, 0, 0.6);
     log(`${who ? 'Player 2 hit' : 'Hit'} by a car at ${speed.toFixed(1)} m/s`);
   });
+  // Lamp: Q on foot: a bomb from the inventory thrown ahead (bombs.js); not while golfing or fishing, sitting, on a
+  // swing or the bus, down or under the parachute
+  function throwBomb() {
+    const cm = controllerManager, p = cm.entities.person;
+    if (!bombs || !loot || cm.activeMode !== 'person' || mapSystem.isFullMapOpen) return;
+    if (p.onBus || p.sitting || p.swing || p.chute || p.fallen || golf.active || fishing.active) return;
+    if (!loot.count('bomb')) { showNotice('No bombs: look for a crate with a red beam', 1.8); return; }
+    const h = p.heading, sp = p.speed || 0;
+    if (!bombs.throwFrom(p.position.x + Math.sin(h) * 0.45, p.position.y + 1.5, p.position.z + Math.cos(h) * 0.45, h,
+      Math.sin(h) * sp, Math.cos(h) * sp)) return;
+    loot.spend('bomb');
+  }
+
+  // Lamp: a bomb gone off at (x, y, z), y the ground under it (bombs.js): the bang, the shake and the rumble, then
+  // what's near thrown out from it, harder the nearer: trees, poles, signs, benches and hydrants felled or flung
+  // (knockdowns.js), parked cars and cars in traffic flipped and rolled, left as wrecks (parked-cars.js), people knocked
+  // limp (pedestrian-system.js blast), the player too, and concrete and brick thrown out over the ground (wall-debris.js)
+  const BLAST = { props: 9, cars: 9, people: 11, player: 7, felt: 90 };
+  function blastAt(x, y, z) {
+    const cm = controllerManager, at = { x, y: y + 0.5, z };
+    audioSystem.cue('crash', at, 1);
+    audioSystem.cue('thud', at, 1);
+    const me = cm.getActiveEntity();
+    const dMe = Math.hypot(me.position.x - x, me.position.z - z);
+    if (dMe < BLAST.felt) {
+      const k = 1 - dMe / BLAST.felt;
+      cm.blast = Math.max(cm.blast || 0, k * k);
+      rumble(0, Math.min(1, 0.2 + k), Math.min(1, 0.3 + k), 0.2 + 0.5 * k);
+    }
+    const away = (px, pz) => {
+      const dx = px - x, dz = pz - z, d = Math.hypot(dx, dz);
+      return d > 0.01 ? { nx: dx / d, nz: dz / d, d } : { nx: 1, nz: 0, d };
+    };
+    let felled = 0, cars = 0;
+    for (const c of cm.nearColliders(x, z, Math.max(BLAST.props, BLAST.cars) + 3)) {
+      const { nx, nz, d } = away((c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2);
+      if (c.knock && !c.knock.down && d < BLAST.props) {
+        if (knockdowns.hit(c, 8 + 24 * (1 - d / BLAST.props), 4000, nx, nz)) felled++;
+      } else if (c.parked && !c.parked.gone && d < BLAST.cars) {
+        const p = c.parked;
+        if (parkedCars.tumble(p, nx, nz, 5 + 11 * (1 - d / BLAST.cars), p.x - nx, p.z - nz)) cars++;
+      }
+    }
+    for (const v of trafficSystem.cars.filter((v) => v.edge && Math.hypot(v.x - x, v.z - z) < BLAST.cars)) {
+      const { nx, nz, d } = away(v.x, v.z);
+      const dv = 5 + 11 * (1 - d / BLAST.cars);
+      if (dv >= OTHER_TUMBLE_DV && blastWreck(v, nx, nz, dv)) cars++;
+    }
+    const people = trafficSystem.blast?.(x, y, z, BLAST.people) || 0;
+    if (dMe < BLAST.player && Math.abs(me.position.y - y) < 4) {
+      const { nx, nz, d } = away(me.position.x, me.position.z), k = 1 - d / BLAST.player, push = 4 + 9 * k;
+      if (cm.activeMode === 'person') cm.knockDown(nx * push, 3 + 4 * k, nz * push, 0, 0.6);
+      else if (cm.activeMode === 'car' && !me.tumble && !me.train) cm.startTumble(me, nx, nz, 6 + 10 * k, me.position.x - nx, me.position.z - nz);
+      else if (cm.activeMode === 'cyclist') cm.throwRider(push, nx * push, nz * push);
+    }
+    for (let k = 0; k < 3; k++) {
+      const a = k * 2.094 + Math.random() * 1.2;
+      wallDebris.smash(x, y, z, Math.cos(a), Math.sin(a), 0.4, { look: 'block' });
+    }
+    log(`[bomb] went off: ${felled} things knocked over, ${cars} cars thrown, ${people} people knocked down`);
+  }
+  // a car in traffic a blast throws: taken out of traffic and left a wreck, as one the player's car wrecks is (above)
+  function blastWreck(v, nx, nz, dv) {
+    if (v.bus || v.trailer || v.moto || v.riderRig || v.held || v.trap) return false;
+    const taken = trafficSystem.takeCar(v.x, v.z, 0.6);
+    if (!taken) return false;
+    const done = parkedCars.take(null, { kind: taken.kind, hex: taken.hex, style: taken.style, deco: v.deco ?? taken.deco, ...(taken.rack ? { rack: taken.rack, bikeHex: taken.bikeHex, bike: v.bike } : {}), x: taken.x, z: taken.z, yaw: taken.yaw, y: 0, lit: true });
+    const p = done?.collider?.parked;
+    if (!p) return false;
+    addColliders([done.collider]);
+    p.vx = 0; p.vz = 0; p.w = 0;
+    parkedCars.tumble(p, nx, nz, dv, p.x - nx, p.z - nz);
+    parkedCars.unsave(p);
+    wrecks.push(p);
+    return true;
+  }
+
   // pagehide also covers navigation away on mobile; preserve the context across back-forward cache restores.
   window.addEventListener('pagehide', (event) => {
     savePlayerState();
@@ -1627,7 +1730,8 @@ async function initApp() {
   const orbit = { keys: ['Drag'], pad: [STICK.RIGHT], does: 'Orbit' };
   const controlHints = {
     person: [{ keys: ['KeyW', 'KeyS'], does: 'Walk' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
-      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
+      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, { keys: ['KeyQ'], does: 'Throw bomb', bomb: true }, orbit,
+      { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
       { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
@@ -1773,7 +1877,7 @@ async function initApp() {
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
     const pad = on.kind === 'controller';
-    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
+    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords) && !(hint.bomb && !(controllerManager.loot?.count('bomb') > 0))).map((hint) => {
       const item = document.createElement('span');
       item.className = 'hint';
       for (const what of pad ? hint.pad : hint.keys) {
@@ -1895,6 +1999,9 @@ async function initApp() {
     // with it)
     if (golf.active) golf.quit();
     if (fishing.active) fishing.quit();
+    // nothing carried, and every loot crate back (loot.js)
+    loot?.reset();
+    bombs?.reset();
     p.fallen = null;
     // (and the computer judged afresh: see watchWork)
     save('slowWork', null);
@@ -2939,6 +3046,8 @@ async function initApp() {
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
+  // the loot crates still out, a square of their item's color on both maps (loot.js keeps the list up to date)
+  mapSystem.lootSpots = loot?.markers || [];
 
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
   function toFishingSpot(x, z) {
@@ -3043,6 +3152,17 @@ async function initApp() {
         break;
       case 'KeyL':
         toggleSiren();
+        break;
+      // the inventory (loot.js): I folds it to the selected item and back, Z selects the next item
+      case 'KeyI':
+        loot?.toggle();
+        break;
+      case 'KeyZ':
+        loot?.selectNext();
+        break;
+      // a bomb thrown, on foot (bombs.js)
+      case 'KeyQ':
+        throwBomb();
         break;
     }
   });
@@ -3508,6 +3628,8 @@ async function initApp() {
     gamepadControls.update(dt);
     golf.update(dt);
     fishing.update(dt);
+    loot?.update(dt);
+    bombs?.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -4026,7 +4148,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); loot?.dispose(); bombs?.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

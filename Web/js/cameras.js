@@ -934,6 +934,16 @@ class CameraSystem {
     const turn = this._lastHeading === undefined ? 0 : Math.atan2(Math.sin(entity.heading - this._lastHeading), Math.cos(entity.heading - this._lastHeading)) / Math.max(dt, 1e-3);
     this._lastHeading = entity.heading;
     this._turn = (this._turn || 0) + (turn - (this._turn || 0)) * (1 - Math.exp(-dt * 4));
+    // Lamp: a bomb going off nearby (main.js blastAt sets cm.blast, 0 to 1) shakes any view, on foot too, for about a
+    // second
+    this._blast = Math.max((this._blast || 0) * Math.exp(-dt * 4), cm.blast || 0);
+    cm.blast = 0;
+    if (this._blast > 1e-3 && !reducedMotion?.matches) {
+      const b = this._blast * 0.35;
+      this.camera.position.x += (Math.sin(elapsed * 53) + Math.sin(elapsed * 89) * 0.5) * b;
+      this.camera.position.y += (Math.sin(elapsed * 61 + 0.7) + Math.sin(elapsed * 97) * 0.5) * b;
+      this.camera.position.z += (Math.sin(elapsed * 47 + 1.9) + Math.sin(elapsed * 79) * 0.5) * b;
+    }
     if (reducedMotion?.matches || !(follow || this.activePresetId === 'pov') || !riding) { this._shake = 0; return; }
     const shake = this._shake, v = Math.abs(entity.speed || 0);
     const hum = entity.type === 'car' ? 0.004 * clamp01((v - 25) / 20) : 0;
