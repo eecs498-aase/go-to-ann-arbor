@@ -63,6 +63,26 @@ function colouredGeo(geo, hex) {
 }
 const mesh = (geo, m) => new THREE.Mesh(colouredGeo(geo, m.hex), m.glow ? eyeMat : furMat);
 
+// The health bar over each animal: a dark backing and a fill that shrinks from the right, green, then yellow, then
+// red as it drops. Unlit, so it reads at night; drawn after the bodies and never writing depth, the fill a hair in
+// front of its backing. One shape and four materials for every bar.
+const BAR_H = 0.07;
+const barGeo = new THREE.PlaneGeometry(1, 1);
+const fillGeo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0); // its left edge at 0, so scale.x is the share left
+const barMat = (color, opacity) => new THREE.MeshBasicNodeMaterial({ color, transparent: true, opacity, depthWrite: false });
+const BAR_BACK = barMat(0x0b0d12, 0.8);
+const BAR_FILL = [barMat(0x3ad04a, 1), barMat(0xf2c81e, 1), barMat(0xf0402c, 1)]; // over half, over a quarter, under
+function buildBar(a) {
+  const w = a.len * 0.7, group = new THREE.Group();
+  const back = new THREE.Mesh(barGeo, BAR_BACK), fill = new THREE.Mesh(fillGeo, BAR_FILL[0]);
+  back.scale.set(w + 0.03, BAR_H + 0.03, 1);
+  fill.scale.set(w, BAR_H, 1);
+  fill.position.set(-w / 2, 0, 0.004);
+  back.renderOrder = 10; fill.renderOrder = 11;
+  group.add(back, fill);
+  return { group, fill, w };
+}
+
 // An animal of row `a`: body, head and snout, ears, four legs hung from hip and shoulder pivots, and a tail. Raccoons
 // get a dark mask across the eyes and a ringed tail. Their eyes shine in the dark, as real ones do in headlights.
 function buildAnimal(a) {
@@ -109,7 +129,9 @@ function buildAnimal(a) {
     const t = (i + 0.5) / n, dark = a.rings ? i % 2 === 1 : i === n - 1;
     part(geos.ball, mat(dark ? a.dark : a.coat), a.tailR * (1 - t * 0.3), a.tail / n * 0.62, a.tailR * (1 - t * 0.3), 0, a.tail * t, 0, tail);
   }
-  return { group: g, legs, head, tail };
+  // the top of the head and ears, where the health bar floats over it
+  const top = head.position.y + a.head * 0.85 + a.ear * 1.6;
+  return { group: g, legs, head, tail, top, bar: buildBar(a) };
 }
 
 export class NightAnimals {
@@ -273,6 +295,8 @@ export class NightAnimals {
     body.group.position.set(x, this.ground(x, z), z);
     an.gy = body.group.position.y;
     this.group.add(body.group);
+    body.bar.group.visible = false;
+    this.group.add(body.bar.group);
     this.list.push(an);
     log(`[night animals] a ${a.kind} came out at ${x.toFixed(0)}, ${z.toFixed(0)}`);
     return an;
@@ -372,7 +396,23 @@ export class NightAnimals {
   // waves that grow slowly: one more allowed about for each 3 chased off, up to the cap
   wanted() { return Math.min(this.cap, 2 + Math.floor(this.score / 3)); }
 
+  // the bar over `an`: facing the camera, about the same size on screen within 40 m (never smaller than its own size
+  // close up), hidden past 60 m and once it runs off
+  placeBar(an, cam) {
+    const bar = an.body.bar, g = bar.group;
+    const dx = an.x - cam.position.x, dz = an.z - cam.position.z, d = Math.hypot(dx, an.gy - cam.position.y, dz);
+    g.visible = !an.fleeing && d < 60;
+    if (!g.visible) return;
+    g.position.set(an.x, an.gy + an.body.top + 0.12, an.z);
+    g.quaternion.copy(cam.quaternion);
+    g.scale.setScalar(Math.max(1, Math.min(d, 40) / 9));
+    const k = Math.max(0, an.hp / an.a.hp);
+    bar.fill.scale.x = Math.max(0.0001, bar.w * k);
+    bar.fill.material = BAR_FILL[k > 0.5 ? 0 : k > 0.25 ? 1 : 2];
+  }
+
   moveAnimals(dt, p, night) {
+    const cam = this.cameraSystem.camera;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const an = this.list[i], a = an.a, b = an.body;
       const dx = p.x - an.x, dz = p.z - an.z, d = Math.hypot(dx, dz) || 1;
@@ -406,6 +446,7 @@ export class NightAnimals {
       b.group.position.set(an.x, an.gy + Math.abs(Math.cos(an.phase)) * 0.03 * swing, an.z);
       b.group.rotation.y = an.yaw;
       b.group.scale.setScalar(an.size);
+      this.placeBar(an, cam);
     }
   }
 
@@ -446,6 +487,7 @@ export class NightAnimals {
   putAway(an) {
     const b = an.body;
     b.group.removeFromParent();
+    b.bar.group.removeFromParent();
     for (let i = b.group.children.length - 1; i >= 0; i--) if (b.group.children[i].userData.paint) b.group.remove(b.group.children[i]);
     this.pool[an.a.level].push(b);
   }
@@ -460,6 +502,7 @@ export class NightAnimals {
     const e = geos.ball.clone();
     e.setAttribute('color', colouredGeo(geos.ball, 0xffffff).attributes.color.clone());
     yield one(e, eyeMat);
+    for (const m of [BAR_BACK, ...BAR_FILL]) { const o = new THREE.Mesh(barGeo.clone(), m); o.position.set(0, -1000, 0); o.updateMatrixWorld(); yield o; }
     for (const im of [this.ballMesh, this.splats]) {
       const o = new THREE.InstancedMesh(im.geometry.clone(), im.material, 1);
       o.setMatrixAt(0, _m.makeTranslation(0, -1000, 0));
@@ -532,7 +575,7 @@ export class NightAnimals {
         const c = self.cameraSystem.camera, p = self.cm.entities.person.position, d = c.getWorldDirection(new THREE.Vector3());
         return { player: [p.x, p.y, p.z], cam: [c.position.x, c.position.y, c.position.z], dir: [d.x, d.y, d.z], groupVisible: self.group.visible, children: self.group.children.length };
       },
-      list() { return self.list.filter((an) => !an.fleeing).map((an) => ({ kind: an.a.kind, x: an.x, z: an.z, hp: an.hp, level: an.a.level })); },
+      list() { return self.list.filter((an) => !an.fleeing).map((an) => ({ kind: an.a.kind, x: an.x, z: an.z, hp: an.hp, maxHp: an.a.hp, level: an.a.level, bar: an.body.bar.group.visible ? an.body.bar.fill.scale.x / an.body.bar.w : null })); },
       spawnNear(d, level = 1) { return self.spawnNear(d, level) ? self.list.length - 1 : -1; },
       spawnAt(x, z, level = 1) { return self.spawn(x, z, level) ? self.list.length - 1 : -1; },
       // in front of the view, `d` metres out and `side` to the right

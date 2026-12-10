@@ -19,6 +19,10 @@ Hackathon 3 design, EECS 498, Dec 10 2026. This replaces the zombie design of th
 - An animal that reaches the player bites ("A raccoon bit you") and runs off; at 0 of 3 hearts a
   panel shows the count, the best and Restart. No bites while golfing or fishing, and no firing
   while the panel or the full map is up.
+- Each animal has a health bar floating just over its head, facing the camera: a dark backing and
+  a fill that shrinks from the right as it is hit, green over half, yellow over a quarter, red
+  below. Its width goes with the animal (raccoon small, coyote wider, bear widest); it keeps about
+  the same size on screen within 40 m, hides past 60 m and when the animal runs off.
 - By day none come out, and any still about run off and vanish.
 
 ## Where it hooks in
@@ -42,10 +46,11 @@ before the first night: nothing is built or compiled mid-chase.
 ## State
 
 All inside the `NightAnimals` instance: `list` of animals `{ row, x, z, yaw, hp, body, fleeing }`,
-`balls` in the air, splats (capped, oldest removed first), `score`, gun `tier`, `hearts`, best score
+`balls` in the air, a pool of prebuilt bodies each with its health bar (one shared shape and four
+shared unlit materials, placed each frame with no allocation), splats (capped, oldest removed first), `score`, gun `tier`, `hearts`, best score
 in localStorage via `save`. Debug handle `window.__animals` (also `window.__zombies` for the
 checkers): `night`, `alive`, `score`, `hearts`, `tier`, `level1Alive`, `level2Alive`, `bossAlive`,
-`minimapDots`, and `spawnNear`, `spawnAt`, `spawnAhead`, `fireAt`, `setNight`.
+`minimapDots`, each animal's `hp`, `maxHp` and bar fill in `list()`, and `spawnNear`, `spawnAt`, `spawnAhead`, `fireAt`, `setNight`.
 
 ## Tiers
 
@@ -92,6 +97,7 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 - [x] 7. A crosshair while the gun is out (the HUD's own `i-locate` icon)
 - [x] 8. Sound: a soft thud where a ball bursts, from the game's own `audioSystem.cue('thud', ...)`
 - [x] 9. Last, only if time allows: the black bear. Otherwise it stays the next step.
+- [x] 10. Added late: a health bar over each animal.
 
 Steps 1 to 3b were first built with zombies, then moved to the animal bodies. No groan or
 growl was added: the game has no animal sound to reuse.
