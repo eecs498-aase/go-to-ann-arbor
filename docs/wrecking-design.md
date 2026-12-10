@@ -11,15 +11,15 @@
    - remove `c` from the collider list, so you can drive through
    - fire a large `wallDebris.smash` burst and the crash sound
    - hide the building (step 3)
-3. **Hide the building.** Downtown buildings are merged per cell in `building-footprints.js`. Each vertex has a
-   `box` attribute, and `box.w` is that building's `seed`. Add a small uniform array (16 slots) of demolished
-   seeds. In the facade material's vertex shader, move a vertex whose `box.w` matches a demolished seed below the
-   ground. No mesh rebuilds.
+3. **Hide the building.** Downtown buildings are merged per cell in `building-footprints.js`, and each building's
+   triangles are one contiguous run of the cell's index (`record.wreck`). Collapse fills that run with 0, so the
+   walls, roof and shadow vanish with no shader or mesh rebuild. (The `box.w` seed turned out not to be unique.)
+   The chunks keep their arrays (`keepArrays`) and cast their own shadows instead of stand-ins, so this works.
 4. **Houses.** A house is taken out of its streamed 250 m square (`houses.js` `stream.remove`) and the square is
    rebuilt without it, so its walls, roof, trim, porch and mailbox all go together.
 5. **Build.** On foot inside a cleared footprint, get-in reads "Build here". Pressing it places one generated
-   building on the old outline, drawn with `drafted/spec-render.js` `renderSpec` (a box mass, brick, a flat roof,
-   windows), and gives it a collider. Empty lots within 6 m of each other are built over as one building on their
+   building on the old outline (a plain extruded block in a facade colour; `renderSpec` windows later), and gives
+   it a collider. Empty lots within 6 m of each other are built over as one building on their
    combined outline (convex hull), unless that outline would reach into a building still standing.
 
 ## Vehicle
@@ -35,7 +35,9 @@ speed threshold.
 
 ## Files
 - `Web/js/controllers.js`: damage and collapse in `smashWall`; collider removal
-- `Web/js/building-footprints.js` and its facade material: the demolished-seed uniform and the vertex test
+- `Web/js/building-footprints.js`: each building's index range; chunks keep their arrays
+- `Web/js/houses.js`: `stream.remove` rebuilds a square without a wrecked house
+- `Web/js/buildings.js`: colliders carry their `building` record
 - New `Web/js/wrecking.js`: damage state, collapse, the build step (keeps `main.js` changes small)
 - `Web/js/main.js`: create it, the "Build here" get-in words and action, `update(dt)`
 
