@@ -1,3 +1,4 @@
+import { basketballMovement } from './basketball-movement.js';
 import { BIKE_OFF_DV, carBikeGroup, bikeOnCar } from './car-bikes.js';
 import { carCargoGroup } from './car-cargo.js';
 import { carDecorGroup, TREE_OFF_DV } from './holidays.js';
@@ -382,8 +383,8 @@ function collisionBody(mode, radius, heading, margin = 0, box = null) {
     car, sin, cos, hx, hz, radius: radius + margin,
     extX: car ? Math.abs(cos) * hx + Math.abs(sin) * hz : radius + margin,
     extZ: car ? Math.abs(sin) * hx + Math.abs(cos) * hz : radius + margin,
-    bottom: mode === 'helicopter' ? -0.25 : 0,
-    top: mode === 'helicopter' ? 3.2 : car ? 1.8 : 1.9
+    bottom: mode === 'basketball' ? -radius : mode === 'helicopter' ? -0.25 : 0,
+    top: mode === 'basketball' ? radius : mode === 'helicopter' ? 3.2 : car ? 1.8 : 1.9
   };
 }
 
@@ -3224,7 +3225,11 @@ class ThirdPersonControllerManager {
         else if (p.chute) p.rig.skydive(dt, p.position.x, p.position.y + 0.5 + 0.45 * p.chute.open, p.position.z, p.heading, p.chute.flat || 0, p.chute.bank || 0, p.chute.track || 0, p.chute.open);
         else if (p.fallen?.getUp >= 0) p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, 0, true, DIVE_GET_UP + p.fallen.getUp);
         else if (p.swimming) p.rig.swim(dt, p.position.x, (waterLevel(p.position.x, p.position.z) ?? p.position.y + 1) + Math.min(0, p.position.y + 1 - (waterLevel(p.position.x, p.position.z) ?? p.position.y + 1)), p.position.z, p.heading, Math.min(1, Math.abs(p.speed) / 1.8));
-        else if (!p.fallen) p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, jumpAir);
+        else if (!p.fallen) {
+          p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, jumpAir);
+          if (p.basketball) p.rig.applyBasketballPose(p.basketball.body, p.basketball.hands, p.position, p.heading, dt, personGround, this);
+          else { p.rig.basketCrouch = 0; p.rig.basketFeet = null; p.rig.basketHands = null; }
+        }
         p.crowd.begin();
         p.crowd.add(p.rig, 0);
         p.crowd.end();
@@ -4012,21 +4017,23 @@ class ThirdPersonControllerManager {
     }
     // in water over their head they swim: slower, turning slower, held at the surface; out where it's shallow again
     const swimming = !!p.swimming;
-    const maxSpeed = swimming ? 2.6 : 8.2;
-    const turnRate = swimming ? 1.7 : 2.6;
-
-    let targetSpeed = 0;
-    if (this.keys.forward) targetSpeed = maxSpeed * this.keys.forward;
-    else if (this.keys.backward) targetSpeed = -maxSpeed * 0.65 * this.keys.backward;
-
-    if (this.keys.left) p.heading += turnRate * dt * this.keys.left;
-    if (this.keys.right) p.heading -= turnRate * dt * this.keys.right;
-
-    const accelerating = Math.abs(targetSpeed) > Math.abs(p.speed) && p.speed * targetSpeed >= 0;
-    const acceleration = accelerating ? 5.5 * Math.abs(targetSpeed) / maxSpeed : 12;
-    // flying off a swing (leaveSwing), they carry its speed until they land
-    if (p.launched && !p.jumping) p.launched = false;
-    if (!p.launched) p.speed += Math.max(-acceleration * dt, Math.min(acceleration * dt, targetSpeed - p.speed));
+    const basketball = p.basketball;
+    const maxSpeed = swimming ? 2.6 : basketball?.charging ? 0 : basketball?.on?.move ? 1.2 : basketball ? 3.8 : 8.2;
+    if (basketball) {
+      basketballMovement(p, this.keys, dt, maxSpeed);
+    } else {
+      const turnRate = swimming ? 1.7 : 2.6;
+      let targetSpeed = 0;
+      if (this.keys.forward) targetSpeed = maxSpeed * this.keys.forward;
+      else if (this.keys.backward) targetSpeed = -maxSpeed * 0.65 * this.keys.backward;
+      if (this.keys.left) p.heading += turnRate * dt * this.keys.left;
+      if (this.keys.right) p.heading -= turnRate * dt * this.keys.right;
+      const accelerating = Math.abs(targetSpeed) > Math.abs(p.speed) && p.speed * targetSpeed >= 0;
+      const acceleration = accelerating ? 5.5 * Math.abs(targetSpeed) / (maxSpeed || 1) : 12;
+      if (p.launched && !p.jumping) p.launched = false;
+      if (!p.launched) p.speed += Math.max(-acceleration * dt, Math.min(acceleration * dt, targetSpeed - p.speed));
+      p.basketballTurnVelocity = 0;
+    }
 
     const prevX = p.position.x;
     const prevZ = p.position.z;
@@ -4034,8 +4041,9 @@ class ThirdPersonControllerManager {
     p.prevZ = prevZ;
     const sinH = Math.sin(p.heading);
     const cosH = Math.cos(p.heading);
-    const nextX = prevX + sinH * p.speed * dt;
-    const nextZ = prevZ + cosH * p.speed * dt;
+    const step = p.basketball?.stepVelocity;
+    const nextX = prevX + (sinH * p.speed + (step?.vx || 0)) * dt;
+    const nextZ = prevZ + (cosH * p.speed + (step?.vz || 0)) * dt;
     p.position.x = nextX;
     p.position.z = nextZ;
     this.resolveHorizontalCollision(p.position, 0.48, null, p);
@@ -4068,7 +4076,7 @@ class ThirdPersonControllerManager {
     const JumpLeadTime = 0.085;
     // on their feet (within the step the fall below allows for: running down a hill the body trails the ground a
     // little, eased down to it)
-    if (this.keys.up && p.position.y <= groundY + 0.3 && !p.jumping && !(p.jumpPrep > 0)) {
+    if (!p.basketball && this.keys.up && p.position.y <= groundY + 0.3 && !p.jumping && !(p.jumpPrep > 0)) {
       p.jumpPrep = JumpLeadTime;
     }
     if (p.jumpPrep > 0) {
