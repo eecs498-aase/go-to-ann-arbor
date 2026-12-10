@@ -2982,6 +2982,8 @@ class ThirdPersonControllerManager {
       T.v.y = Math.max(T.v.y, 1 + strength * 2.2);
     }
     log(`[crash] into a ${c.wall.look} wall at ${Math.round(hit.closing * 2.237)} mph`);
+    // a downtown building is worn down by each hard hit, and comes down in the end (wrecking.js)
+    if (c.building) this.wrecking?.hit(c, strength, { x: hit.x, y: g, z: hit.z });
   }
 
   carImpactKick(car, sin, cos, nx, nz, dv, hx, hz) {

@@ -488,7 +488,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
       for (const polygon of b.polygons) {
         const xs = polygon.outer.map((p) => p.x), zs = polygon.outer.map((p) => p.z);
         const collider = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
-          minY: minGround, maxY: ground + b.height + 0.22, polygon, wall: { look: 'siding' } };
+          minY: minGround, maxY: ground + b.height + 0.22, polygon, wall: { look: 'siding' }, building: record };
         record.collider ||= collider; // houses.js gives it its roofs' shapes, for the helicopter to land on
         colliders.push(collider);
       }
@@ -562,7 +562,8 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     for (const polygon of b.polygons) {
       const xs = polygon.outer.map((p) => p.x), zs = polygon.outer.map((p) => p.z);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-      colliders.push({ minX, maxX, minZ, maxZ, minY: minGround, maxY: ground + top, polygon, wall: { look: 'block' } });
+      // (its record, `building`: the one a car wears down and knocks over, wrecking.js)
+      colliders.push({ minX, maxX, minZ, maxZ, minY: minGround, maxY: ground + top, polygon, wall: { look: 'block' }, building: record });
       detail.footprints.push({ h: top, pts: polygon.outer, holes: polygon.holes });
     }
     // (no fire escapes: the survey gives no building's year to tell a pre-war walk-up by, so none was ever placed)
