@@ -1,16 +1,16 @@
-# Design: <feature name>
+# Design: Currency
 
 ## Feature
 
-What the game lacks today, and what this adds, in a sentence or two.
+Currency
 
 ## Inspiration
 
-Which example this starts from, and what we take from it.
+Inspired from Grand Theft Auto. 
 
 ## How it plays
 
-What the player sees and does: where it shows up in Ann Arbor, how they start it, the controls, and how it ends.
+Allows user to earn currency by 'robbing' people or go to store and can rob it. Add a simple gun interaction the user can use to do so. Other ways to earn money could be going to a location and working a job Sims style by time.
 
 ## How it fits the code
 
