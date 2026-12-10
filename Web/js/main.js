@@ -1,5 +1,6 @@
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
 import { game, hot, save, load, log, asset, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
+import { createLandmarkTour } from './landmark-tour.js';
 import { BIKE_OFF_DV, bikeOnCar } from './car-bikes.js';
 import { sunShadowPass } from './shadow-cadence.js';
 import * as THREE from 'three/webgpu';
@@ -1891,6 +1892,7 @@ async function initApp() {
   function resetGame() {
     const cm = controllerManager;
     const p = cm.entities.person;
+    landmarkTour.reset();
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
     // with it)
     if (golf.active) golf.quit();
@@ -2983,6 +2985,17 @@ async function initApp() {
     cleanViewOnTouch();
   }
 
+  const landmarkTour = createLandmarkTour({
+    saved: load('landmarkTour'),
+    save: (state) => save('landmarkTour', state),
+    destinations: TELEPORT_LOCATIONS,
+    groundHeight,
+    map: mapSystem,
+    notify: showNotice,
+    panel: document.getElementById('tour-popover'),
+    tracker: document.getElementById('tour-progress'),
+  });
+
   // Global keyboard shortcuts for modes (1-5), getting in and out (F), cameras (V / 6-0), and HUD (H)
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
@@ -3696,6 +3709,7 @@ async function initApp() {
     if (trafficSystem.policeHeli && trafficSystem.policeHeli.roofAt !== heliRoofAt) trafficSystem.policeHeli.roofAt = heliRoofAt;
     policeHeliHome();
     mapSystem.setPoliceHeli?.(trafficSystem.policeHeli?.active && !trafficSystem.policeHeli.leaving ? trafficSystem.policeHeli.position : null);
+    landmarkTour.update(controllerManager.getActiveEntity().position);
     if (!XBOX || radarTick || mapSystem.isFullMapOpen) mapSystem.update();
     placeChampionSign();
     // (by the clock, as the weather is: a frame of play counts at most 0.05 s, and none while the page was hidden)
