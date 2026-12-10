@@ -836,7 +836,11 @@ async function initApp() {
         const knock = c.knock;
         if (knock && !knock.down && nearby(knock.x, knock.z, knock.r || 0.3)) {
           const height = Math.max(1, knock.height || 1);
-          out.push({ target: c, x: knock.x, y: knock.g + height * 0.5, z: knock.z, radius: height * 0.5 + Math.max(0.35, knock.trunk || knock.r || 0.2), impulse: 0,
+          // Aim at the lower trunk/fixture rather than treating an entire tall
+          // canopy as a sphere; otherwise one jet can select an entire grove.
+          const targetHeight = Math.min(2.4, height * 0.3);
+          out.push({ target: c, impactClass: 'knockdown', x: knock.x, y: knock.g + targetHeight, z: knock.z,
+            radius: Math.max(0.55, knock.trunk || knock.r || 0.2) + targetHeight * 0.35, impulse: 0,
             applyWaterForce: (hit) => knockdowns.applyWaterForce(c, hit) });
         }
       }

@@ -71,7 +71,7 @@ function createFiretruckWater(scene, targets = null) {
   const mistMaterial = new THREE.PointsMaterial({ color: 0xe6f6ff, size: 0.34, transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true });
   const mist = new THREE.Points(mistGeometry, mistMaterial); mist.frustumCulled = false; group.add(mist);
   const axis = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), direction = new THREE.Vector3(), recoil = { x: 0, z: 0, acceleration: 0 };
-  let clock = 0;
+  let clock = 0, nextKnockdownAt = -Infinity;
   const hitAt = new WeakMap();
   function update(dt, nozzlePose, active) {
     dt = clampDt(dt); clock += dt;
@@ -97,10 +97,16 @@ function createFiretruckWater(scene, targets = null) {
       for (const candidate of candidates) {
         if (tested++ >= MAX_TARGETS_PER_FRAME) break;
         if (!candidate?.target || typeof candidate.applyWaterForce !== 'function') continue;
+        // A tree field is instanced by cells. Letting a broad stream topple a
+        // whole stand in one frame makes every affected cell rebuild at once.
+        // Cars and people still receive force independently; destructive props
+        // are paced to one newly affected object every short interval.
+        if (candidate.impactClass === 'knockdown' && clock < nextKnockdownAt) continue;
         const distance = segmentCapsuleHit(at, direction, hit.distance, candidate, STREAM_RADIUS);
         if (distance < 0 || clock - (hitAt.get(candidate.target) ?? -Infinity) < TARGET_COOLDOWN) continue;
         const falloff = 1 - 0.25 * distance / Math.max(1, hit.distance);
-        candidate.applyWaterForce({ direction, distance, impulse: (candidate.impulse ?? 8) * falloff, exposure: 0.9 * falloff });
+        const affected = candidate.applyWaterForce({ direction, distance, impulse: (candidate.impulse ?? 8) * falloff, exposure: 0.9 * falloff });
+        if (affected && candidate.impactClass === 'knockdown') nextKnockdownAt = clock + 0.35;
         hitAt.set(candidate.target, clock);
       }
     }
