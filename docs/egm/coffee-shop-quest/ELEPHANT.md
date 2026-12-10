@@ -126,10 +126,10 @@ next_step: /goldfish docs/designs/coffee-shop-quest.md
 
 ## Section status
 
-- Section 1 (Problem): approved 2026-12-10 by the user's "yep" response to the Problem draft. Wording subsequently expanded from downtown to downtown/surrounding student areas to reflect the user's explicit South University clarification.
-- Section 2 (Technical Plan): approved with scope revision 2026-12-10. The user corrected the downtown-only pool to include South University/student-walkable destinations, then approved the concrete 2 km radius with "Thats perfect". The plan retains unified saved profile, continuous timing/recovery, fixed 200 m search regions, nearby markers, and enforced activity restrictions.
-- Section 3 (Alternatives): approved 2026-12-10 by the user's "yep" response to the Alternatives section review. Seventeen entries document rejected/deferred scope, navigation, selection, economy, lifecycle, and implementation approaches.
-- Section 4 (Detailed Implementation): finalized 2026-12-10 under the user's explicit instruction, "do final section and then make pr". Enumerates nineteen implementation files: four new quest modules, nine existing game/page integration files, three focused test files, and three README changes. Includes saved-profile failure handling, source-catalog/door rules, streaming readiness, input/action guards, lifecycle cleanup, and running-game completion criteria. No implementation code written.
+- Section 1 (Problem): initially approved 2026-12-10 by "yep"; subsequently amended under explicit user instructions to include the 2 km student area and separate daytime cafe/nighttime bar quests. Current version remains five sentences.
+- Section 2 (Technical Plan): initial plan approved with scope revision 2026-12-10; amended for the user's confirmed fixed 06:00/18:00 periods, current-time preservation, open-venue selection/recheck, and exclusion of venues closing during the four-minute window. Selection now happens after loading immediately before activation.
+- Section 3 (Alternatives): initial section approved 2026-12-10 by "yep"; amended to twenty-one entries reflecting the new first-version decisions. Forced midday and open-now-only selection are explicitly superseded/rejected.
+- Section 4 (Detailed Implementation): finalized at the user's request, then amended for the confirmed first-version changes. Enumerates twenty files: five new game modules including pure shared shop-hours logic, nine existing integration files, three test files, and three README changes. Uses drink-quests.js/drink-quests.test.mjs for both definitions, with no meter/menu implementation. No implementation code written; Goldfish and the implementation review gate remain pending.
 
 ## Technical Plan scope feedback — 2026-12-10
 
@@ -148,9 +148,35 @@ next_step: /goldfish docs/designs/coffee-shop-quest.md
 - `Web/js/README.md` and `Web/README.md` are absent from that target base. Their implementation entries explicitly allow creation at those paths without requiring the separate peanuts drafts; the root README change also works without the local peanuts navigation table.
 - Goldfish validation has not run. `human_review_gate: pending` remains a record of the later gate, not an implementation approval. Next: `/goldfish docs/designs/coffee-shop-quest.md`.
 
-## Future ideas requested — 2026-12-10
+## Initial future ideas requested — 2026-12-10 (nighttime scope later promoted)
 
 - User requested menu integration as a future extension. Preserve it separately from the current fixed $5 doorstep purchase; menu sources, item choice, and future prices remain undesigned.
-- User requested a nighttime variant: if the quest starts at night, choose bars instead of cafes and buy a drink at each stop. A future time-aware variant would use starting world time; this does not change the current agreed forced-midday cafe/tea-shop implementation.
-- Added both to the Technical Plan's Future ideas subsection, explicitly outside the nineteen-file implementation scope for the current version.
+- User initially requested nighttime bar runs as a future idea. The subsequent explicit first-version revision below promotes this to a separate current quest and supersedes the earlier forced-midday behavior.
+- Menu integration remains future scope; the initial placement of nighttime bars under Future ideas was replaced by the confirmed two-quest design.
 - The design-only PR is now open as https://github.com/eecs498-aase/go-to-ann-arbor/pull/51 . Publish these notes to its existing `codex/coffee-shop-quest-design` branch.
+
+## First-version scope reopened — 2026-12-10
+
+- The user explicitly chose "Change the first version too" for time-gated cafe/bar quests and opening checks. This supersedes the prior forced-midday cafe-only version; do not retain a hidden always-open exception.
+- Treat these as two separate quest definitions: cafe/tea-shop purchases available during daytime, and bar drink purchases available at night. Keep the current world-time selection rather than switching it to midday at start.
+- Venue opening status must matter to purchasing. The existing game models cafe/bar schedules by business category; this is the available first-version schedule data, not a per-venue real-world opening-hours service.
+- User chose fixed 06:00–18:00 daytime and 18:00–06:00 nighttime in the game clock.
+- User chose open-venue selection with purchase-time rechecks, then strengthened it: a venue closing during the four-minute window must not be selected.
+- The earlier handoff/approvals describe the initial version. All four sections have now been amended to the explicitly confirmed rules below; implementation remains gated on the subsequent Goldfish/human review process.
+
+## Further future ideas requested — 2026-12-10
+
+- Add a caffeine meter in a future version, persisting across quests and game sessions.
+- Add a drunkenness meter in a future version, persisting across quests and game sessions.
+- Meter effects, caps, decay, and how elapsed time away from the game affects them are not yet designed. These meters and menu integration remain outside the first-version implementation scope.
+
+## Confirmed opening-window rule and amended handoff — 2026-12-10
+
+- User's final availability rule: if a cafe will close inside the four-minute attempt, it must not be in the quest. Apply the same rule to bar venues.
+- Evaluate the full window after location preparation, immediately before activation/target selection. This prevents a loading delay from invalidating an earlier opening-window check. Recheck the chosen quest period and $15 balance there too.
+- Use the existing in-game category schedules and named-business threshold, shared through a pure shop-hours module. A scheduled closing at the four-minute endpoint is excluded conservatively; overnight bar intervals are handled across midnight.
+- Under Now, world time advances normally; under fixed presets it stays fixed. The elapsed deadline continues in either case. Manual time changes are locked while playing, but the quest never forces midday or rewinds the clock.
+- Fewer than three full-window-open venues disables that quest. No radius expansion, closed-venue substitution, automatic type change, or time extension.
+- Both definitions retain the shared start, three stops, four minutes, 2 km pool, $15 check without fee, $5 purchases, and $50 repeatable reward. Eligibility period is checked at start/activation; an already active quest stays the same if the clock later crosses a period boundary.
+- Current source of truth is the amended design titled "Café and bar drink quests" at the unchanged slug/path. It has four complete sections, twenty enumerated implementation files, twenty-one Alternatives entries, and three future-only ideas: menus, persistent caffeine, persistent drunkenness.
+- No implementation code or tests were created. Publish the two documentation files to the existing PR 51 branch; then hand off to `/goldfish docs/designs/coffee-shop-quest.md` with `human_review_gate: pending`.
