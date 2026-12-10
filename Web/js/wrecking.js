@@ -200,6 +200,8 @@ function createWrecking({ scene, cm, notice, addColliders, removeColliders, hous
       pieces.push({ mesh: m, y: y0, delay: i * STAGGER, landed: false, top: i === storeys - 1 });
     }
     group.add(mesh);
+    // (the scene's world matrices aren't worked out each frame, main.js: what this moves, it updates itself)
+    mesh.updateMatrixWorld(true);
     rising.push({ t: 0, pieces, cx, cz, r: Math.min(box.maxX - box.minX, box.maxZ - box.minZ) / 2 });
     const record = { polygons, height, ground, minGround, ...box, builtMesh: mesh };
     const made = polygons.map((polygon) => ({ ...bounds(polygon.outer), minY: minGround, maxY: top, polygon,
@@ -257,6 +259,7 @@ function createWrecking({ scene, cm, notice, addColliders, removeColliders, hous
         p.mesh.scale.set(1 + 0.05 * k, 1 - 0.12 * k, 1 + 0.05 * k);
         if (since < 0.6) done = false;
       }
+      for (const p of r.pieces) if (p.mesh.visible) p.mesh.updateMatrixWorld();
       if (done) rising.splice(b, 1);
     }
   }
