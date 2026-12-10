@@ -216,5 +216,8 @@ Branch Line and comes after it; Branch Line's own UI should not lock in the curr
 ## How the work is recorded (for the hand-in)
 
 Claude Code (design, the builder and reviewer agents, debugging) and aider (its scoped jobs,
-with `.aider.llm.history` holding the full context sent) are both logged; `collect-sessions.py` and an add-on script build
-the zip at the end. See the aider config in `.aider.conf.yml`.
+with `.aider.llm.history` holding the full context sent) are both logged. At the end, from the
+repo: `python3 collect-sessions.py`, then `python3 add-to-zip.py --claude <session id>` for
+each Claude session that started outside the repo (the design session did), which also adds
+aider's logs, the git log and a `REDACTIONS.md` saying what personal material was blanked out.
+The zip goes on Canvas, never into git.
