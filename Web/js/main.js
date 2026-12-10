@@ -33,6 +33,13 @@ import { buildMidblockBeacons } from './midblock-crossings.js';
 import { buildShopSigns } from './shop-signs.js';
 import { setShopTypes } from './shop-types.js';
 import { createShopInteriors } from './shop-interiors.js';
+import { createMoney } from './money.js';
+import { createGun } from './gun.js';
+import { createRobPedestrian } from './rob-pedestrian.js';
+import { createRobStore } from './rob-store.js';
+import { createJobs } from './jobs.js';
+import { createResume } from './resume.js';
+import { createJobApplication } from './job-application.js';
 import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js';
 import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
 import { createFlyingTrees, TREE_OFF_DV } from './holidays.js';
@@ -1327,7 +1334,13 @@ async function initApp() {
     audioSystem.cue('thud', _holeAt, Math.min(1, 0.2 + strength * 0.6));
   };
   // the police's lines (traffic.js): 'The police gave up', and the citation handed over at a stop, where the place label sits
-  trafficSystem.setNotice?.((text, secs, kind) => showNotice(text, secs, kind));
+  // (cited, the gun's taken, any shift ends, and the fine comes out of the player's cash: money.js busted)
+  let money = null, gun = null, robPedestrian = null, robStore = null, jobs = null;
+  trafficSystem.setNotice?.((text, secs, kind) => {
+    if (kind === 'citation') { gun?.holster(); jobs?.quit(); }
+    const fine = kind === 'citation' ? money?.busted() : 0;
+    showNotice(fine ? `${text}\nFine paid from your cash: $${fine.toLocaleString('en-US')}` : text, secs, kind);
+  });
   // a big car jump's numbers as it lands, under the cinematic view (cameras.js updateJumpCam)
   // (and it goes on the player's driving record, as reckless driving: traffic.js offence)
   // the cruisers chasing the player, for the jump camera to keep one that follows them off a jump in the shot
@@ -1627,7 +1640,8 @@ async function initApp() {
   const orbit = { keys: ['Drag'], pad: [STICK.RIGHT], does: 'Orbit' };
   const controlHints = {
     person: [{ keys: ['KeyW', 'KeyS'], does: 'Walk' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
-      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
+      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
+      { keys: ['KeyQ'], does: 'Gun' }, { keys: ['KeyE'], does: 'Shoot / Work' }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
       { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
@@ -2936,6 +2950,16 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
+  // the player's cash, the gun, and the ways of earning it (DESIGN.md)
+  {
+    const notice = (t, secs) => showNotice(t, secs);
+    const cm = controllerManager, traffic = trafficSystem;
+    money = createMoney({ scene, cm, camera: () => cameraSystem.camera });
+    const resume = createResume();
+    gun = createGun({ scene, cm, traffic, audio: audioSystem, notice });
+    robPedestrian = createRobPedestrian({ cm, traffic, gun, money, resume, notice });
+    robStore = createRobStore({ cm, traffic, gun, money, resume, notice });
+    jobs = createJobs({ cm, traffic, gun, money, resume, application: createJobApplication({ cm }), notice });  }
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
@@ -2987,7 +3011,8 @@ async function initApp() {
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
-    if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    // (nor while a card is up over the city that has the keys: the job application, job-application.js)
+    if (isTypingInField(e) || mapSystem.isFullMapOpen || controllerManager.keysSuspended || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3043,6 +3068,13 @@ async function initApp() {
         break;
       case 'KeyL':
         toggleSiren();
+        break;
+      // on foot: the gun (gun.js), and E to fire it, or with it away to work a shift (jobs.js)
+      case 'KeyQ':
+        gun?.toggle();
+        break;
+      case 'KeyE':
+        if (!gun?.fire()) jobs?.toggle();
         break;
     }
   });
@@ -3480,6 +3512,11 @@ async function initApp() {
     const dt = Math.min(Math.max(f.dt, 0.001), 0.05);
     elapsed += dt;
     tickNotice(dt);
+    gun?.update(dt);
+    robPedestrian?.update(dt);
+    robStore?.update(dt);
+    jobs?.update(dt);
+    money?.update(dt);
     tickTowHold(dt);
     watchDate();
     knockdowns.update(dt);
