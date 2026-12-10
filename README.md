@@ -14,6 +14,14 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+## Timed runs
+
+The game loads into a blue supercar with a full NOS bottle, including when loading an older saved game. Hold **Shift** while driving to boost.
+
+While driving a car in single player, press **Ctrl+R** to start a solo **Timed Run**. Follow the large neon blue checkpoint arches in order. The HUD shows the destination, stopwatch, checkpoint progress, and distance to the next arch; the arrow and cyan map line guide you. Runs travel between landmarks across the city, with authored variations and no laps. Ctrl+R restarts on another course. Finishing shows your time; a citation shows **Run failed**. Leaving the car, changing transportation, or teleporting also ends the run. Police remain active, and ordinary traffic is reduced along the course until the run ends.
+
+Run the focused unit tests with `node --test tests/*.test.mjs` (Node 22.15 or newer). These cover course validation, checkpoint rules, stopwatch timing, presentation, traffic thinning, and lifecycle cleanup without starting the game. Manual driving remains the check for course feel and pursuit behavior.
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)

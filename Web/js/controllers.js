@@ -1,4 +1,6 @@
 import { BIKE_OFF_DV, carBikeGroup, bikeOnCar } from './car-bikes.js';
+import { captureRaceGrid, holdRaceGrid } from './race-grid-lock.js';
+import { STARTING_CAR } from './player-start.js';
 import { carCargoGroup } from './car-cargo.js';
 import { carDecorGroup, TREE_OFF_DV } from './holidays.js';
 import { createBoatWake } from './boat-wake.js';
@@ -102,8 +104,8 @@ function riverStillness(x, z) {
   const t = Math.max(0, Math.min(1, (0.6 - fall) / 0.4));
   return t * t * (3 - 2 * t);
 }
-// The player's own car: a maize sports car with GO BLU plates
-const OWN_CAR = { kind: 'sports', hex: 0xffcb05, style: 0, nos: true };
+// The player's own race car, with a guaranteed full nitrous bottle.
+const OWN_CAR = STARTING_CAR;
 // Nitrous: about one in three of the fast cars (and the player's own) has a bottle in the trunk. Held (Shift, the
 // controller's right stick click), it gives the engine about 60% more pull and a quarter more top end, for about six
 // seconds in all; the bottle fills again slowly by itself, in about two minutes, or in about a second stopped or
@@ -718,6 +720,7 @@ class ThirdPersonControllerManager {
 
   setMode(mode) {
     if (!this.entities[mode]) return;
+    if (mode !== this.activeMode) this.onBeforeModeChange?.(mode, this.activeMode);
     const person = this.entities.person;
     if (person.onBus && mode !== 'person') this.getOffBus(this.traffic?.leaveBus());
     // On foot from inside something: out beside it
@@ -770,6 +773,7 @@ class ThirdPersonControllerManager {
   }
 
   teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
+    this.onBeforeTeleport?.(x, z, heading);
     if (this.entities.person.onBus) { this.traffic?.leaveBus(); this.getOffBus(null); }
     const ent = this.getActiveEntity();
     // (somewhere else from a train's cab: the train is left standing on its line, and the player is there in their
@@ -1851,6 +1855,7 @@ class ThirdPersonControllerManager {
     const car = this.entities.car;
     if (look?.kind) look = { ...look, kind: kindNow(look.kind) }; // (a look saved under a kind's old name)
     if (!look || !(BODY_SPECS[look.kind] || MOTO_SPECS[look.kind] || MACHINES[look.kind] || SPECIALS[look.kind] || look.kind === 'semi')) return;
+    this.onBeforeVehicleChange?.(look);
     // a fast car taken for the first time has a bottle or not, and keeps it (carLook.nos)
     if (NOS_KINDS.has(look.kind) && look.nos === undefined) look = { ...look, nos: isOwnCar(look) || Math.random() < 1 / 3 };
     // (a train they had is left where it stands: railways.js)
@@ -3328,6 +3333,24 @@ class ThirdPersonControllerManager {
     }
   }
 
+  setRaceGridLock(vehicle, locked) {
+    if (locked) {
+      this.stopCar(vehicle);
+      this._raceGrid = captureRaceGrid(vehicle);
+      vehicle.raceGridLocked = true;
+    } else if (this._raceGrid?.vehicle === vehicle) {
+      this.holdRaceGrid();
+      vehicle.raceGridLocked = false;
+      this._raceGrid = null;
+    }
+  }
+
+  holdRaceGrid() {
+    if (!this._raceGrid) return;
+    holdRaceGrid(this._raceGrid);
+    this.stopCar(this._raceGrid.vehicle);
+  }
+
   update(dt, elapsed, focusPos = null) {
     const heli = this.entities.helicopter;
     // the rotors turn while it's flown or still coming down on its own, and wind down once it stands empty on its floor
@@ -3358,8 +3381,11 @@ class ThirdPersonControllerManager {
     if (this.activeMode === 'car') {
       this._motoThrow = 0;
       const c = this.entities.car, px = c.position.x, pz = c.position.z, py = c.position.y;
-      this.updateCar(dt, elapsed);
-      this.pools?.trap(c, px, py, pz, dt);
+      if (this._raceGrid?.vehicle === c) this.holdRaceGrid();
+      else {
+        this.updateCar(dt, elapsed);
+        this.pools?.trap(c, px, py, pz, dt);
+      }
       if (this._motoThrow) this.throwMotoRider(this._motoThrow);
     } else if (this.activeMode === 'cyclist') {
       this._riderThrow = 0;

@@ -1,3 +1,7 @@
+import { raceNavigationTarget, stepRacePilot } from './race-navigation.js';
+import { raceReportsOffence } from './race-enforcement.js';
+import { createRaceTrafficProfile, shouldSuppressRaceTraffic } from './race-traffic.js';
+import { raceTargetSpeed, chooseRaceMove, raceOpponentEligible, makeRaceDriver, raceCornerSpeed, raceLongitudinalAcceleration } from './race-driver.js';
 import { TIER, XBOX } from './device-tier.js';
 import * as THREE from 'three/webgpu';
 import { buildRoadNetwork, CROSSWALK } from './road-network.js';
@@ -182,7 +186,10 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, cityClosures = null) {
   const group = new THREE.Group();
   group.name = 'TrafficAndPedestrians';
+  let raceEnforcement = false;
+  let raceTrafficProfile = null;
   let collisionListener = null;
+  const citationListeners = new Set();
   const collisionEvent = { a: null, b: null, kind: 'vehicle', x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, speed: 0 };
 
   let playerStruck = null;
@@ -999,6 +1006,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   const CLASS_MPH = [55, 35, 30, 30, 25, 30, 25];
   const vWant = (v) => {
     const e = v.edge;
+    if (v.race) return raceTargetSpeed({ playerTopSpeed: v.race.playerTopSpeed, gap: v.race.gap || 0, baseSpeed: v.v0, pace: v.race.pace });
     if (v.curb) return v.curbSpeed;
     if (!e || !e.general) return v.v0;
     const mph = e.mph || CLASS_MPH[e.cls ?? 4] || 25;
@@ -1006,7 +1014,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (v.chase) return Math.min(62, Math.max(mph * 0.447 * 1.7, Math.hypot(player.vx, player.vz) * 1.2 + 5));
     return mph * 0.447 * (v.v0 / 11.8);
   };
-  const freeAcc = (v) => v.driver.a * (v.chase ? 2.4 : 1) * (1 - (v.speed / vWant(v)) ** 4);
+  const freeAcc = (v) => v.driver.a * (v.chase ? 2.4 : v.race ? 1.5 : 1) * (1 - (v.speed / vWant(v)) ** 4);
   function brake(v, gap, speed, s0 = v.driver.s0, T = v.driver.T) {
     const { a, b } = v.driver;
     const desired = s0 + Math.max(0, v.speed * T + (v.speed * (v.speed - speed)) / (2 * Math.sqrt(a * b)));
@@ -1036,7 +1044,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
 
   // Braking for a red (or an amber with room to stop) at the end of edge f, `d` metres ahead
   function signalAhead(v, f, d, lane = -1) {
-    if (v.isPolice || !f.to.signal || d > LOOKAHEAD) return 0;
+    if (v.isPolice || v.race || !f.to.signal || d > LOOKAHEAD) return 0;
     const phase = phaseOf(f, lane);
     if (phase === 'green' || (phase === 'amber' && (!canStopBefore(v, d) || (v.bold && v.speed > 6 && d < v.speed * 2.2)))) return 0;
     return stopAt(v, d);
@@ -1045,8 +1053,14 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // Mostly straight on, sometimes a turn (buses keep to wide roads). Routes don't follow the camera;
   // distant vehicles are recycled instead. With `fromLane`, only moves the current lane allows.
   const weights = [];
+  function raceMove(v) {
+    const r = v.race;
+    if (!r || r.routeIndex >= r.routeEdges.length - 1) return null;
+    return chooseRaceMove(v.edge, r.routeEdges, r.routeIndex, v.edge.moves, r.routeLanes);
+  }
   function chooseMove(v, fromLane) {
     const e = v.edge;
+    if (v.race && v.race.routeIndex < v.race.routeEdges.length - 1) return raceMove(v) || v.move;
     // Lamp: a bus on its route takes the move onto its route's next road (unless its lane can't, when it must leave it).
     // It keeps the route to the end of the road it is on, serving the stops there, and only lets it go in leave() once it
     // has turned off it.
@@ -1413,6 +1427,14 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       return true;
     }
     const e = v.edge;
+    if (v.race) {
+      const move = v.move, nextLane = v.race.routeLanes?.[v.race.routeIndex + 1];
+      const j = move?.out?.[v.lane];
+      if (!move || move.to.closed || (v.race.routeIndex < v.race.routeEdges.length - 1 && raceMove(v) !== move) || !(j >= 0 && j < move.to.lanes.length) || (nextLane != null && j !== nextLane) || railBlocks(move.to)) return false;
+      v.out = j;
+      v.yielding = false;
+      return true;
+    }
     const n = e.to;
     const phase = n.signal ? phaseOf(e, v.lane) : 'green';
     // Could it still stop? For a light that isn't green, also by crawling up to it, closer than it stops for lines
@@ -1421,7 +1443,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (v.commit === n) return true;
     // Lamp: a player's siren coming up to the junction: hold at the line rather than pull out in front of it
     if (stoppable && playerSirenCount && !v.isPolice && sirenAhead(n)) return false;
-    if (v.move.out[v.lane] < 0) {
+    if (v.move.out[v.lane] < 0 || (v.race && v.race.routeLanes?.[v.race.routeIndex + 1] != null && v.move.out[v.lane] !== v.race.routeLanes[v.race.routeIndex + 1])) {
+      if (v.race) return false;
       // missed the lane for the planned move: go wherever this lane goes instead (Lamp: at once if it's come to a stop
       // short of the last 12 m, behind a queue or its stop line, or it would wait there for ever)
       if (d > 12 && v.speed > 0.5) return false;
@@ -1440,9 +1463,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // (Lamp: one driver in seven pushes a fresh amber: still going at a fair speed and within a couple of seconds of
     // the line, they carry on through rather than brake, as some always do)
     const pushes = phase === 'amber' && v.bold && v.speed > 6 && d < v.speed * 2.2;
-    if (!v.isPolice && (phase === 'red' || (phase === 'amber' && stoppable && !pushes)) && !rightOnRed(v, e, n, m, phase, d)) return false;
+    if (!v.isPolice && !v.race && (phase === 'red' || (phase === 'amber' && stoppable && !pushes)) && !rightOnRed(v, e, n, m, phase, d)) return false;
     // Lamp: at a stop sign, a full stop at the line first (once it could still stop for it), then giving way
-    if (e.control === 'stop' && !n.signal && !v.isPolice) {
+    if (e.control === 'stop' && !n.signal && !v.isPolice && !v.race) {
       if (d < 4 && v.speed < 0.6) v.stoppedAt = n;
       if (v.stoppedAt !== n && stoppable) return false;
     }
@@ -1488,15 +1511,23 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   function changeLanes(v) {
     const e = v.edge;
     if (v.conn || v.commit || v.panic) return;
-    if (Math.abs(v.dl) > 0.5 || v.s < v.half + (v.tail || 0) || e.len - v.s - v.half < 12) return;
+    if (Math.abs(v.dl) > 0.5 || v.s < v.half + (v.tail || 0) || (e.len - v.s - v.half < 12 && !(v.race && v.wait > 8))) return;
     let target = -1;
-    if (v.move.out[v.lane] < 0) {
-      const t = v.lane + Math.sign(nearestLane(v.move, v.lane) - v.lane);
+    const routeLane = v.race?.routeLanes?.[v.race.routeIndex];
+    const nextLane = v.race?.routeLanes?.[v.race.routeIndex + 1];
+    const laneWorks = (lane) => v.move.out[lane] >= 0 && (nextLane == null || v.move.out[lane] === nextLane);
+    // While there is room to return to the authored turn lane, passing in
+    // another legal road lane is useful even if that lane cannot make the turn.
+    const returnDistance = 35 + Math.abs((routeLane ?? v.lane) - v.lane) * 22;
+    const mustReturn = !laneWorks(v.lane) && (!v.race || e.len - v.s < returnDistance);
+    if (mustReturn) {
+      const desired = routeLane != null ? routeLane : nearestLane(v.move, v.lane);
+      const t = v.lane + Math.sign(desired - v.lane);
       if (laneSafe(v, t, -4)) target = t;
     } else if (v.speed > 2 || v.stillGap < 12) { // (or stood behind something left in the lane: round it)
       let best = laneAcc(v, v.lane) + 0.6;
       for (let t = v.lane - 1; t <= v.lane + 1; t += 2) {
-        if (t < 0 || t >= e.lanes.length || v.move.out[t] < 0 || !laneSafe(v, t, -3)) continue;
+        if (t < 0 || t >= e.lanes.length || (!laneWorks(t) && (!v.race || e.len - v.s < 65 + Math.abs((routeLane ?? t) - t) * 22)) || !laneSafe(v, t, -3) || (v.race && !clearTo(v, e.lanes[t] - e.lanes[v.lane], 1.5))) continue;
         const acc = laneAcc(v, t);
         if (acc > best) {
           best = acc;
@@ -1637,6 +1668,11 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // the stop line while v may not go, a red beyond, the player, and slowing down for turns and give-way lines
   function accelerate(v) {
     const e = v.edge;
+    if (v.race && v.race.routeIndex < v.race.routeEdges.length - 1 && !v.conn && !raceMove(v)) {
+      v.gap = Infinity;
+      v.acc = Math.min(freeAcc(v), stopAt(v, Math.max(0, e.len - v.s - v.half - 2)));
+      return;
+    }
     let worst = 0;
     let cap = Infinity;
     v.gap = Infinity;
@@ -1666,7 +1702,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         let vt = c ? bendSpeed(v, c) : Infinity;
         const cautious = e.to.signal ? v.isPolice && phaseOf(e, v.lane) !== 'green' : e.axisIndex !== 0 || !!e.control;
         // (a cruiser chasing the player takes a red at a brisk 30 mph, its siren clearing the way, not at a crawl)
-        if (cautious) vt = Math.min(vt, v.chase ? 13 : 5);
+        if (cautious) vt = Math.min(vt, v.chase ? 13 : v.race ? 10 : 5);
         cap = Math.sqrt(vt * vt + 5 * Math.max(0, d));
       }
     } else {
@@ -1728,6 +1764,67 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     }
     if (v.panic && v.panicAcc < 0) v.acc = Math.min(v.acc, v.panicAcc);
     else if (v.panic && v.panicAcc > 0 && v.acc > -v.driver.b && v.speed < 1.5 * vWant(v)) v.acc = Math.max(v.acc, v.panicAcc);
+  }
+
+  // Racers follow physical lanes and connectors, but choose speed independently
+  // of the traffic driver's signals, stop signs, and intersection queues.
+  function accelerateRace(v) {
+    const e = v.edge, nextRequired = v.race.routeIndex < v.race.routeEdges.length - 1;
+    v.gap = Infinity;
+    v.leaderSpeed = 0;
+    let worst = 0;
+    let target = vWant(v);
+    const move = v.move;
+    if (v.passing && (e !== v.passing.e || v.conn || v.s > v.passing.end)) endPass(v);
+    // Commit only while the intended opposing-lane corridor is clear. Until
+    // the car has physically moved across, crawl so it can steer out of a
+    // stopped queue without driving quickly into the car ahead.
+    const passClear = !!v.passing && clearTo(v, v.passing.off, 1.5);
+    if (passClear && Math.abs(v.dl - v.passing.off) > 0.8) target = Math.min(target, 1.2);
+    if (!v.conn) {
+      if (!passClear) worst = Math.min(worst, follow(v, e.occ[v.lane], v.s));
+      const side = straddle(v);
+      if (side) worst = Math.min(worst, follow(v, e.occ[v.lane + side], v.s));
+      const d = e.len - v.s - v.half;
+      const j = move?.out?.[v.lane];
+      const required = v.race.routeLanes?.[v.race.routeIndex + 1];
+      const legal = move && !move.to.closed && j >= 0 && j < move.to.lanes.length && (required == null || j === required) && (!nextRequired || raceMove(v));
+      if (d < LOOKAHEAD) {
+        if (!legal || railBlocks(move.to)) {
+          if (d < v.gap) { v.gap = Math.max(0, d); v.leaderSpeed = 0; }
+        } else {
+          const c = connector(e, v.lane, move.to, j);
+          const turnSpeed = raceCornerSpeed({ curvature: c.curv, lateralAcceleration: v.driver.aLat, topSpeed: target });
+          target = Math.min(target, Math.sqrt(turnSpeed * turnSpeed + 2 * v.driver.b * Math.max(0, d)));
+          const vs = v.s - e.len - c.len;
+          worst = Math.min(worst, follow(v, move.to.occ[j], vs));
+        }
+      }
+    } else {
+      const vs = v.cs - v.conn.len;
+      worst = Math.min(worst, follow(v, v.move.to.occ[v.out], vs), follow(v, e.occ[v.lane], e.len + v.cs));
+      target = raceCornerSpeed({ curvature: v.conn.curv, lateralAcceleration: v.driver.aLat, topSpeed: target });
+    }
+    // A flashing rail gate remains a physical stop, independent of road signals.
+    const railStop = (edge, s) => {
+      for (const rail of edge.rails || []) if (rail.c.on) {
+        const d = rail.g - s - v.half;
+        if (d >= -0.5 && d < v.gap) { v.gap = Math.max(0, d); v.leaderSpeed = 0; }
+      }
+    };
+    railStop(e, v.conn ? e.len + v.cs : v.s);
+    if (v.conn) railStop(v.move.to, v.cs - v.conn.len);
+    else if (move && !move.to.closed) railStop(move.to, v.s - e.len - 12);
+    const passOffset = passClear ? v.passing.off - v.dl : 0;
+    const sg = (v.stillGap = stillGap(v, passOffset));
+    const pg = playerGap(v, passOffset);
+    if (sg >= 0 && sg < v.gap) { v.gap = sg; v.leaderSpeed = 0; }
+    if (pg > 0 && pg < v.gap) { v.gap = pg; v.leaderSpeed = v.pSpeed; }
+    // Existing oncoming-lane pass checks opposing cars, junction traffic and
+    // distance to return. It can also pass a slow lead on a single-lane road.
+    if (!v.passing && !v.conn && v.gap > 0.5 && v.gap < 18 && v.leaderSpeed < v.speed + 3) startPass(v, v.gap);
+    const command = raceLongitudinalAcceleration({ speed: v.speed, targetSpeed: target, acceleration: v.driver.a, braking: v.driver.bMax, obstacleGap: v.gap, obstacleSpeed: v.leaderSpeed });
+    v.acc = clamp(Math.min(command, v.driver.a + worst), -v.driver.bMax, v.driver.a);
   }
 
   // Dodging the player. A driver watches the player's course (curving as the player steers) against its own over the
@@ -1925,6 +2022,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   function enter(v) {
     const e = v.edge;
     if (!mayEnter(v, 0)) {
+      if (v.race) { v.s = e.len - v.half; v.speed = 0; return; }
       const j = v.move.out[v.lane];
       if (v.speed < 4 || j < 0) {
         v.s = e.len - v.half;
@@ -1944,6 +2042,12 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     v.s = v.cs - v.conn.len;
     if (v.tail) { v.backEdge = v.edge; v.backLane = v.lane; } // (Lamp: its trailer still coming off it)
     v.edge = v.move.to;
+    if (v.race) {
+      v.race.routeIndex++;
+      // A loop catalog includes the starting edge again as its last edge. It is
+      // already on the first edge of the next lap; do not traverse it twice.
+      if (v.race.laps > 1 && v.race.routeIndex === v.race.routeEdges.length - 1 && v.edge === v.race.routeEdges[0]) v.race.routeIndex = 0;
+    }
     v.lane = v.out;
     v.trail = v.conn; // the rear axle is still on it
     if (v.route) {
@@ -1956,12 +2060,13 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
 
   function drive(v, dt) {
+    if (v.race && v.race.routeIndex < v.race.routeEdges.length - 1 && !raceMove(v) && !v.conn && v.s >= v.edge.len - v.half - 2) { v.speed = 0; v.acc = 0; return; }
     v.laneTimer -= dt;
     if (v.laneTimer <= 0) {
       v.laneTimer = 0.4 + Math.random() * 0.3;
       changeLanes(v);
     }
-    accelerate(v);
+    if (v.race) accelerateRace(v); else accelerate(v);
     // a bike whose rider was thrown off coasts to a stop and lies there till they're back on
     if (v.riderOff) { v.acc = -6; v.impactTime = Math.max(v.impactTime, 0.3); }
     // Give the driver a moment to recover after an impact before accelerating again.
@@ -2083,6 +2188,12 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // side meets the curb (or SHOVE_REACH from its lane). Returns whether the curb stopped it
   function shove(v, dx, dz) {
     if (v.edge === TRAIL_EDGE) { trailRides.shove(v, dx, dz); return false; }
+    if (v.race?.checkpointDriven) {
+      const x = v.x + dx, z = v.z + dz;
+      if (!groundClear(x, z, Math.min(0.7, v.halfWidth), v._gy)) return true;
+      v.x = x; v.z = z;
+      return false;
+    }
     const along = dx * v.tx + dz * v.tz;
     if (v.conn) v.cs = clamp(v.cs + along, -v.half, v.conn.len - 0.01);
     else v.s = clamp(v.s + along, 0, v.edge.len - v.half);
@@ -2218,8 +2329,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // Vehicles without their own collision size & mass count as sedans
     body.halfL = v.halfL ?? 2.18;
     body.mass = v.mass ?? 1600;
-    body.vx = body.sin * v.speed + v.vx;
-    body.vz = body.cos * v.speed + v.vz;
+    const direction = v.race?.checkpointDriven && v.race.pilot?.reverseGear ? -1 : 1;
+    body.vx = body.sin * v.speed * direction + v.vx;
+    body.vz = body.cos * v.speed * direction + v.vz;
     body.angularVel = v.yawRate + v.yawVel;
   }
 
@@ -2520,7 +2632,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     collisionStep++;
     impacted.length = 0;
     for (const v of vehicles) {
-      if (v.edge && !v.homing && (v.impactTime > 0 || Math.abs(v.yawVel) > 0.05 || v.vx * v.vx + v.vz * v.vz > 0.04)) {
+      if (v.edge && !v.homing && (v.race?.checkpointDriven || v.impactTime > 0 || Math.abs(v.yawVel) > 0.05 || v.vx * v.vx + v.vz * v.vz > 0.04)) {
         v.contactStep = collisionStep;
         impacted.push(v);
       }
@@ -2621,6 +2733,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       const s = minS + Math.random() * (maxS - minS);
       const x = e.sx + e.dx * s + e.rx * e.lanes[lane];
       const z = e.sz + e.dz * s + e.rz * e.lanes[lane];
+      const top = OVERPASS_STREETS.has(e.street) ? streetDeckTop(x, z, e.street) : null;
+      if (shouldSuppressRaceTraffic(raceTrafficProfile, v, { x, z, y: top ?? groundHeight(x, z) })) continue;
       const d = Math.hypot(x - focusX, z - focusZ);
       if (d < rMin || d > rMax || (protectView && nearView(x, z, v.half + 4, VEHICLE_SPAWN_DISTANCE))) continue;
       if (player.active && Math.hypot(x - player.x, z - player.z) < 25) continue;
@@ -3415,7 +3529,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   function offence(kind, detail = null, worst = 0, seen = null, again = 2) {
     if (player.police) return;
     const when = KINDS[kind]?.stars ?? 'seen';
-    wanted.offence(kind, clock, { detail, worst, seen: when === 'always' || (when === 'seen' && (seen ?? policeNear())), again });
+    wanted.offence(kind, clock, { detail, worst, seen: raceReportsOffence(kind, raceEnforcement) || when === 'always' || (when === 'seen' && (seen ?? policeNear())), again });
     if (kind === 'crash' || kind === 'pedestrian') scene0 = { x: player.x, z: player.z, hurt: kind === 'pedestrian' || !!scene0?.hurt };
   }
   function trapPlace(v, c) {
@@ -3969,10 +4083,13 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       for (const v of pursuit.units) {
         const d = Math.hypot(v.x - player.x, v.z - player.z);
         v.unseen = hasView && !visible(v.x, v.z, 22) ? (v.unseen ?? 0) + dt : 0;
-        if (v.homing || v.conn || v.air || clock - (v.resent || 0) < 3) continue;
+        // A unit stuck off-lane or in a connector still occupies a pursuit
+        // slot. Reassign it once far away and unseen, just like a lane-bound
+        // cruiser, so a full roster cannot strand the entire response.
+        if (v.air || ((v.homing || v.conn) && d < 250) || clock - (v.resent || 0) < 3) continue;
         // (never one in view, however far, nor one at the stadium with the player in it: in the bowl, behind the stands
         // and walls, it's still coming)
-        if (v.unseen < 0.5 || inBowl(v.x, v.z) || (bowlP && d < 250)) continue;
+        if (v.unseen < 0.5 || (bowlP && inBowl(v.x, v.z)) || (bowlP && d < 250)) continue;
         if (d < 250 && (v.unseen < 3 || d < 120)) continue;
         v.resent = clock;
         v.unseen = 0;
@@ -4018,11 +4135,12 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         offence('flee', null, 0, true, 0);
       }
     } else if (pursuit.state === 'stopped') {
-      if (mph > 6) pursuit.state = 'chase';
+      if (mph > 6 || !stopped) pursuit.state = 'chase';
       else if (clock - pursuit.since > 1.5) {
         const text = wanted.citation();
         // (a few seconds to read each line; main.js takes it down sooner once they drive off)
         onNotice?.(text, Math.min(16, 4 + text.split('\n').length * 1.5), 'citation');
+        for (const listener of [...citationListeners]) listener(text);
         log(`[police] citation: ${text.replace(/\n/g, ' | ')}`);
         endPursuit('stopped');
         wanted.clear(clock, 6);
@@ -4302,7 +4420,15 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     for (let scanned = 0; scanned < vehicles.length && budget > 0; scanned++) {
       const v = vehicles[vehicleCursor];
       vehicleCursor = (vehicleCursor + 1) % vehicles.length;
-      if (v.bus || v.held || v.trap || v.reserve || v.onTrail || v.chase) continue; // (the cruiser after the player stays) (TheRide's buses come by the timetable: scheduleBuses; a taken car: takeCar)
+      if (v.bus || v.held || v.trap || v.reserve || v.onTrail || v.chase || v.race) continue; // (the cruiser after the player stays) (TheRide's buses come by the timetable: scheduleBuses; a taken car: takeCar)
+      // Thin course traffic out of sight and away from the player. Spawn
+      // filtering keeps the approach quiet without visible cars popping out.
+      if (v.edge && !v.conn && shouldSuppressRaceTraffic(raceTrafficProfile, v, { x: v.x, z: v.z, y: rideHeight(v) })
+        && Math.hypot(v.x - player.x, v.z - player.z) > 70 && (jump || !visible(v.x, v.z, 22))) {
+        v.edge = null; v.trail = null; v.commit = null; v.speed = 0; v.pullUntil = 0;
+        budget--;
+        continue;
+      }
       // Lamp: more cars than the hour has out (setTrafficShare): one out of sight goes home, and none comes in for it
       if (v.freewayCar ? v.fwRank >= freewayTarget : v.rank >= carTarget) {
         if (v.edge && !v.conn && !v.isPolice && !v.riderOff && (jump || !hasView || !visible(v.x, v.z, 22))) {
@@ -4380,15 +4506,17 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         continue;
       }
       if (v.cruiser && !v.trap && !v.reserve && !v.chase) policeCalls(v);
-      if (sirens.length && !v.isPolice && !v.bus && v !== ridden) yieldToSiren(v);
+      if (sirens.length && !v.race && !v.isPolice && !v.bus && v !== ridden) yieldToSiren(v);
       if (v.parked) { v.speed = 0; v.acc = 0; locate(v); pose(v, dt); continue; }
 
       v.prevX = v.x;
       v.prevZ = v.z;
+      if (v.race?.locked) { v.speed = v.acc = v.vx = v.vz = v.yawVel = 0; continue; }
+      if (v.race?.checkpointDriven) { driveCheckpointRival(v, dt); knock(v, dt); projectRaceRival(v); pose(v, dt); continue; }
       if ((v.chase || v.homing) && homeIn(v, dt)) { chaseVertical(v, dt); pose(v, dt); continue; }
       if (v.ay != null) chaseVertical(v, dt);
       relateToPlayer(v);
-      react(v, dt);
+      if (!v.race) react(v, dt);
       drive(v, dt);
       locate(v);
       knock(v, dt);
@@ -4409,6 +4537,13 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       for (const v of vehicles) if (v.edge) collideWithPlayer(v, player2);
     }
     collideTraffic();
+    for (const v of cars) if (v.race?.locked) {
+      const lock = v.race.lock;
+      v.s = lock.s; v.lane = lock.lane; v.dl = 0; v.yaw = lock.yaw;
+      v.x = lock.x; v.z = lock.z;
+      v.speed = v.acc = v.vx = v.vz = v.yawVel = v.yawOffset = 0;
+      pose(v, dt);
+    }
     riderCrowd.begin();
     rigDrawer.begin();
     decor.begin();
@@ -4652,6 +4787,130 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     return bestD <= reach ? bestD : null;
   }
 
+  // Project only for traffic occupancy; it never changes the free-world pose.
+  function projectRaceRival(v, full = false) {
+    const route = v.race?.routeEdges || [];
+    const k = v.race?.projectionIndex ?? 0;
+    const candidates = full ? edges : route.slice(Math.max(0, k - 3), Math.min(route.length, k + 12));
+    let best = null, bestScore = Infinity;
+    for (const e of candidates) {
+      if (!e || e.closed || !e.lanes?.length) continue;
+      const raw = (v.x - e.sx) * e.dx + (v.z - e.sz) * e.dz;
+      const s = clamp(raw, 0, e.len);
+      for (let lane = 0; lane < e.lanes.length; lane++) {
+        const x = e.sx + e.dx * s + e.rx * e.lanes[lane], z = e.sz + e.dz * s + e.rz * e.lanes[lane];
+        const d = Math.hypot(v.x - x, v.z - z) + Math.max(0, -(e.dx * Math.sin(v.yaw) + e.dz * Math.cos(v.yaw))) * 5;
+        if (d < bestScore) { bestScore = d; best = { e, lane, s: full ? raw : s, x, z }; }
+      }
+    }
+    if (!best) return;
+    v.edge = best.e; v.lane = best.lane; v.s = best.s; v.conn = null; v.trail = null; v.commit = null;
+    const bx = best.e.sx + best.e.dx * best.s + best.e.rx * best.e.lanes[best.lane];
+    const bz = best.e.sz + best.e.dz * best.s + best.e.rz * best.e.lanes[best.lane];
+    v.dl = (v.z - bz) * best.e.dx - (v.x - bx) * best.e.dz;
+    v.tx = best.e.dx; v.tz = best.e.dz;
+    v.move = best.e.moves.find(m => !m.to.closed && m.out[v.lane] >= 0) || best.e.moves[0] || v.move;
+    if (!full) { const i = route.indexOf(best.e, Math.max(0, k - 3)); if (i >= 0) v.race.projectionIndex = i; }
+  }
+  function updateRaceTargets(racers, targets) {
+    for (let i = 0; i < (racers?.length || 0); i++) if (racers[i]?.race) {
+      const r = racers[i].race, next = targets?.[i] || null;
+      const count = next?.course?.checkpoints?.length || 0;
+      if (count && next.passed > 0 && next.passed % count === 0 && r.target?.passed !== next.passed) r.projectionIndex = 0;
+      r.target = next;
+    }
+  }
+  function driveCheckpointRival(v, dt) {
+    const goal = v.race.target;
+    if (!goal?.course || !goal.checkpoint) { v.speed = v.acc = 0; return; }
+    relateToPlayer(v);
+    v.impactTime = Math.max(0, v.impactTime - dt);
+    const nav = raceNavigationTarget(goal.course, goal.passed || 0, { x: v.x, y: v._gy, z: v.z }, v.speed);
+    if (!nav) { v.speed = v.acc = 0; return; }
+    let gap = Infinity, leadSpeed = 0;
+    const obstacles = [];
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+    for (const o of vehicles) {
+      if (o === v || !o.edge || Math.abs((o._gy ?? 0) - (v._gy ?? 0)) > 3) continue;
+      const dx = o.x - v.x, dz = o.z - v.z, along = dx * fx + dz * fz, side = Math.abs(dz * fx - dx * fz);
+      if (Math.hypot(dx, dz) < 45) obstacles.push({ x: o.x, y: o._gy, z: o.z, yaw: o.yaw, speed: o.speed, halfWidth: o.halfWidth, halfLength: o.halfL ?? o.half });
+      if (along > 0 && side < v.halfWidth + o.halfWidth + 0.5 && along - v.half - o.half < gap) { gap = along - v.half - o.half; leadSpeed = Math.max(0, o.speed * (Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz)); }
+    }
+    const sg = stillGap(v, 0), pg = playerGap(v, 0);
+    if (sg >= 0 && sg < gap) { gap = sg; leadSpeed = 0; }
+    if (pg > 0 && pg < gap) { gap = pg; leadSpeed = v.pSpeed; }
+    const next = stepRacePilot({ x: v.x, y: v._gy ?? groundHeight(v.x, v.z), z: v.z, yaw: v.yaw, speed: v.speed, halfWidth: v.halfWidth, halfLength: v.halfL ?? v.half, ...v.race.pilot }, nav, dt, {
+      topSpeed: v.impactTime > 0 ? 0 : vWant(v), obstacleGap: gap, obstacleSpeed: leadSpeed, obstacles,
+      isClear: (x, z, y) => groundClear(x, z, Math.min(0.7, v.halfWidth), y),
+    });
+    v.race.pilot = { reverseTime: next.reverseTime, recoverySide: next.recoverySide, reverseGear: next.reverseGear, avoidSide: next.avoidSide };
+    v.x = next.x; v.z = next.z; v.yaw = next.yaw; v.speed = next.speed; v.acc = next.acc; v.yawRate = next.yawRate;
+    const rawGround = groundHeight(v.x, v.z);
+    const roadGround = groundQuery?.(v.x, v.z, v._gy ?? rawGround);
+    v._gy = Number.isFinite(roadGround) ? roadGround : rawGround;
+    v.tx = Math.sin(v.yaw); v.tz = Math.cos(v.yaw); v.delta = clamp(v.yawRate * 0.5, -0.6, 0.6);
+  }
+
+  // A plan is read-only and may include the current opponents for an atomic restart.
+  function planRaceOpponents(course, { replaceCars = [] } = {}) {
+    const grid = course?.grid, route = course?.routeEdges, lanes = course?.routeLanes;
+    if (!Array.isArray(grid) || grid.length !== 2 || !Array.isArray(route) || !route.length || !Array.isArray(lanes) || lanes.length !== route.length) return null;
+    if (grid.some((g) => !g.edge || g.edge.closed || g.edge !== route[0] || !Number.isInteger(g.lane) || g.edge.lanes[g.lane] == null || !Number.isFinite(g.s) || g.s < 0 || g.s > g.edge.len || !Number.isFinite(g.x) || !Number.isFinite(g.z))) return null;
+    if (route.some((e, i) => e.closed || e.lanes?.[lanes[i]] == null || (i + 1 < route.length && !chooseRaceMove(e, route, i, e.moves, lanes)))) return null;
+    const replacing = new Set(replaceCars);
+    const candidates = cars.filter((v) => raceOpponentEligible(v, replacing.has(v)));
+    candidates.sort(() => Math.random() - 0.5);
+    for (const a of candidates) for (const b of candidates) {
+      if (a === b) continue;
+      const chosen = [a, b];
+      if (Math.hypot(grid[0].x - grid[1].x, grid[0].z - grid[1].z) < a.half + b.half + 1) continue;
+      if (course.start && grid.some((g, i) => Math.hypot(g.x - course.start.x, g.z - course.start.z) < chosen[i].half + (course.playerHalfLength ?? 3) + 1)) continue;
+      if (grid.some((g, i) => vehicles.some((v) => !chosen.includes(v) && v.edge && Math.hypot(v.x - g.x, v.z - g.z) < v.half + chosen[i].half + 2))) continue;
+      if (grid.some((g, i) => stillSource.some((body) => body?.position && body !== player.entity && Math.hypot(body.position.x - g.x, body.position.z - g.z) < (body.boxL ?? 2.18) + chosen[i].half + 1))) continue;
+      if (course.start) {
+        // The authored grid spacing encodes the complete player footprint.
+        const playerHalf = Math.max(3, (Math.hypot(grid[0].x - course.start.x, grid[0].z - course.start.z) - 5) / 2);
+        if (vehicles.some((v) => !chosen.includes(v) && v.edge && Math.hypot(v.x - course.start.x, v.z - course.start.z) < v.half + playerHalf + 1)) continue;
+        if (stillSource.some((body) => body?.position && body !== player.entity && Math.hypot(body.position.x - course.start.x, body.position.z - course.start.z) < (body.boxL ?? 2.18) + playerHalf + 1)) continue;
+      }
+      return { course, cars: chosen, replaceCars: [...replacing] };
+    }
+    return null;
+  }
+  function startRaceOpponents(course, { playerTopSpeed = 30, plan = null, replaceCars = [] } = {}) {
+    // Revalidate immediately before mutation; the world may have moved since planning.
+    const checked = planRaceOpponents(course, { replaceCars: plan?.replaceCars || replaceCars });
+    if (!checked) return null;
+    const selected = checked.cars;
+    releaseRaceOpponents(checked.replaceCars);
+    selected.forEach((v, i) => {
+      const g = course.grid[i];
+      const originalDriver = v.driver, originalReaction = v.reaction;
+      v.race = { routeEdges: course.routeEdges, routeLanes: course.routeLanes, routeIndex: 0, laps: course.laps || 1, playerTopSpeed, locked: true, checkpointDriven: true, originalDriver, originalReaction, pace: 0.95 + Math.random() * 0.1 };
+      v.driver = makeRaceDriver(originalDriver);
+      v.reaction = Math.min(v.reaction, 0.3);
+      v.parked = false;
+      v.pullUntil = 0; v.pullOff = 0; v.readyNode = null; v.stoppedAt = null;
+      place(v, g.edge, g.lane, g.s);
+      v.speed = 0;
+      v._gy = Number.isFinite(g.y) ? g.y : groundHeight(v.x, v.z);
+      v.race.lock = { s: v.s, lane: v.lane, yaw: v.yaw, x: v.x, z: v.z };
+    });
+    return selected;
+  }
+  function setRaceCountdown(racers, locked) {
+    for (const v of racers || []) if (v.race) v.race.locked = !!locked;
+  }
+  function releaseRaceOpponents(racers) {
+    for (const v of racers || []) if (v.race) {
+      const race = v.race;
+      if (v.edge) projectRaceRival(v, true);
+      v.driver = race.originalDriver; v.reaction = race.originalReaction;
+      v.race = null;
+      if (v.edge && !v.conn) v.move = chooseMove(v, false);
+    }
+  }
+
   return {
     busStops,
     // every bus out on its route right now, TheRide's and the U's, for the map
@@ -4676,6 +4935,13 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     setCrowdBusy: pedestrianSystem.setBusy,
     setTrafficShare,
     setNotice(fn) { onNotice = fn; },
+    onCitation(listener) { citationListeners.add(listener); return () => citationListeners.delete(listener); },
+    planRaceOpponents, startRaceOpponents, setRaceCountdown, releaseRaceOpponents,
+    updateRaceTargets, setRaceEnforcement(active) {
+      if (active && !raceEnforcement) { watch.speeding = false; watch.over = 0; }
+      raceEnforcement = !!active;
+    },
+    setRaceTrafficCourse(course) { raceTrafficProfile = createRaceTrafficProfile(course); },
     // the static colliders near (x, z): fn(x, z, r) -> a list (controllers.js nearColliders), so a cruiser after the
     // player across the ground goes round the trees and poles (groundClear)
     setColliderQuery(fn) { colliderQuery = fn; },
