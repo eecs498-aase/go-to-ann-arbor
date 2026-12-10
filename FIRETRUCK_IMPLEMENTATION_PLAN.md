@@ -7,6 +7,10 @@ existing player car, and uses `Z` (or the gamepad left trigger) to project a
 forward water stream. The stream should reach roughly 40 m on level ground,
 visibly push cars and pedestrians, uproot trees, and recoil the truck.
 
+An agent must clearly tell the user when a stage is done. Do not stop work
+within a stage until its feature is implemented and its designed test cases
+are passing; then stop at its review checkpoint for user feedback.
+
 This plan deliberately divides work into small, one-shot stages. At each
 **review checkpoint**, stop for user feedback before beginning the next stage;
 calling `/clear` is safe because the checkpoint's acceptance criteria and the
@@ -26,7 +30,7 @@ and does not become a new dependency inside every simulation module.
 | `firetruck` special-vehicle kind | `special-vehicles.js`, `controllers.js` | Supplies label, dimensions, heavyweight car handling, model, nozzle transform, and sound state. |
 | `createFiretruckWater(scene, targets)` | new `firetruck-water.js` | Owns stream rendering, 40 m sweep/intersection logic, bounded force application, and recoil returned to the controller. |
 | water target adapters | `traffic.js`, `pedestrian-system.js`, `trees.js`, parked-object APIs | Expose narrowly scoped `applyWaterForce(...)` / hit callbacks instead of leaking internal simulation arrays. |
-| frame wiring | `main.js` | Builds target adapters after their systems exist; updates the cannon after vehicle movement; sends audio/rumble/UI events. |
+| frame wiring | `main.js` | Builds target adapters after their systems exist; updates the nozzle after vehicle movement; sends audio/rumble/UI events. |
 
 Use the existing world convention: metres, `+z` forward in a vehicle's local
 model frame, and `x/z` on the ground. Treat the nozzle as a world-space origin
@@ -52,9 +56,13 @@ changing gameplay.
 4. Decide, from actual APIs, whether every target can be handled with an
    adapter callback or whether a small read-only target registry is needed.
 
-**Exit criteria:** a short implementation note in the Stage 1 PR/commit
-describes the selected force interfaces and initial tuning values. This stage
-may be folded into Stage 1 if the interfaces are already unambiguous.
+**Exit criteria:** Edit this plan before starting Stage 1 to preserve the
+research for future agents. Replace or expand the proposed design contracts
+above with the exact source functions/properties to edit, the selected force
+interfaces, initial tuning values, target-registry decision, frame ordering,
+and any constraints discovered in the current code. A short implementation
+note in the Stage 1 PR/commit should point to that update. This stage may be
+folded into Stage 1 if the interfaces are already unambiguous.
 
 ## Stage 1 — Truck visual, HUD, and spawning
 
@@ -105,9 +113,9 @@ Assets/Tools/check-js.sh Web/js/main.js Web/js/controllers.js Web/js/special-veh
 the spawn location/ownership behavior correct? Is the revised number-key map
 acceptable before controls and effects are added?
 
-## Stage 2 — Cannon input, stream visual, and recoil
+## Stage 2 — Nozzle input, stream visual, and recoil
 
-**Scope:** Make a controllable cannon whose visual and recoil can be judged in
+**Scope:** Make an activatable nozzle whose visual and recoil can be judged in
 isolation, before it affects the world.
 
 **Files:** new `Web/js/firetruck-water.js`, `Web/js/main.js`,
@@ -157,7 +165,7 @@ objects, and uproots/displaces trees.
 `Web/js/trees.js`, plus the existing parked-car/knockdown module(s) identified
 in Stage 0.
 
-1. Give the cannon a broad-phase target query limited to the 40 m stream
+1. Give the nozzle a broad-phase target query limited to the 40 m stream
    corridor, then exact segment/capsule tests. Process only visible/active
    simulation entities and cap per-frame target work.
 2. Add adapters for traffic and parked movable cars that convert a water hit
@@ -174,7 +182,7 @@ in Stage 0.
 5. Connect impacts to existing water-impact/spray facilities where useful.
    Bound all effect pools and ensure a held trigger cannot allocate
    unbounded particles or repeatedly trigger expensive work.
-6. Apply equal-and-opposite cannon recoil once per active frame, independent
+6. Apply equal-and-opposite nozzle recoil once per active frame, independent
    of how many targets are hit; obstacle hits may add impact spray but should
    not multiply recoil.
 7. Add temporary diagnostic logging or a debug flag during development for
@@ -185,11 +193,11 @@ trees, fire while stationary and while moving. Verify: cars slide/turn rather
 than teleport; pedestrians visibly fly then recover; a tree becomes a single
 moving fallen object and its old collision/instance is gone; pressing/releasing
 `Z` is responsive; truck recoil remains stable on a long spray; leaving and
-re-entering the truck does not leave a live cannon behind.
+re-entering the truck does not leave an active nozzle effect behind.
 
 **Regression checks:** drive normal and special cars, walk through the same
 area after a tree is uprooted, run traffic for several minutes, and test an
-empty stream/solid wall/terrain edge. In split screen, verify the cannon only
+empty stream/solid wall/terrain edge. In split screen, verify the nozzle only
 acts for the owning controller and no target receives duplicate force.
 
 **Automated checks:** syntax-check every changed module. If a lightweight
