@@ -10,7 +10,7 @@ The water stream should exert a strong force on all physics objects in `simulati
 
 Required textures and 3D visuals:
 
-1. **Firetruck** — a large red firetruck model/texture. Its nozzle must point forward from the truck so firing water ahead of the player matches the mechanic.
+1. **Firetruck** — a large red firetruck model/texture with its required sound effects. Its nozzle must point forward from the truck so firing water ahead of the player matches the mechanic.
 2. **Nozzle water** — a 3D water-stream visual/texture emitted from the nozzle.
 
 Stretch goal: add a wet-surface texture modifier, comparable to the tire tracks left behind cars, so affected world objects appear wet. This is optional and is not required for the firetruck mechanic to work.
@@ -31,7 +31,7 @@ The nozzle's physics effect is deliberately exaggerated for fun: it should visib
 
 - `Web/index.html` — add a sixth HUD vehicle-mode option for the firetruck, labelled with the `6` shortcut.
 - `Web/js/main.js` — hook `Digit6` to spawn a firetruck, move the current camera shortcut as needed, preserve the base car's exit and re-entry behavior for spawned firetrucks, and create, update, and connect the water-cannon system to the game simulation.
-- `Web/js/special-vehicles.js` — add the firetruck's procedural model asset, large red appearance, forward-facing nozzle mount, heavyweight handling, and special-vehicle logic.
+- `Web/js/special-vehicles.js` — add the firetruck's procedural model asset, large red appearance, forward-facing nozzle mount, heavyweight handling, sound effects, and special-vehicle logic.
 - `Web/js/controllers.js` — use the car physics engine for the firetruck, tune its slower acceleration, drive the nozzle from the `Z`/left-trigger input, and apply recoil acceleration.
 - `Web/js/trees.js` — make water-hit trees uproot and be displaced while keeping the instanced tree field and its colliders consistent.
 - `Web/js/traffic.js` — integrate water forces with active traffic vehicles if their existing physics-object interface is insufficient.
