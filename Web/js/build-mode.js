@@ -1,0 +1,242 @@
+// Build Mode: a sandbox mode toggled on foot (Y in main.js). Step 1 is the shell only: a crosshair at the centre of the
+// screen, a bar of tools (the mouse wheel cycles them), and a wood and metal count. Nothing is fired, harvested or
+// built yet (step 4: the Pickaxe fells trees for wood, harvest.js; the tool in hand, held-items.js) (step 2: a click with the Gun fires a paintball, paintball.js; step 3: three guns, [ and ] to change). Unlike golf and fishing it doesn't hold the player: they walk and the camera orbits as ever. It ends
+// itself when the player is no longer free on foot (main.js passes `blocked` to `update`). Nothing is saved.
+import * as THREE from 'three/webgpu';
+import { log } from '../lamp-game.js';
+import { isTypingInField } from './city-config.js';
+import { castWorldRay, castWorldRays, spreadDirections, SplatPool, MAX_RANGE, GUNS } from './paintball.js';
+import { pickTree, treeHits, WOOD_PER_HIT, WOOD_BONUS } from './harvest.js';
+import { HeldItems } from './held-items.js';
+
+export const TOOLS = [
+  { id: 'gun', name: 'Gun' },
+  { id: 'pickaxe', name: 'Pickaxe' },
+  { id: 'build', name: 'Build' }
+];
+// a mouse wheel's notch reads 100 (a trackpad sends many small ones): one tool step per notch's worth
+const NOTCH = 100;
+// a press and release is a shot only if the mouse hardly moved (else it was a drag turning the camera) and quickly
+const CLICK_MOVE = 5, CLICK_MS = 300;
+const PICK_GAP = 600; // ms between swings of the pickaxe
+
+export class BuildMode {
+  constructor({ scene, cm, cameraSystem, onChange, canScroll, cue }) {
+    this.cue = cue;
+    this.cm = cm;
+    this.cameraSystem = cameraSystem;
+    this.onChange = onChange;
+    this.canScroll = canScroll;
+    this.active = false;
+    this.tool = 0;
+    this.scroll = 0;
+    this.hud = document.getElementById('build-hud');
+    this.toolEls = this.hud ? [...this.hud.querySelectorAll('[data-tool]')] : [];
+    this.gunBox = this.hud?.querySelector('.build-gun');
+    this.gunName = this.hud?.querySelector('[data-gun-name]');
+    this.gunSwatch = this.hud?.querySelector('[data-gun-swatch]');
+    this.woodEl = this.hud?.querySelector('[data-count="wood"]');
+    this.metalEl = this.hud?.querySelector('[data-count="metal"]');
+    this.splats = new SplatPool(scene);
+    this.held = new HeldItems(scene);
+    this.chopped = new WeakMap(); // (a tree's collider to the hits it has taken)
+    this.gun = 0; // (which of GUNS: kept while the page is open)
+    this.inventory = { wood: 0, metal: 0 };
+    this.lastShot = -Infinity;
+    // (the paint outlives the mode: it stays until the page is reloaded)
+    this.press = null;
+    // (`dragged`: the mouse has moved too far for a click, so it's the camera's; `held`: an auto gun has taken over)
+    this.onDown = (e) => { if (e.button === 0 && e.pointerType !== 'touch') this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), dragged: false, held: false }; else this.press = null; };
+    this.onMove = (e) => {
+      const p = this.press;
+      if (p && p.id === e.pointerId && Math.hypot(e.clientX - p.x, e.clientY - p.y) >= CLICK_MOVE) p.dragged = true;
+    };
+    this.onUp = (e) => {
+      const p = this.press;
+      if (!p || p.id !== e.pointerId) return;
+      this.press = null;
+      // a quick press and release without moving is a shot; a hold that an auto gun fired through, or a drag, is not
+      if (!p.dragged && !p.held && Math.hypot(e.clientX - p.x, e.clientY - p.y) < CLICK_MOVE && performance.now() - p.t < CLICK_MS) this.click();
+    };
+    this.onCancel = () => { this.press = null; };
+    this.onKey = (e) => {
+      if (!this.active || e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTypingInField(e)) return;
+      if (this.canScroll && !this.canScroll()) return;
+      if (e.code === 'BracketRight') this.nextGun(1);
+      else if (e.code === 'BracketLeft') this.nextGun(-1);
+    };
+    window.addEventListener('keydown', this.onKey);
+    window.addEventListener('blur', this.onCancel);
+    // (in the capture phase and never stopped: the camera's own drag handling goes on as it was)
+    const canvas = cameraSystem.domElement;
+    canvas.addEventListener('pointerdown', this.onDown, true);
+    canvas.addEventListener('pointermove', this.onMove, true);
+    canvas.addEventListener('pointerup', this.onUp, true);
+    canvas.addEventListener('pointercancel', this.onCancel, true);
+    this.canvas = canvas;
+    this.onWheel = (e) => this.wheel(e);
+    // (in the capture phase, so the wheel changes the tool and no longer also zooms the camera: cameras.js has its own
+    // wheel handler on the canvas, which stopPropagation here keeps from running)
+    window.addEventListener('wheel', this.onWheel, { passive: false, capture: true });
+  }
+
+  get toolId() { return TOOLS[this.tool].id; }
+
+  start() {
+    if (this.active) return;
+    this.active = true;
+    this.tool = 0;
+    this.scroll = 0;
+    this.draw(); // (what's been gathered is kept: it goes with a reload, not with leaving the mode)
+    this.hud?.classList.add('show');
+    log('[build] build mode on');
+    this.onChange?.();
+  }
+
+  quit() {
+    if (!this.active) return;
+    this.active = false;
+    this.hud?.classList.remove('show');
+    log('[build] build mode off');
+    this.onChange?.();
+  }
+
+  // the player is no longer free on foot (in a vehicle, seated, golfing...): the mode ends with it
+  update(dt, blocked) {
+    if (this.active && blocked) this.quit();
+    // an auto gun, or the pickaxe, held still (past a click's time, and not dragged) keeps going at its own rate
+    const p = this.press;
+    if (this.active && p && !p.dragged && this.auto && (!this.canScroll || this.canScroll())
+      && performance.now() - p.t >= CLICK_MS) {
+      p.held = true;
+      this.act();
+    }
+    this.held.update(dt, this.cm.entities.person, this.active, this.toolId, this.gunDef.color, this.cameraSystem.camera);
+  }
+
+  get gunDef() { return GUNS[this.gun]; }
+  // whether the tool in hand keeps going while the button is held still, and the ms between its uses
+  get auto() { return this.toolId === 'gun' ? this.gunDef.auto : this.toolId === 'pickaxe'; }
+  get gap() { return this.toolId === 'gun' ? this.gunDef.gap : PICK_GAP; }
+
+  nextGun(step) {
+    this.gun = ((this.gun + step) % GUNS.length + GUNS.length) % GUNS.length;
+    this.draw();
+  }
+
+  wheel(e) {
+    if (!this.active || (this.canScroll && !this.canScroll())) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // deltaMode 1 is lines (about 40 px each), 2 pages
+    this.scroll += e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
+    const steps = Math.trunc(this.scroll / NOTCH);
+    if (!steps) return;
+    this.scroll -= steps * NOTCH;
+    this.tool = ((this.tool + steps) % TOOLS.length + TOOLS.length) % TOOLS.length;
+    this.draw();
+  }
+
+  // a click: a shot with the Gun, a swing with the Pickaxe
+  click() {
+    if (!this.active || (this.toolId !== 'gun' && this.toolId !== 'pickaxe') || (this.canScroll && !this.canScroll())) return;
+    this.act();
+  }
+
+  // one use of the tool in hand, if its gap since the last has passed
+  act() {
+    const now = performance.now();
+    if (now - this.lastShot < this.gap) return;
+    this.lastShot = now;
+    if (this.toolId === 'gun') this.fire(); else this.chop();
+  }
+
+  // a swing of the pickaxe at the tree under the crosshair, if one is within reach: wood for the hit, and the tree goes
+  // over on the last of the hits it takes (felled by knockdowns.js, which tips it away with its thud and leaves its
+  // trunk lying where it fell)
+  chop() {
+    const t0 = performance.now();
+    this.held.swing();
+    const player = this.cm.entities.person;
+    const ray = this.aimRay();
+    const behind = ray.origin.distanceTo(player.position);
+    const world = castWorldRay(this.cm, ray.origin, ray.direction, MAX_RANGE, behind);
+    const hit = pickTree(this.cm, ray.origin, ray.direction, behind, player.position, world ? world.dist : Infinity);
+    if (!hit) { log(`[build] swing at nothing, ${(performance.now() - t0).toFixed(2)} ms`); return; }
+    const need = treeHits(hit.item.trunk), taken = (this.chopped.get(hit.collider) || 0) + 1;
+    this.chopped.set(hit.collider, taken);
+    const felled = taken >= need;
+    const wood = WOOD_PER_HIT + (felled ? WOOD_BONUS : 0);
+    this.inventory.wood += wood;
+    if (felled) {
+      // away from the player (the knock helper takes a direction, and a mass so large that any speed fells it, gently)
+      const dx = hit.item.x - player.position.x, dz = hit.item.z - player.position.z;
+      this.cm.knockdowns?.hit(hit.collider, 4, 1e6, dx || ray.direction.x, dz || ray.direction.z);
+    }
+    this.cue?.('thud', hit.point, felled ? 0.9 : 0.5);
+    this.pop(`+${wood}`);
+    this.draw();
+    log(`[build] chop tree hit ${taken}/${need}, +${wood} wood (${this.inventory.wood}), ${felled ? 'felled, ' : ''}${(performance.now() - t0).toFixed(2)} ms`);
+  }
+
+  // a number rising from the crosshair, and the wood count pulsing
+  pop(text) {
+    if (!this.hud) return;
+    const el = document.createElement('div');
+    el.className = 'build-pop';
+    el.textContent = text;
+    this.hud.appendChild(el);
+    setTimeout(() => el.remove(), 900);
+    if (this.woodEl) { this.woodEl.classList.remove('pulse'); void this.woodEl.offsetWidth; this.woodEl.classList.add('pulse'); }
+  }
+
+  // the gun's pellets along the crosshair, from the player outward (the camera is behind them, and what's between is
+  // theirs): one straight ahead, or several over the gun's cone
+  fire() {
+    const t0 = performance.now();
+    const gun = this.gunDef;
+    const ray = this.aimRay();
+    const behind = ray.origin.distanceTo(this.cm.entities.person.position);
+    const hits = castWorldRays(this.cm, ray.origin, spreadDirections(ray.direction, gun.spread, gun.pellets), MAX_RANGE, behind);
+    let landed = 0, nearest = null;
+    for (const hit of hits) {
+      if (!hit) continue;
+      this.splats.add(hit, gun.color, gun.size[0] + Math.random() * (gun.size[1] - gun.size[0]));
+      landed++;
+      if (!nearest || hit.dist < nearest.dist) nearest = hit;
+    }
+    this.held.kick();
+    log(`[build] shot ${gun.name}: ${landed}/${gun.pellets} landed${nearest ? `, ${nearest.kind} at ${nearest.dist.toFixed(1)} m` : ''}, ${(performance.now() - t0).toFixed(2)} ms, ${this.splats.count} splats`);
+  }
+
+  // a ray from the camera through the crosshair at the middle of the screen, for the steps that aim
+  aimRay() {
+    const camera = this.cameraSystem.camera;
+    const origin = camera.getWorldPosition(new THREE.Vector3());
+    const direction = camera.getWorldDirection(new THREE.Vector3());
+    return new THREE.Ray(origin, direction);
+  }
+
+  draw() {
+    this.toolEls.forEach((el, i) => el.classList.toggle('active', i === this.tool));
+    const g = this.gunDef;
+    if (this.gunName) this.gunName.textContent = g.name;
+    if (this.gunSwatch) this.gunSwatch.style.background = g.css;
+    this.gunBox?.classList.toggle('dim', this.toolId !== 'gun');
+    if (this.woodEl) this.woodEl.textContent = this.inventory.wood;
+    if (this.metalEl) this.metalEl.textContent = this.inventory.metal;
+  }
+
+  dispose() {
+    window.removeEventListener('wheel', this.onWheel, { capture: true });
+    this.canvas.removeEventListener('pointerdown', this.onDown, true);
+    window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('blur', this.onCancel);
+    this.canvas.removeEventListener('pointermove', this.onMove, true);
+    this.canvas.removeEventListener('pointerup', this.onUp, true);
+    this.canvas.removeEventListener('pointercancel', this.onCancel, true);
+    this.splats.dispose();
+    this.held.dispose();
+    this.quit();
+  }
+}
