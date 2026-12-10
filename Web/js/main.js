@@ -20,6 +20,7 @@ import { buildLandmarks } from './landmarks.js';
 import { buildRailways } from './railways.js';
 import { pumpSpots, canopyFootprints, insideCanopy } from './gas-stations.js';
 import { buildParkedCars } from './parked-cars.js';
+import { GARAGE_CARS } from './cars.js';
 import { buildCityBlocks } from './buildings.js';
 import { setDistricts, setNeighborhoods } from './districts.js';
 import { setRoofShapes, setBuildingLooks } from './houses.js';
@@ -1886,6 +1887,39 @@ async function initApp() {
       if (was !== 'person') left.leftEmpty = true;
     }
   }
+  // The garage (index.html #garage-popover): the car picked is swapped in for the one the player has, where the player
+  // is: driving, it's the car under them; on foot, it's brought round to them and they get in; on the bike, in the
+  // helicopter or the kayak, they go to the car as 2 does. A machine, a special vehicle, a semi, a train or a car on a
+  // trailer or the tow truck's lift isn't swapped: those are left as the game leaves them, by taking another car first
+  function pickCar(id) {
+    const cm = controllerManager, car = cm.entities.car;
+    const pick = GARAGE_CARS.find((c) => c.id === id);
+    if (!pick) return;
+    if (car.machine || car.special || car.rig === 'semi' || car.train || car.trailer || car.lifted) {
+      showNotice(`Take an ordinary car first: the ${car.label} stays as it is`, 3);
+      return;
+    }
+    cm.restyleCar({ kind: pick.kind, hex: pick.hex, style: pick.style, nos: true });
+    cm.stopCar(car);
+    if (cm.activeMode === 'person') {
+      const p = cm.entities.person;
+      car.position.set(p.position.x, cm.getGroundHeight(p.position.x, p.position.z, 'car'), p.position.z);
+      car.heading = p.heading;
+      car.prevX = car.position.x;
+      car.prevZ = car.position.z;
+      car.mesh.position.copy(car.position);
+      car.mesh.rotation.y = car.heading;
+    }
+    if (cm.activeMode !== 'car') travelBy('car');
+    showMode(cm.activeMode);
+    savePlayerState();
+    log(`[garage] picked the ${pick.name}`);
+  }
+  document.querySelectorAll('[data-garage]').forEach((btn) => btn.addEventListener('click', () => {
+    pickCar(btn.dataset.garage);
+    document.getElementById('garage-popover')?.hidePopover?.();
+  }));
+
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {

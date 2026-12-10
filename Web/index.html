@@ -172,6 +172,9 @@
       <button id="btn-teleport" class="tool-btn" type="button" popovertarget="teleport-popover" title="Teleport the active player">
         <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span class="tool-label">Teleport</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
       </button>
+      <button id="btn-garage" class="tool-btn" type="button" popovertarget="garage-popover" title="Pick a car from the garage">
+        <svg class="icon" aria-hidden="true"><use href="#i-car"/></svg><span class="tool-label">Garage</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      </button>
       <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
@@ -192,6 +195,15 @@
         <svg class="icon icon-hide" aria-hidden="true"><use href="#i-eye"/></svg><svg class="icon icon-show" aria-hidden="true"><use href="#i-eye-off"/></svg>
       </button>
     </div>
+  </div>
+
+  <!-- Garage: the car to drive, swapped in where the player is (main.js pickCar) -->
+  <div id="garage-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Pick a car">
+    <div class="pop-title">Garage</div>
+    <button class="pop-item tp-btn" data-garage="aventador" type="button"><span class="pop-name">Lamborghini Aventador</span><span class="pop-sub">V12 · 217 mph</span></button>
+    <button class="pop-item tp-btn" data-garage="gt3rs" type="button"><span class="pop-name">Porsche 911 GT3 RS</span><span class="pop-sub">Flat-six · big wing</span></button>
+    <button class="pop-item tp-btn" data-garage="r8spyder" type="button"><span class="pop-name">Audi R8 Spyder</span><span class="pop-sub">V10 · roof off</span></button>
+    <button class="pop-item tp-btn" data-garage="own" type="button"><span class="pop-name">Your Go Blue car</span><span class="pop-sub">The maize sports car you start in</span></button>
   </div>
 
   <!-- Reset: everything back where a first play starts -->
