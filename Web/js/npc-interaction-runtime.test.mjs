@@ -23,7 +23,7 @@ function createFixture({ target = null, canTalk = true, beginResult = true } = {
       events.push(['end', ped]);
       ped.playerConversation = false;
     },
-    showDialogue: (notice) => events.push(['show', notice]),
+    showDialogue: (notice, conversation) => events.push(['show', notice, conversation?.line]),
     hideDialogue: (notice) => events.push(['hide', notice])
   });
 
@@ -56,6 +56,7 @@ test('a valid talk target starts one conversation and displays its dialogue', ()
   assert.equal(runtime.activeConversation.line, 'Hello there.');
   assert.equal(pedestrian.playerConversation, true);
   assert.deepEqual(events.map(([kind]) => kind), ['begin', 'show']);
+  assert.equal(events.at(-1)[2], runtime.activeConversation.line);
 });
 
 test('the shared action ends an active conversation and hides its matching dialogue', () => {

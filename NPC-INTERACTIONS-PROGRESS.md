@@ -59,7 +59,9 @@ Result: syntax check passed; **16 tests passed, 0 failed**. Unit tests confirm t
 - `main.js` imports `findTalkTarget` and `chooseDialogueLine` from `npc-interactions.js` and refreshes the target after `trafficSystem.update(...)` each frame.
 - The shared get-in/out action now starts a conversation with the selected nearby pedestrian, and the same action ends an active conversation. F, gamepad X, and touch therefore use the same behavior.
 - If there is no valid talk target, the action falls through to the pre-existing get-in/out logic unchanged, preserving vehicle, bus, bench, swing, and activity interactions.
-- A short randomly selected line is temporarily shown through the existing `showNotice()` UI. This is an interim display; no dialogue panel or overhead marker exists yet.
+- A short randomly selected line is shown in an initially hidden, accessible dialogue panel in `Web/index.html`. The speaker and line are assigned with `textContent`.
+- The panel uses the HUD glass surface, maize accent, responsive width, and bottom-centre placement above the controls. It focuses the non-modal dialog for screen-reader announcement and has a Close button.
+- The existing interaction action and Escape close the panel; walking away releases the conversation through the runtime update. The button hint also explains the keyboard close action.
 - `getInNow()` reports “Talk” or “Stop talking” while appropriate.
 - Extracted the state and action-routing glue used by `main.js` into `Web/js/npc-interaction-runtime.js`, allowing the shared-action behavior to be tested without booting the DOM/WebGL game.
 - Added `Web/js/npc-interaction-runtime.test.mjs` to cover starting/ending a conversation, letting the legacy action run without a target or when a pedestrian rejects the start, and releasing a conversation after leaving range or changing player state.
@@ -71,8 +73,8 @@ sh Assets/Tools/check-js.sh Web/js/main.js Web/js/npc-interaction-runtime.js Web
 node --experimental-default-type=module --test Web/js/npc-interaction-runtime.test.mjs Web/js/npc-interactions.test.mjs Web/js/pedestrian-conversation.test.mjs Web/js/pedestrian-system.test.mjs
 ```
 
-Result: syntax check passed; **21 tests passed, 0 failed**. The runtime tests exercise the controller called by `main.js`, but do not boot the browser game or visually verify the notice; an in-game check is still needed.
+Result: JS syntax check passed, **21 tests passed, 0 failed**, and the HTML parser accepted `Web/index.html`. The runtime tests exercise the controller called by `main.js`, but do not boot the browser game or visually verify the panel; an in-game check is still needed.
 
 ### Remaining work
 
-Add the overhead dialogue marker and a dedicated dialogue panel in `index.html`/`style.css`, then verify the full flow in-game, including that a nearby NPC takes precedence only when a valid talk target exists and that get-in/out still works without one.
+Add the screen-positioned overhead dialogue marker, then verify the finished flow in-game, including the panel's small-screen placement and the existing get-in action when no talk target is available.

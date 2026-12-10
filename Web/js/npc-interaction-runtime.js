@@ -33,7 +33,7 @@ export function createNpcInteractionRuntime({
     previousLine = line;
     const notice = `Pedestrian: ${line}`;
     activeConversation = { pedestrian, line, notice };
-    showDialogue?.(notice);
+    showDialogue?.(notice, activeConversation);
     return true;
   }
 

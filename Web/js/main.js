@@ -1581,6 +1581,10 @@ async function initApp() {
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
+  const npcDialoguePanel = document.getElementById('npc-dialogue-panel');
+  const npcDialogueSpeaker = document.getElementById('npc-dialogue-speaker');
+  const npcDialogueLine = document.getElementById('npc-dialogue-line');
+  const npcDialogueClose = document.getElementById('npc-dialogue-close');
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
       const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
@@ -1722,14 +1726,23 @@ async function initApp() {
     chooseDialogueLine: (previous) => chooseDialogueLine(undefined, previous),
     beginPlayerConversation: (pedestrian) => trafficSystem.beginPlayerConversation?.(pedestrian) ?? false,
     endPlayerConversation: (pedestrian) => trafficSystem.endPlayerConversation?.(pedestrian),
-    showDialogue: (notice) => showNotice(notice, 4),
+    showDialogue: (notice, conversation) => {
+      if (!npcDialoguePanel) return;
+      npcDialoguePanel.dataset.notice = notice;
+      if (npcDialogueSpeaker) npcDialogueSpeaker.textContent = 'Pedestrian';
+      if (npcDialogueLine) npcDialogueLine.textContent = conversation?.line ?? '';
+      npcDialoguePanel.hidden = false;
+      positionNpcDialogue();
+      npcDialoguePanel.focus({ preventScroll: true });
+    },
     hideDialogue: (notice) => {
-      if (noticeEl?.textContent === notice) {
-        noticeEl.classList.remove('show');
-        noticeTimer = 0;
+      if (npcDialoguePanel?.dataset.notice === notice) {
+        npcDialoguePanel.hidden = true;
+        delete npcDialoguePanel.dataset.notice;
       }
     }
   });
+  npcDialogueClose?.addEventListener('click', () => npcInteraction.endConversation());
   // Lamp: a police cruiser's or the ambulance's lights and siren (controllers.js setSiren), L, the pad's up or the
   // touch siren button: on and off while the player drives one, off as they get out or take another (syncSiren, each
   // frame), never saved. Traffic ahead pulls over for it and the police leave a speeding siren be (traffic.js)
@@ -2042,6 +2055,14 @@ async function initApp() {
     noticeEl.textContent = text;
     noticeEl.classList.add('show');
     noticeTimer = secs;
+  }
+  function positionNpcDialogue() {
+    if (!npcDialoguePanel || npcDialoguePanel.hidden) return;
+    if (document.body.classList.contains('split')) { npcDialoguePanel.style.bottom = ''; return; }
+    const controls = document.querySelector('.hud-bottom-center')?.getBoundingClientRect();
+    npcDialoguePanel.style.bottom = controls?.height
+      ? `${Math.max(16, window.innerHeight - controls.top + 14)}px`
+      : '';
   }
   function tickNotice(dt) {
     // (Lamp: the police's citation is up long enough to read it through, but goes 3 s after the player drives off)
@@ -3013,6 +3034,11 @@ async function initApp() {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
     if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === 'Escape' && npcInteraction.activeConversation) {
+      e.preventDefault();
+      npcInteraction.endConversation();
+      return;
+    }
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3077,6 +3103,7 @@ async function initApp() {
   window.addEventListener('resize', () => {
     placeModeIndicator();
     fitHints();
+    positionNpcDialogue();
     if (mapSystem.isFullMapOpen) {
       mapSystem.resizeFullCanvas();
       mapSystem.renderFullMap();
