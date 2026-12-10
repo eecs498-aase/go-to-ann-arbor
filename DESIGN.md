@@ -20,7 +20,7 @@ EECS 498 AASE, Hackathon 3. This adds two features from the "Activity" and "Item
 | Photo Tour | Michigan Union (needs the Camera) | *Use* the camera at Burton Tower, Hill Auditorium and the Big House | Block M Pennant, 150 pts |
 | River Walk | Argo Cascades | Visit Argo Cascades, the Arb and Gallup Park | Coffee, 100 pts |
 
-Items: **Library Book** and **Produce Crate** are quest items that are carried and delivered. **Disposable Camera** is usable and is not used up. **Coffee** is usable and consumed: drinking one gives a 30 s speed boost on foot or bike. **Block M Pennant** is a keepsake.
+Items: **Library Book** and **Produce Crate** are quest items that are carried and delivered. **Disposable Camera** is usable and is not used up. **Coffee** is usable and consumed: drinking one gives a 30 s speed boost on foot. **Block M Pennant** is a keepsake.
 
 ## Architecture
 
@@ -28,9 +28,9 @@ The work follows the pattern of golf and fishing: each is its own module, built 
 
 - `Web/js/side-quests-core.js`: **pure logic**, with no three.js and no DOM. It holds the item and quest definitions plus a `QuestBook` class. The class keeps the state (`inventory`, `active`, `completed`, `taken` pickups, `points`) and has these methods: `offersAt(pos)`, `accept(id)`, `update(pos)` (pickups, visits, deliveries), `use(item, pos)`, and `toJSON()`/`fromJSON()`. Every method returns a list of events (`picked`, `delivered`, `completed`, …) for the UI to report.
 - `Web/js/side-quests.js`: the **presentation** layer, a `SideQuests` class. It draws the beacons, beams and spinning pickups (a few unlit meshes, placed with `groundHeight`), builds the tracker, journal and inventory DOM, handles the J, I and U keys, and saves through Lamp's `save('sideQuests', …)` / `load`.
-- `Web/js/main.js`: three small hooks. It constructs `SideQuests` next to golf and fishing, calls `sideQuests.update(dt, activeEnt.position, mode)` in `frame`, and adds the coffee speed multiplier at the point where it can reach the person and bike controllers.
+- `Web/js/main.js`: three small hooks. It constructs `SideQuests` next to golf and fishing, calls `sideQuests.update(dt, activeEnt.position, mode)` in `frame`, and `controllers.js` multiplies the walking speed by `walkBoost` (1 unless a coffee is active).
 - `Web/css/style.css`: the `.sq-*` panel styles, matching the existing HUD.
-- Places come from `TELEPORT_LOCATIONS` and `LANDMARKS` in `city-config.js`. The teleport spots were checked by hand to be reachable and in clear view, so pickups and givers sit on walkable ground and not inside buildings.
+- Places come from `TELEPORT_LOCATIONS` and `LANDMARKS` in `city-config.js`. The teleport spots were checked by hand to be reachable and in clear view, Each place sits 6 m ahead of its spot, so pickups and givers are on walkable ground, in view when you arrive, and not inside buildings.
 
 ## Rules that prevent duplicate items and rewards
 
