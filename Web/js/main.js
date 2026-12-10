@@ -1241,8 +1241,8 @@ async function initApp() {
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
-  // quests across town (quests.js, QUESTS.md): started from the console for now
-  const quests = new QuestSystem({ notice: (t, secs) => showNotice(t, secs), panel: document.getElementById('quest-card'),
+  // quests across town (quests.js, QUESTS.md), picked from the toolbar's list
+  const quests = new QuestSystem({ notice: (t, secs) => showNotice(t, secs), panel: document.getElementById('quest-card'), list: document.getElementById('quests-popover'),
     setRoute: (to) => { mapSystem.waypoint = to; }, clearRoute: (to) => { if (mapSystem.waypoint === to) mapSystem.waypoint = null; } });
   window.quests = quests;
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
@@ -3026,6 +3026,9 @@ async function initApp() {
         break;
       case 'KeyF':
         getInOrOut();
+        break;
+      case 'KeyJ':
+        document.getElementById('btn-quests')?.click();
         break;
       case 'KeyV':
         cycleCamera(e.shiftKey ? -1 : 1);

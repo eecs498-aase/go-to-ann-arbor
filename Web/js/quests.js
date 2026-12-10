@@ -2,7 +2,7 @@
 // stops, each a landmark's id from city-config.js with the radius within which it counts. A stop is reached on the
 // ground: flying over it doesn't count. While one is on, a panel under the street signs says which stop and how far,
 // and the stop is the GPS route. The quest on and the ones finished are saved (`quests`), so a reload keeps them.
-// For now one quest, started from the console with `quests.start('campus')`.
+// Picked from the toolbar's Quests list (key J).
 import { log, save, load } from '../lamp-game.js';
 import { LANDMARKS } from './city-config.js';
 import { groundHeight } from './terrain.js';
@@ -12,6 +12,16 @@ const QUESTS = {
     { id: 'diag', radius: 40 },
     { id: 'burton', radius: 40 },
     { id: 'union', radius: 50 } // (a big building: its point is in the middle of it)
+  ] },
+  gameDay: { name: 'Game Day', stops: [
+    { id: 'union', radius: 50 },
+    { id: 'yost', radius: 60 },
+    { id: 'stadium', radius: 150 } // (the bowl's outer wall is about 130 m from its middle)
+  ] },
+  river: { name: 'Down the River', stops: [
+    { id: 'kerrytown', radius: 50 },
+    { id: 'cascades', radius: 50 },
+    { id: 'gallup', radius: 50 }
   ] }
 };
 const MAX_HEIGHT = 5; // metres over the ground
@@ -23,12 +33,13 @@ const away = (m) => {
 
 export class QuestSystem {
   // `setRoute(to)` sets the GPS route to { x, z, name }; `clearRoute(to)` removes it if it is still the one to `to`.
-  // `panel` is the HUD's quest card (index.html).
-  constructor({ notice, setRoute, clearRoute, panel }) {
+  // `panel` is the HUD's quest card and `list` the popover the quests are picked from (index.html).
+  constructor({ notice, setRoute, clearRoute, panel, list }) {
     this.notice = notice;
     this.setRoute = setRoute;
     this.clearRoute = clearRoute;
     this.panel = panel;
+    this.list = list;
     this.title = panel.querySelector('.quest-title');
     this.step = panel.querySelector('.quest-step');
     const quit = panel.querySelector('.quest-quit');
@@ -40,6 +51,33 @@ export class QuestSystem {
     this.route = null; // the GPS route's end, as set for the stop
     this.shown = '';
     panel.classList.add('hidden');
+    this.fill();
+  }
+
+  // The list's rows: each quest's name, its stops or how it stands, and a check mark once finished
+  fill() {
+    const heading = document.createElement('div');
+    heading.className = 'pop-title';
+    heading.textContent = 'Quests';
+    const rows = Object.entries(QUESTS).map(([id, quest]) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'pop-item';
+      row.dataset.quest = id;
+      const name = document.createElement('span');
+      name.className = 'pop-name';
+      name.textContent = this.done.includes(id) ? `✓ ${quest.name}` : quest.name;
+      const sub = document.createElement('span');
+      sub.className = 'pop-sub';
+      sub.textContent = this.active?.id === id ? 'In progress' : `${quest.stops.length} stops`;
+      row.append(name, sub);
+      row.onclick = () => {
+        this.list.hidePopover();
+        if (this.active?.id !== id) this.start(id); // (the one on carries on rather than starting over)
+      };
+      return row;
+    });
+    this.list.replaceChildren(heading, ...rows);
   }
 
   // The stop being headed for, with its landmark's name and place
@@ -115,12 +153,15 @@ export class QuestSystem {
     this.panel.classList.remove('hidden');
   }
 
-  keep() { save('quests', { active: this.active, done: this.done }); }
+  keep() {
+    save('quests', { active: this.active, done: this.done });
+    this.fill();
+  }
 
   // The quest that was on at the last close (or before a change of the code), taken up again at its stop: called
   // once the map is there to take its route
   resume() {
     const s = load('quests')?.active;
-    if (s && QUESTS[s.id]?.stops[s.stop]) { this.active = { ...s }; this.head(); }
+    if (s && QUESTS[s.id]?.stops[s.stop]) { this.active = { ...s }; this.head(); this.fill(); }
   }
 }
