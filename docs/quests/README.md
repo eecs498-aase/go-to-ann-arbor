@@ -17,7 +17,7 @@ Three quest types, one pilot quest each:
 | --- | --- | --- | --- | --- |
 | Exploration | Grab coffee at Comet Coffee | Nickels Arcade, off State St | Order-and-wait interaction, fact card | [exploration.md](exploration.md) |
 | Combat | Break up a fight on the Diag | The Diag | Fist combat: attack, timed parry, health | [combat.md](combat.md) |
-| Racing | North Campus race | Pierpont Commons to Central Campus | NPC racers, checkpoints, police suspended | [racing.md](racing.md) |
+| Racing | North Campus race | Pierpont Commons to Central Campus | Time trial with medal times, glowing gates, police held off once started | [racing.md](racing.md) |
 
 **Quest type labels.** Wherever a quest's name appears (the HUD card and the Quests panel), its type is shown
 under it as a small uppercase label with a dot, in the type's colour. Map markers and the world beacon use the same
@@ -71,7 +71,7 @@ player one.
 3. **Start.** Reaching the start point brings up the get-in style hint (*Start quest*). Pressing it begins the quest's
    own play mode.
 4. **Finish.** A result notice reads *Quest complete* or *Quest failed*, and the quest's status updates in the panel.
-   Won quests can be replayed. A lost race can't be retried, as the racing spec requires; lost combat and exploration
+   Won quests can be replayed. A race, won or lost, can't be run again, as the racing spec requires; lost combat and exploration
    quests can.
 
 ## System design
@@ -100,7 +100,8 @@ calls back `onWin()` / `onLose(reason)`.
 - **Toolbar:** a `#btn-quests` button in `#hud-toolbar`; the panel reuses the Teleport menu's popover styling.
 - **Map:** a quest marker layer in city-map.js (minimap and full map).
 - **Notices:** `showNotice` for objectives and results, as golf does.
-- **Police:** racing needs to suspend `wanted.js` stars and cruiser pursuit (see racing.md).
+- **Police:** a race holds off `wanted.js` stars and cruiser pursuit only from GO to the result, and can't be
+  started while the player is wanted (see racing.md), so following the race quest is no way out of a chase.
 - **Persistence:** quest statuses go in the same local save the game already uses to return the player to where
   they left off.
 
@@ -108,8 +109,7 @@ calls back `onWin()` / `onLose(reason)`.
 
 - **Combat is the biggest build.** There are no melee mechanics today, only ragdoll knockdowns from vehicles. Most
   of the effort will go into `melee.js`.
-- **Racing AI.** Traffic cars follow lanes. NPC racers need to follow a route at race pace, which is new driving
-  logic.
+- **Race times.** The medal times are set from a simulated run of the route, not from play, and need a playtest.
 - **Gamepad and touch.** Attack and parry need bindings on keyboard, controller and touch. Proposed bindings are in
   combat.md.
 - **Ondo Cafe and Bakery** isn't in the game's shop data. The pilot uses Comet Coffee, which is. Adding Ondo later

@@ -2096,3 +2096,65 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
   @keyframes qc-fade-in { from { opacity: 0; } }
   @keyframes qc-out-still { to { opacity: 0; } }
 }
+
+/* A race (quest-race.js): place, gate and time at the bottom centre above the control hints; the 3-2-1-GO count in
+   the middle of the screen; the warning when off the route */
+.race-hud {
+  position: fixed;
+  z-index: 26;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 140px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  padding: 8px 18px;
+  border-radius: 12px;
+  background: rgba(12, 16, 22, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 2px solid #ff9d3a;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.race-hud[hidden], .race-count[hidden], .race-warn[hidden] { display: none; }
+.race-hud-gate { font: 650 13px/1 var(--font-sans); color: var(--text-2); }
+.race-hud-time { font: 800 22px/1 var(--font-sans); color: #ff9d3a; }
+.race-count {
+  position: fixed;
+  z-index: 44;
+  left: 50%;
+  top: 38%;
+  transform: translate(-50%, -50%);
+  font: 900 120px/1 var(--font-sans);
+  color: #fff;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 0 40px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  animation: race-count 0.9s ease-out both;
+}
+.race-count.go { color: #ff9d3a; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 0 40px rgba(255, 157, 58, 0.6); }
+@keyframes race-count { from { opacity: 0; transform: translate(-50%, -50%) scale(1.5); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1); } to { opacity: 0.85; } }
+.race-warn {
+  position: fixed;
+  z-index: 44;
+  left: 50%;
+  top: 26%;
+  transform: translateX(-50%);
+  padding: 10px 22px;
+  border-radius: 12px;
+  background: rgba(150, 18, 12, 0.82);
+  color: #fff;
+  font: 800 20px/1 var(--font-sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  pointer-events: none;
+  animation: race-warn 0.5s steps(2, jump-none) infinite;
+}
+@keyframes race-warn { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .race-warn { animation: none; } .race-count { animation-duration: 0.01s; } }
+.quest-celebrate-medal { margin-top: 4px; font: 800 16px/1 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
+.medal-gold { color: #ffd34d; } .medal-silver { color: #d9dde3; } .medal-bronze { color: #d58b4c; }
+.race-hud-medal { font: 750 13px/1 var(--font-sans); letter-spacing: 0.04em; text-transform: uppercase; }
+.race-hud-medal[data-medal='gold'] { color: #ffd34d; }
+.race-hud-medal[data-medal='silver'] { color: #d9dde3; }
+.race-hud-medal[data-medal='bronze'] { color: #d58b4c; }

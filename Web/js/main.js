@@ -2170,7 +2170,7 @@ async function initApp() {
     if (was === 'person' && golf.active) { golf.quit(); return; }
     if (was === 'person' && fishing.active) { fishing.quit(); return; }
     // a quest's step at its spot (order, grab), or its card closed
-    if (was === 'person' && quests?.interact()) return;
+    if ((was === 'person' || was === 'car') && quests?.interact()) return;
     if (was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus) {
       const tee = teeToPlay(p);
       if (tee >= 0) { golf.start(tee); return; }
@@ -2959,6 +2959,17 @@ async function initApp() {
     press: () => getInOrOut(),
     camera: () => cameraSystem.camera,
     audio: () => audioSystem,
+    // a race (quest-race.js): into a car of its look on the grid, the car the player had before kept to give back
+    takeCar: (look, x, z, heading) => {
+      const was = { ...controllerManager.carLook };
+      if (controllerManager.activeMode !== 'car') selectMode('car');
+      controllerManager.restyleCar(look);
+      teleportTo(x, z, heading);
+      return was;
+    },
+    giveCar: (look) => controllerManager.restyleCar(look),
+    policeHold: (on) => trafficSystem.setPoliceHold?.(on),
+    wanted: () => trafficSystem.wantedStars ?? 0,
     onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
