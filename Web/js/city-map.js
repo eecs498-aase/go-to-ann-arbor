@@ -557,14 +557,15 @@ function drawPolice(ctx, x, y, r) {
   ctx.fill();
 }
 
-// Lamp: a zombie (zombies.js): a green dot in a dark ring, a bigger purple one for a level 2
-function drawZombie(ctx, x, y, level) {
-  const r = level > 1 ? 4.2 : 3;
+// Lamp: a night animal (night-animals.js): a yellow-green dot in a dark ring, a bigger orange one for a coyote and a
+// bigger red one for a bear
+function drawAnimal(ctx, x, y, level) {
+  const r = level > 2 ? 5.5 : level > 1 ? 4.2 : 3;
   ctx.fillStyle = 'rgba(8, 10, 16, 0.85)';
   ctx.beginPath();
   ctx.arc(x, y, r + 1.6, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = level > 1 ? '#c04dff' : '#5dff3a';
+  ctx.fillStyle = level > 2 ? '#ff3030' : level > 1 ? '#ff9a1f' : '#c8ff3a';
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -1751,14 +1752,14 @@ class CityMapSystem {
       const k = Math.max(Math.abs(cx) / (w * 0.44), Math.abs(cy) / (h * 0.44), 1);
       drawPoliceHeli(ctx, cx / k, cy / k, 4.2);
     }
-    // Lamp: zombies out at night (zombies.js; main.js sets `zombies`): a dot each, a bigger one for a stronger one
-    if (this.zombies) {
+    // Lamp: feral animals out at night (night-animals.js; main.js sets `animals`): a dot each, bigger for a stronger one
+    if (this.animals) {
       let n = 0;
-      for (const zb of this.zombies.dots()) {
-        const zx = toX(zb.x), zy = toY(zb.z);
-        if (Math.abs(zx) < w * 0.48 && Math.abs(zy) < h * 0.48) { drawZombie(ctx, zx, zy, zb.level); n++; }
+      for (const an of this.animals.dots()) {
+        const ax = toX(an.x), ay = toY(an.z);
+        if (Math.abs(ax) < w * 0.48 && Math.abs(ay) < h * 0.48) { drawAnimal(ctx, ax, ay, an.level); n++; }
       }
-      this.zombies.mapDots = n;
+      this.animals.mapDots = n;
     }
 
 

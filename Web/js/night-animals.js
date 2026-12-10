@@ -1,0 +1,426 @@
+// Feral animals at night, and a paintball gun. When the game shows night (lighting.js's look is 'midnight': the Night
+// button, or "Now" after dark) and the player is on foot, Ann Arbor's night animals come out some tens of metres away
+// and come at the player: raccoons, and once the gun is upgraded coyotes too. On foot at night the player carries a
+// paintball gun: a click on the city (a click, not a drag, so the orbit camera still works) or the fire key shoots a
+// paintball along the view, in an arc. Enough paint and an animal is chased off: it turns tail and runs, and is gone.
+// By day none come out, and any still about run off. Each kind of animal is a row of ANIMALS, so another (a skunk, a
+// goose) is one more row; each is built here from a few low-poly shapes and runs on four swinging legs.
+import * as THREE from 'three/webgpu';
+import { TOUCH_DEVICE } from './device-tier.js';
+import { groundHeight } from './terrain.js';
+import { log, save, load } from '../lamp-game.js';
+
+// the animals, by level: hit points, speed (m/s), and their shape in metres (body length, height at the shoulder) and
+// colours
+const ANIMALS = [
+  null,
+  { level: 1, kind: 'raccoon', name: 'Raccoons', hp: 3, speed: 2.0, len: 0.55, shoulder: 0.28, girth: 0.2, head: 0.13, snout: 0.07,
+    ear: 0.045, tail: 0.3, tailR: 0.05, coat: 0x6f665c, belly: 0x8d857a, dark: 0x1b1a19, light: 0xd9d4cb, mask: true, rings: true, gait: 7.5 },
+  { level: 2, kind: 'coyote', name: 'Coyotes', hp: 9, speed: 2.8, len: 0.95, shoulder: 0.58, girth: 0.26, head: 0.15, snout: 0.15,
+    ear: 0.09, tail: 0.38, tailR: 0.06, coat: 0x9c8466, belly: 0xc9b89c, dark: 0x3b3128, light: 0xe2d8c6, mask: false, rings: false, gait: 5.2 }
+];
+// the paintball gun by tier: defeats to reach it, damage a ball, shots a second, its paint
+const GUN = [
+  { kills: 0, damage: 1, rate: 4, paint: 0xff2f9a },
+  { kills: 5, damage: 3, rate: 7, paint: 0x24e0ff }
+];
+
+const BALL_SPEED = 38, GRAVITY = 9.8, BALL_R = 0.06, MAX_BALLS = 48, MAX_SPLATS = 60;
+const SPAWN_NEAR = 30, SPAWN_FAR = 45, HEARTS = 3;
+const _dir = new THREE.Vector3(), _ndc = new THREE.Vector2(), _ray = new THREE.Raycaster(), _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const _col = new THREE.Color();
+
+// Two materials for every animal and all their colours (a new material is a new shader to build, a stall the first
+// time it's drawn): fur lit and flat shaded, the town's low-poly look, and eyes that shine unlit. Each colour is in
+// the shape's own vertex colours, a copy of the shape for each colour.
+const furMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+const eyeMat = new THREE.MeshBasicNodeMaterial({ vertexColors: true });
+const mat = (hex, glow = 0) => ({ hex, glow });
+const geos = {
+  ball: new THREE.SphereGeometry(1, 10, 7),
+  cone: new THREE.ConeGeometry(1, 1, 6),
+  leg: new THREE.CylinderGeometry(1, 0.8, 1, 6).translate(0, -0.5, 0)
+};
+const coloured = new Map();
+function colouredGeo(geo, hex) {
+  const k = `${geo.uuid}:${hex}`;
+  if (!coloured.has(k)) {
+    const c = geo.clone(), n = c.attributes.position.count, col = new Float32Array(n * 3);
+    _col.setHex(hex);
+    for (let i = 0; i < n; i++) _col.toArray(col, i * 3);
+    c.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    coloured.set(k, c);
+  }
+  return coloured.get(k);
+}
+const mesh = (geo, m) => new THREE.Mesh(colouredGeo(geo, m.hex), m.glow ? eyeMat : furMat);
+
+// An animal of row `a`: body, head and snout, ears, four legs hung from hip and shoulder pivots, and a tail. Raccoons
+// get a dark mask across the eyes and a ringed tail. Their eyes shine in the dark, as real ones do in headlights.
+function buildAnimal(a) {
+  const g = new THREE.Group(), L = a.len, H = a.shoulder, R = a.girth;
+  const legLen = H - R * 0.55, bodyY = legLen + R * 0.45;
+  const part = (geo, m, sx, sy, sz, x, y, z, parent = g) => {
+    const o = mesh(geo, m);
+    o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.castShadow = true;
+    parent.add(o); return o;
+  };
+  part(geos.ball, mat(a.coat), R * 0.95, R * 0.8, L * 0.55, 0, bodyY, 0);
+  part(geos.ball, mat(a.belly), R * 0.8, R * 0.55, L * 0.45, 0, bodyY - R * 0.25, 0);
+  // the head, forward and up, on a neck (longer on a coyote)
+  const head = new THREE.Group();
+  head.position.set(0, bodyY + R * 0.45 + (a.level > 1 ? 0.12 : 0), L * 0.52);
+  g.add(head);
+  part(geos.ball, mat(a.coat), a.head, a.head * 0.85, a.head, 0, 0, 0, head);
+  const snout = part(geos.cone, mat(a.coat), a.head * 0.45, a.snout + a.head * 0.4, a.head * 0.45, 0, -a.head * 0.2, a.head * 0.7 + a.snout * 0.4, head);
+  snout.rotation.x = Math.PI / 2;
+  part(geos.ball, mat(a.dark), 0.018, 0.016, 0.016, 0, -a.head * 0.2, a.head * 0.85 + a.snout * 0.95, head); // nose
+  if (a.mask) part(geos.ball, mat(a.dark), a.head * 1.02, a.head * 0.32, a.head * 0.8, 0, a.head * 0.12, a.head * 0.3, head);
+  if (a.mask) part(geos.ball, mat(a.light), a.head * 0.5, a.head * 0.25, a.head * 0.4, 0, a.head * 0.45, a.head * 0.55, head);
+  for (const side of [1, -1]) {
+    part(geos.ball, mat(0xfff2a0, 2.5), 0.014, 0.014, 0.01, side * a.head * 0.42, a.head * 0.15, a.head * 0.85, head); // eyeshine
+    const ear = part(geos.cone, mat(a.level > 1 ? a.coat : a.dark), a.ear * 0.55, a.ear * 1.6, a.ear * 0.35, side * a.head * 0.55, a.head * 0.85, -a.head * 0.1, head);
+    ear.rotation.z = -side * 0.25;
+  }
+  // the legs: pivots at the hips and shoulders, so a run is each leg swung about its top
+  const legs = [];
+  for (const [fx, fz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(fx * R * 0.5, legLen + 0.02, fz * L * 0.36);
+    g.add(pivot);
+    part(geos.leg, mat(a.level > 1 ? a.coat : a.dark), R * 0.17, legLen + 0.02, R * 0.17, 0, 0, 0, pivot);
+    legs.push(pivot);
+  }
+  // the tail, out behind: in rings on a raccoon, bushy and dark-tipped on a coyote
+  const tail = new THREE.Group();
+  tail.position.set(0, bodyY + R * 0.2, -L * 0.5);
+  tail.rotation.x = a.level > 1 ? -2.4 : -2.0;
+  g.add(tail);
+  const n = a.rings ? 5 : 2;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, dark = a.rings ? i % 2 === 1 : i === n - 1;
+    part(geos.ball, mat(dark ? a.dark : a.coat), a.tailR * (1 - t * 0.3), a.tail / n * 0.62, a.tailR * (1 - t * 0.3), 0, a.tail * t, 0, tail);
+  }
+  return { group: g, legs, head, tail };
+}
+
+export class NightAnimals {
+  constructor({ scene, cm, cameraSystem, canvas, notice, isNight, setTime, busy, onChange }) {
+    this.scene = scene;
+    this.cm = cm;
+    this.cameraSystem = cameraSystem;
+    this.canvas = canvas;
+    this.notice = notice;
+    this.isNight = isNight;
+    this.setTime = setTime;
+    this.busy = busy || (() => false);
+    this.onChange = onChange;
+    this.cap = TOUCH_DEVICE ? 6 : 12;
+    this.list = []; // the animals about: { a (its row), x, z, yaw, hp, body, phase, fleeing, gone }
+    this.balls = [];
+    this.score = 0;
+    this.tier = 1;
+    this.spawnIn = 2;
+    this.cooldown = 0;
+    this.night = false;
+    this.mapDots = 0;
+    this.build();
+    this.listen();
+    this.debugHandle();
+  }
+
+  build() {
+    const g = this.group = new THREE.Group();
+    g.name = 'NightAnimals';
+    g.visible = false;
+    // the paintballs in the air
+    this.ballMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(BALL_R * 1.4, 10, 8), new THREE.MeshBasicNodeMaterial({ color: 0xffffff }), MAX_BALLS);
+    this.ballMesh.count = 0;
+    this.ballMesh.frustumCulled = false;
+    this.ballMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.ballMesh.setColorAt(0, _col.set(0xffffff));
+    g.add(this.ballMesh);
+    // paint left where balls land: flat splats on the ground, the oldest painted over first
+    const splatGeo = new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2);
+    this.splats = new THREE.InstancedMesh(splatGeo, new THREE.MeshBasicNodeMaterial({ color: 0xffffff, transparent: true, opacity: 0.9,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MAX_SPLATS);
+    this.splats.count = 0;
+    this.splats.frustumCulled = false;
+    this.splats.setColorAt(0, _col.set(0xffffff));
+    this.splatNext = 0;
+    this.scene.add(this.splats);
+    this.scene.add(g);
+    // the count, in plain words under the place signs
+    const line = this.line = document.createElement('div');
+    line.className = 'animals-line';
+    document.body.appendChild(line);
+  }
+
+  // a click that isn't a drag fires toward where it was; the fire key fires straight along the view
+  listen() {
+    const ac = this.listening = new AbortController(), opt = { signal: ac.signal };
+    let down = null;
+    this.canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) down = { x: e.clientX, y: e.clientY, t: performance.now() }; }, opt);
+    window.addEventListener('pointerup', (e) => {
+      if (!down || e.button !== 0) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), held = performance.now() - down.t;
+      down = null;
+      if (moved > 6 || held > 400 || !this.gunOut()) return;
+      const r = this.canvas.getBoundingClientRect();
+      _ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      _ray.setFromCamera(_ndc, this.cameraSystem.camera);
+      this.fire(_ray.ray.direction);
+    }, opt);
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyY' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (this.gunOut()) this.fire(this.cameraSystem.camera.getWorldDirection(_dir));
+    }, opt);
+  }
+
+  // the ground as the player walks on it there (roads, curbs, decks: controllers.js), else the terrain's
+  ground(x, z) { return this.cm.getGroundHeight ? this.cm.getGroundHeight(x, z, 'person') : groundHeight(x, z); }
+
+  get gun() { return GUN[this.tier - 1]; }
+
+  // the gun is out on foot at night, while not golfing or fishing
+  gunOut() {
+    return this.night && this.cm.activeMode === 'person' && !this.busy() && !this.cm.entities.person.fallen;
+  }
+
+  // the player's place: on foot, or whatever they're in
+  target() {
+    const e = this.cm.entities[this.cm.activeMode];
+    return (e && e.position) || this.cm.entities.person.position;
+  }
+
+  // a paintball from the player's chest toward what the view's direction `dir` points at 40 m out, aimed a little
+  // high so its arc comes down there
+  fire(dir) {
+    if (this.cooldown > 0 || this.balls.length >= MAX_BALLS) return false;
+    const cam = this.cameraSystem.camera, p = this.cm.entities.person.position;
+    return this.launch(p.x, p.y + 1.45, p.z, cam.position.x + dir.x * 40, cam.position.y + dir.y * 40, cam.position.z + dir.z * 40);
+  }
+
+  launch(sx, sy, sz, ax, ay, az) {
+    this.cooldown = 1 / this.gun.rate;
+    let dx = ax - sx, dy = ay - sy, dz = az - sz;
+    const L = Math.hypot(dx, dy, dz) || 1, t = L / BALL_SPEED;
+    dx /= L; dy /= L; dz /= L;
+    this.balls.push({ x: sx + dx * 0.6, y: sy + dy * 0.6, z: sz + dz * 0.6, vx: dx * BALL_SPEED, vy: dy * BALL_SPEED + GRAVITY * t / 2,
+      vz: dz * BALL_SPEED, life: 4, paint: this.gun.paint, damage: this.gun.damage });
+    return true;
+  }
+
+  spawn(x, z, level = 1) {
+    if (this.list.length >= this.cap) return null;
+    const a = ANIMALS[level] || ANIMALS[1];
+    const body = buildAnimal(a);
+    const an = { a, x, z, yaw: 0, hp: a.hp, phase: Math.random() * 6, wobble: Math.random() * 10, fleeing: 0, size: 1,
+      speed: a.speed * (0.85 + Math.random() * 0.3), body };
+    body.group.position.set(x, this.ground(x, z), z);
+    this.group.add(body.group);
+    this.list.push(an);
+    log(`[night animals] a ${a.kind} came out at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    return an;
+  }
+
+  // somewhere 30 to 45 m from the player, behind the view where it can be
+  spawnNear(dist, level = 1) {
+    const p = this.target(), cam = this.cameraSystem.camera;
+    cam.getWorldDirection(_dir);
+    const back = Math.atan2(-_dir.x, -_dir.z) + (Math.random() - 0.5) * 2.2;
+    const d = dist ?? SPAWN_NEAR + Math.random() * (SPAWN_FAR - SPAWN_NEAR);
+    return this.spawn(p.x + Math.sin(back) * d, p.z + Math.cos(back) * d, level);
+  }
+
+  // the level of the next one out: raccoons, and once the gun is upgraded about half coyotes
+  nextLevel() { return this.tier > 1 && Math.random() < 0.5 ? 2 : 1; }
+
+  hit(an, ball) {
+    an.hp -= ball.damage;
+    if (an.hp <= 0 && !an.fleeing) {
+      an.fleeing = 0.001;
+      this.score++;
+      log(`[night animals] chased off a ${an.a.kind} (${this.score})`);
+    }
+  }
+
+  update(dt) {
+    const night = !!this.isNight();
+    if (night !== this.night) { this.night = night; this.onChange?.(); }
+    // by day with nothing about and nothing in the air: nothing to do
+    if (!night && !this.list.length && !this.balls.length) {
+      if (this.group.visible) { this.group.visible = false; this.line.classList.remove('show'); }
+      return;
+    }
+    this.group.visible = true;
+    dt = Math.min(dt, 0.1);
+    this.cooldown -= dt;
+    const p = this.target(), onFoot = this.cm.activeMode === 'person';
+    // a new one now and then at night, while there's room
+    if (night && onFoot && !this.busy()) {
+      this.spawnIn -= dt;
+      if (this.spawnIn <= 0 && this.list.length < this.wanted()) { this.spawnNear(undefined, this.nextLevel()); this.spawnIn = 4 + Math.random() * 3; }
+    }
+    this.moveBalls(dt);
+    this.moveAnimals(dt, p, night);
+    // (the scene's matrices aren't updated each frame for everything: main.js updates its moving parts, and these)
+    this.group.updateMatrixWorld();
+    this.line.classList.toggle('show', night || this.list.length > 0);
+    this.line.textContent = `Animals chased off ${this.score}`;
+  }
+
+  wanted() { return 1; }
+
+  moveAnimals(dt, p, night) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const an = this.list[i], a = an.a, b = an.body;
+      const dx = p.x - an.x, dz = p.z - an.z, d = Math.hypot(dx, dz) || 1;
+      let speed;
+      // chased off, or caught out by day: turns tail and runs, and is gone
+      if (an.fleeing || !night) {
+        an.fleeing = (an.fleeing || 0) + dt;
+        an.yaw = Math.atan2(-dx, -dz);
+        speed = a.speed * 1.6;
+        if (an.fleeing > 1.6) an.size = Math.max(0, an.size - dt * 2.5);
+        if (an.size <= 0) { b.group.removeFromParent(); this.list.splice(i, 1); continue; }
+      } else {
+        an.wobble += dt;
+        // a scurry: dashes and pauses, weaving a little
+        const dash = 0.6 + 0.4 * Math.sin(an.wobble * 1.7) * Math.sin(an.wobble * 0.6 + 1);
+        speed = d > 0.7 ? an.speed * Math.max(0.2, dash) : 0;
+        const want = Math.atan2(dx, dz) + Math.sin(an.wobble * 1.1) * 0.3;
+        an.yaw = want;
+      }
+      const step = speed * dt;
+      an.x += Math.sin(an.yaw) * step;
+      an.z += Math.cos(an.yaw) * step;
+      an.phase += dt * a.gait * Math.min(1.4, speed / a.speed);
+      const swing = Math.min(1, speed / a.speed) * 0.7, s = Math.sin(an.phase);
+      b.legs[0].rotation.x = b.legs[3].rotation.x = s * swing;
+      b.legs[1].rotation.x = b.legs[2].rotation.x = -s * swing;
+      b.tail.rotation.y = Math.sin(an.phase * 0.5) * 0.25;
+      b.group.position.set(an.x, this.ground(an.x, an.z) + Math.abs(Math.cos(an.phase)) * 0.03 * swing, an.z);
+      b.group.rotation.y = an.yaw;
+      b.group.scale.setScalar(an.size);
+    }
+  }
+
+  moveBalls(dt) {
+    let n = 0;
+    for (let i = this.balls.length - 1; i >= 0; i--) {
+      const b = this.balls[i];
+      let gone = (b.life -= dt) <= 0;
+      // in a few steps a frame, so a fast ball can't pass through an animal between frames
+      const STEPS = 4, h = dt / STEPS;
+      for (let s = 0; s < STEPS && !gone; s++) {
+        b.vy -= GRAVITY * h;
+        b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h;
+        for (const an of this.list) {
+          if (an.fleeing) continue;
+          const a = an.a, base = this.ground(an.x, an.z);
+          if (b.y < base || b.y > base + a.shoulder + a.head * 2) continue;
+          // the body as a line from tail to head, and the ball near it
+          const fx = Math.sin(an.yaw), fz = Math.cos(an.yaw), rx = b.x - an.x, rz = b.z - an.z;
+          const along = Math.max(-a.len * 0.5, Math.min(a.len * 0.75, rx * fx + rz * fz));
+          if (Math.hypot(rx - fx * along, rz - fz * along) < a.girth + 0.08) { this.hit(an, b); this.splatted(b, an); gone = true; break; }
+        }
+        if (!gone && b.y < this.ground(b.x, b.z)) { this.splatted(b, null); gone = true; }
+      }
+      if (gone) { this.balls.splice(i, 1); continue; }
+    }
+    for (const b of this.balls) {
+      this.ballMesh.setMatrixAt(n, _m.makeTranslation(b.x, b.y, b.z));
+      this.ballMesh.setColorAt(n, _col.setHex(b.paint));
+      n++;
+    }
+    this.ballMesh.count = n;
+    this.ballMesh.instanceMatrix.needsUpdate = true;
+    if (this.ballMesh.instanceColor) this.ballMesh.instanceColor.needsUpdate = true;
+  }
+
+  // where a ball bursts: on an animal a blob of paint that stays on it, on the ground a splat
+  splatted(b, an) {
+    if (an) {
+      const body = an.body.group;
+      if (body.children.length > 40) return;
+      const blob = mesh(geos.ball, mat(b.paint));
+      body.worldToLocal(_v.set(b.x, b.y, b.z));
+      // on the body's skin rather than in the air beside it
+      const r = an.a.girth * 0.9, hy = Math.min(Math.max(_v.y, an.a.shoulder * 0.4), an.a.shoulder + 0.1);
+      const sideL = Math.hypot(_v.x, 0) || 1;
+      blob.position.set(Math.sign(_v.x || 1) * Math.min(sideL, r), hy, Math.max(-an.a.len * 0.5, Math.min(an.a.len * 0.5, _v.z)));
+      blob.scale.set(0.07, 0.05, 0.08);
+      body.add(blob);
+      return;
+    }
+    const i = this.splatNext;
+    this.splatNext = (i + 1) % MAX_SPLATS;
+    const k = 0.22 + Math.random() * 0.2;
+    _q.setFromAxisAngle(_up, Math.random() * Math.PI * 2);
+    this.splats.setMatrixAt(i, _m.compose(_v.set(b.x, this.ground(b.x, b.z) + 0.04, b.z), _q, _s.set(k, 1, k * (0.7 + Math.random() * 0.5))));
+    this.splats.setColorAt(i, _col.setHex(b.paint));
+    this.splats.count = Math.max(this.splats.count, i + 1);
+    this.splats.instanceMatrix.needsUpdate = true;
+    this.splats.instanceColor.needsUpdate = true;
+  }
+
+  // the animals' places for the minimap (city-map.js draws a dot for each)
+  dots() { return this.list.filter((an) => !an.fleeing).map((an) => ({ x: an.x, z: an.z, level: an.a.level })); }
+
+  debugHandle() {
+    const self = this;
+    const about = (lv) => self.list.filter((an) => !an.fleeing && (!lv || an.a.level === lv)).length;
+    const handle = {
+      get night() { return self.night; },
+      get alive() { return about(); },
+      get score() { return self.score; },
+      get hearts() { return self.hearts ?? null; },
+      get tier() { return self.tier; },
+      get level1() { return about(1); },
+      get level2() { return about(2); },
+      get level1Alive() { return about(1); },
+      get level2Alive() { return about(2); },
+      get minimapDots() { return self.mapDots; },
+      get balls() { return self.balls.length; },
+      debug() {
+        const c = self.cameraSystem.camera, p = self.cm.entities.person.position, d = c.getWorldDirection(new THREE.Vector3());
+        return { player: [p.x, p.y, p.z], cam: [c.position.x, c.position.y, c.position.z], dir: [d.x, d.y, d.z], groupVisible: self.group.visible, children: self.group.children.length };
+      },
+      list() { return self.list.filter((an) => !an.fleeing).map((an) => ({ kind: an.a.kind, x: an.x, z: an.z, hp: an.hp, level: an.a.level })); },
+      spawnNear(d, level = 1) { return self.spawnNear(d, level) ? self.list.length - 1 : -1; },
+      spawnAt(x, z, level = 1) { return self.spawn(x, z, level) ? self.list.length - 1 : -1; },
+      // in front of the view, `d` metres out and `side` to the right
+      spawnAhead(d = 12, side = 0, level = 1) {
+        const p = self.cm.entities.person.position, f = self.cameraSystem.camera.getWorldDirection(_dir);
+        const L = Math.hypot(f.x, f.z) || 1, fx = f.x / L, fz = f.z / L;
+        return self.spawn(p.x + fx * d - fz * side, p.z + fz * d + fx * side, level) ? self.list.length - 1 : -1;
+      },
+      // a paintball from the player straight at the i-th animal about (the nearest if left out)
+      fireAt(i) {
+        const alive = self.list.filter((an) => !an.fleeing);
+        const p = self.cm.entities.person.position;
+        const an = i == null ? alive.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] : alive[i];
+        if (!an) return false;
+        return self.launch(p.x, p.y + 1.45, p.z, an.x, self.ground(an.x, an.z) + an.a.shoulder * 0.8, an.z);
+      },
+      fire() { self.cooldown = 0; return self.gunOut() && self.fire(self.cameraSystem.camera.getWorldDirection(_dir)); },
+      setNight(on) { self.setTime(on ? 'midnight' : 'midday'); }
+    };
+    window.__animals = window.__zombies = handle;
+  }
+
+  dispose() {
+    this.listening?.abort();
+    this.group.removeFromParent();
+    this.splats.removeFromParent();
+    this.splats.geometry.dispose();
+    this.ballMesh.geometry.dispose();
+    this.line.remove();
+    if (window.__animals) delete window.__animals;
+    if (window.__zombies) delete window.__zombies;
+  }
+}
