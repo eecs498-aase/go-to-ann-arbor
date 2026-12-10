@@ -2252,7 +2252,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // force here, beside the private slip velocity and suspension state.
   function applyWaterForce(v, hit) {
     if (!v?.edge || v.air) return false;
-    const impulse = Math.min(2.4, Math.max(0, hit.impulse || 0));
+    const impulse = Math.min(8, Math.max(0, hit.impulse || 0));
     const dx = hit.direction?.x || 0, dz = hit.direction?.z || 0;
     if (!impulse || !Math.hypot(dx, dz)) return false;
     v.vx += dx * impulse;

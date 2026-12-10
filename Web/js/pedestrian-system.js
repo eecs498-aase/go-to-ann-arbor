@@ -1453,7 +1453,7 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
   // stranded off its route in a firetruck-only state.
   function applyWaterForce(p, hit) {
     if (!p?.placed || clock - p.hitAt < 0.5) return false;
-    const impulse = Math.min(7.5, Math.max(0, hit.impulse || 0));
+    const impulse = Math.min(12, Math.max(0, hit.impulse || 0));
     const dx = hit.direction?.x || 0, dz = hit.direction?.z || 0;
     if (!impulse || !Math.hypot(dx, dz)) return false;
     p.hitAt = clock;

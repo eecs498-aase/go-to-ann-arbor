@@ -812,11 +812,11 @@ async function initApp() {
         return along >= -2 && along <= range + 2 && acrossX * acrossX + acrossZ * acrossZ <= (radius + r + 1.5) ** 2;
       };
       for (const v of trafficSystem.cars) if (v.edge && nearby(v.x, v.z, v.halfWidth || 1)) {
-        out.push({ target: v, x: v.x, y: groundHeight(v.x, v.z) + 0.8, z: v.z, radius: Math.max(v.halfWidth || 0.9, 1), impulse: 2.4,
+        out.push({ target: v, x: v.x, y: groundHeight(v.x, v.z) + 0.8, z: v.z, radius: Math.max(v.halfWidth || 0.9, 1), impulse: 8,
           applyWaterForce: (hit) => trafficSystem.applyWaterForce(v, hit) });
       }
       for (const p of trafficSystem.peds) if (p.placed && nearby(p.x, p.z, 0.4)) {
-        out.push({ target: p, x: p.x, y: groundHeight(p.x, p.z) + 0.9, z: p.z, radius: 0.9, impulse: 7.5,
+        out.push({ target: p, x: p.x, y: groundHeight(p.x, p.z) + 0.9, z: p.z, radius: 0.9, impulse: 12,
           applyWaterForce: (hit) => trafficSystem.applyWaterForceToPedestrian(p, hit) });
       }
       const seenParked = new Set();
@@ -824,7 +824,7 @@ async function initApp() {
         const p = c.parked;
         if (p && !seenParked.has(p) && nearby(p.x, p.z, p.halfW || 1)) {
           seenParked.add(p);
-          out.push({ target: p, x: p.x, y: groundHeight(p.x, p.z) + 0.8, z: p.z, radius: Math.max(p.halfW || 0.9, 1), impulse: 2.4,
+          out.push({ target: p, x: p.x, y: groundHeight(p.x, p.z) + 0.8, z: p.z, radius: Math.max(p.halfW || 0.9, 1), impulse: 8,
             applyWaterForce: (hit) => {
               const scale = Math.min(1, 1600 / Math.max(800, p.mass || 1600));
               p.vx += hit.direction.x * hit.impulse * scale;
@@ -833,9 +833,10 @@ async function initApp() {
               parkedCars.wake(p);
             } });
         }
-        const tree = c.knock;
-        if (tree?.kind === 'tree' && !tree.down && nearby(tree.x, tree.z, tree.r || 0.3)) {
-          out.push({ target: c, x: tree.x, y: tree.g + tree.height * 0.5, z: tree.z, radius: tree.height * 0.5 + Math.max(0.35, tree.trunk || 0.2), impulse: 0,
+        const knock = c.knock;
+        if (knock && !knock.down && nearby(knock.x, knock.z, knock.r || 0.3)) {
+          const height = Math.max(1, knock.height || 1);
+          out.push({ target: c, x: knock.x, y: knock.g + height * 0.5, z: knock.z, radius: height * 0.5 + Math.max(0.35, knock.trunk || knock.r || 0.2), impulse: 0,
             applyWaterForce: (hit) => knockdowns.applyWaterForce(c, hit) });
         }
       }

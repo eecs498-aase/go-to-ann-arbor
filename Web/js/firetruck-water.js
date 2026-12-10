@@ -9,7 +9,7 @@ const FAR_RADIUS = 0.36;
 const IMPACT_MIST_POOL = 96;
 const MAX_DT = 1 / 20;
 const RECOIL_ACCELERATION = 1.4;
-const TARGET_COOLDOWN = 0.18;
+const TARGET_COOLDOWN = 0.12;
 const MAX_TARGETS_PER_FRAME = 64;
 const clampDt = (dt) => Math.max(0, Math.min(MAX_DT, Number.isFinite(dt) ? dt : 0));
 
@@ -99,8 +99,8 @@ function createFiretruckWater(scene, targets = null) {
         if (!candidate?.target || typeof candidate.applyWaterForce !== 'function') continue;
         const distance = segmentCapsuleHit(at, direction, hit.distance, candidate, STREAM_RADIUS);
         if (distance < 0 || clock - (hitAt.get(candidate.target) ?? -Infinity) < TARGET_COOLDOWN) continue;
-        const falloff = 1 - 0.45 * distance / Math.max(1, hit.distance);
-        candidate.applyWaterForce({ direction, distance, impulse: (candidate.impulse || 2.4) * falloff, exposure: 0.28 * falloff });
+        const falloff = 1 - 0.25 * distance / Math.max(1, hit.distance);
+        candidate.applyWaterForce({ direction, distance, impulse: (candidate.impulse ?? 8) * falloff, exposure: 0.9 * falloff });
         hitAt.set(candidate.target, clock);
       }
     }

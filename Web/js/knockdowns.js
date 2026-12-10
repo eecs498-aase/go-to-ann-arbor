@@ -137,15 +137,19 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
     return result;
   }
 
-  // Trees take a few bounded hits before going over. Fixed/champion trees have
-  // no knock record, so they are naturally excluded by this narrow adapter.
+  // Fixed/champion trees have no knock record, so they are naturally excluded.
+  // The deck gun is intentionally much more forceful than a low-speed bumper:
+  // trees uproot quickly and loose street objects enter their existing flight
+  // or fall path on their first direct water hit.
   function applyWaterForce(collider, hit) {
     const item = collider?.knock;
-    if (!item || item.down || item.kind !== 'tree') return false;
-    item.waterExposure = Math.min(1, (item.waterExposure || 0) + Math.max(0, hit.exposure || 0));
-    if (item.waterExposure < 0.72) return false;
+    if (!item || item.down) return false;
+    if (item.kind === 'tree') {
+      item.waterExposure = Math.min(1, (item.waterExposure || 0) + Math.max(0, hit.exposure || 0));
+      if (item.waterExposure < 0.72) return false;
+    }
     const dx = hit.direction?.x || 0, dz = hit.direction?.z || 0;
-    const speed = Math.max(giveOf(item, 1500), 9);
+    const speed = Math.max(giveOf(item, 1500) * 1.35, 12);
     return Boolean(hit(collider, speed, 1500, dx, dz));
   }
 
