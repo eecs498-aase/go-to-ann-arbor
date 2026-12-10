@@ -138,46 +138,19 @@ function makeSplat() {
   return new THREE.ShapeGeometry(shapes, 5);
 }
 
-function makeMarker() {
-  const marker = new THREE.Group();
-  marker.name = 'Equipped paintball marker';
-  const shell = new THREE.MeshBasicMaterial({ color: 0x8bb933, depthTest: false, depthWrite: false });
-  const grip = new THREE.MeshBasicMaterial({ color: 0x253834, depthTest: false, depthWrite: false });
-  const tip = new THREE.MeshBasicMaterial({ color: 0xf6c54d, depthTest: false, depthWrite: false });
-  const part = (geometry, material, x, y, z) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    mesh.renderOrder = 100;
-    mesh.frustumCulled = false;
-    marker.add(mesh);
-    return mesh;
-  };
-  part(new THREE.BoxGeometry(0.105, 0.12, 0.26), shell, 0, 0, 0);
-  part(new THREE.BoxGeometry(0.085, 0.14, 0.09), grip, 0, -0.09, 0.05).rotation.x = -0.25;
-  part(new THREE.CylinderGeometry(0.023, 0.035, 0.31, 12), grip, 0, 0.012, -0.23).rotation.x = Math.PI / 2;
-  part(new THREE.CylinderGeometry(0.032, 0.035, 0.075, 12), tip, 0, 0.012, -0.39).rotation.x = Math.PI / 2;
-  part(new THREE.CylinderGeometry(0.031, 0.035, 0.08, 12), grip, 0, 0.085, -0.01);
-  part(new THREE.SphereGeometry(0.091, 14, 10), shell, 0, 0.147, 0.01).scale.set(0.84, 0.61, 1.36);
-  part(new THREE.BoxGeometry(0.075, 0.012, 0.09), tip, 0, 0.187, 0.029);
-  marker.visible = false;
-  return marker;
-}
-
 export class Paintball {
   constructor({ scene, controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity }) {
     Object.assign(this, { controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity });
     this.group = new THREE.Group();
     this.group.name = 'Paintball effects';
     scene.add(this.group);
-    this.marker = makeMarker();
-    this.group.add(this.marker);
-    this.markerOffset = new THREE.Vector3();
     this.paint = makeSplat();
     this.ball = new THREE.SphereGeometry(0.065, 8, 6);
     this.palette = COLORS.map((color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false }));
     this.launcher = document.getElementById('btn-paintball');
     this.hud = document.getElementById('paintball-hud');
     this.reticle = document.getElementById('paintball-reticle');
+    this.marker = document.getElementById('paintball-marker');
     this.ammoText = this.hud.querySelector('[data-ammo]');
     this.status = this.hud.querySelector('[role="status"]');
     this.reloadButton = this.hud.querySelector('button');
@@ -244,13 +217,13 @@ export class Paintball {
     if (!this.equipped) return;
     if (this.cameraSystem.activePresetId === 'pov') this.selectCamera(this.previousCamera, true);
     this.equipped = this.cameraSystem.steadyOrbit = false;
-    this.marker.visible = false;
     this.refresh();
   }
 
   refresh() {
     this.launcher.setAttribute('aria-pressed', String(this.equipped));
-    this.hud.hidden = this.reticle.hidden = !this.equipped;
+    this.hud.hidden = this.reticle.hidden = this.marker.hidden = !this.equipped;
+    this.marker.toggleAttribute('data-reloading', this.reloading > 0);
     this.ammoText.textContent = `${this.ammo} / ${MAGAZINE}`;
     this.reloadButton.disabled = this.ammo === MAGAZINE || this.reloading > 0;
     this.reloadButton.firstChild.textContent = this.reloading > 0 ? 'Reloading… ' : 'Reload ';
@@ -309,14 +282,6 @@ export class Paintball {
 
   update(dt) {
     if (this.equipped && (!this.canEquip() || this.cameraSystem.activePresetId !== 'pov')) this.stow();
-    const camera = this.cameraSystem.camera;
-    this.marker.visible = this.equipped && !document.body.classList.contains('hud-minimized');
-    if (this.marker.visible) {
-      const kick = this.cooldown * 0.23;
-      this.markerOffset.set(Math.min(0.29, camera.aspect * 0.34), -0.28 - this.reloading * 0.18, -0.84 + kick);
-      this.marker.position.copy(this.markerOffset.applyQuaternion(camera.quaternion)).add(camera.position);
-      this.marker.quaternion.copy(camera.quaternion);
-    }
     this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.reloading) {
       this.reloading = Math.max(0, this.reloading - dt);
@@ -362,12 +327,6 @@ export class Paintball {
   dispose() {
     this.input.abort();
     this.reset();
-    const markerMaterials = new Set();
-    for (const part of this.marker.children) {
-      part.geometry.dispose();
-      markerMaterials.add(part.material);
-    }
-    for (const material of markerMaterials) material.dispose();
     this.group.removeFromParent();
     this.paint.dispose();
     this.ball.dispose();

@@ -74,3 +74,54 @@ body.hud-minimized #paintball-hud, body.hud-minimized #paintball-reticle { displ
   #paintball-hud .paintball-reload { min-height: 44px; }
   #paintball-hud kbd { display: none; }
 }
+
+#paintball-marker {
+  position: fixed;
+  z-index: 9;
+  left: min(calc(50% + 8vw), calc(100% - 115px));
+  bottom: clamp(138px, 22vh, 250px);
+  width: clamp(98px, 17vw, 179px);
+  aspect-ratio: 2 / 1;
+  transform: rotate(31deg);
+  transition: transform 180ms ease-out;
+  filter: drop-shadow(2px 5px 6px #08181270);
+  pointer-events: none;
+}
+
+#paintball-marker[hidden], body.hud-minimized #paintball-marker { display: none; }
+#paintball-marker[data-reloading] { transform: translateY(32%) rotate(43deg); }
+
+#paintball-marker span { position: absolute; }
+
+.paintball-marker-body {
+  inset: 41% 0 31% 0;
+  border-radius: 4px 10px 12px 4px;
+  background:
+    linear-gradient(180deg, #ffffff49, transparent 36%, #00000045 79%),
+    linear-gradient(90deg, #f9bf46 0 16%, #2d443c 16% 60%, #7aab32 60% 88%, #43664a 88%);
+  clip-path: polygon(0 20%, 17% 20%, 17% 29%, 53% 29%, 60% 4%, 100% 4%, 100% 100%, 58% 100%, 52% 78%, 17% 78%, 17% 87%, 0 87%);
+}
+
+.paintball-marker-grip {
+  top: 58%;
+  right: 13%;
+  width: 21%;
+  height: 42%;
+  transform: skewX(12deg);
+  border-radius: 3px 3px 7px 7px;
+  background: repeating-linear-gradient(0deg, #243d34 0 3px, #395249 3px 5px);
+}
+
+.paintball-marker-hopper {
+  top: 6%;
+  right: 6%;
+  width: 34%;
+  height: 39%;
+  border-radius: 60% 52% 39% 31%;
+  background: radial-gradient(ellipse at 38% 17%, #c4de69, #7eab39 52%, #47702e);
+  box-shadow: -1px 4px 0 -1px #324c33;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #paintball-marker { transition: none; }
+}
