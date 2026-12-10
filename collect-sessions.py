@@ -7,7 +7,8 @@ Run it from anywhere inside your clone:
 
 It looks through the sessions Codex keeps in ~/.codex/sessions and the ones
 Claude Code keeps in ~/.claude/projects, and keeps each session that ran in
-this repo (or a folder inside it). Those go into hackathon-3-sessions.zip at
+this repo (or a folder inside it), plus the Cursor chats that the hook in
+.cursor/hooks.json saves to .cursor-sessions/. Those go into hackathon-3-sessions.zip at
 the top of the repo, which git ignores. Hand that zip in where the course
 tells you to. Do not commit it: session files hold every prompt and tool
 output, and they are yours.
@@ -94,20 +95,41 @@ def claude_sessions(root):
     return found
 
 
+def cursor_sessions(root):
+    # The hook in .cursor/hooks.json copies each Cursor chat into
+    # .cursor-sessions/. Chats from a window opened on the repo itself are
+    # also read straight from Cursor's own folder for it.
+    found = {}
+    own = "".join(c if c.isalnum() else "-" for c in str(root).lstrip("/"))
+    base = Path.home() / ".cursor" / "projects" / own / "agent-transcripts"
+    if base.is_dir():
+        for f in base.rglob("*.jsonl"):
+            found[f.name] = f
+    saved = root / ".cursor-sessions"
+    if saved.is_dir():
+        for f in saved.glob("*.jsonl"):
+            if f.name not in found or f.stat().st_mtime > found[f.name].stat().st_mtime:
+                found[f.name] = f
+    return [(f, Path("cursor") / name) for name, f in sorted(found.items())]
+
+
 def main():
     root = repo_root()
     codex = codex_sessions(root)
     claude = claude_sessions(root)
+    cursor = cursor_sessions(root)
     print(f"Repo: {root}")
     print(f"Codex sessions found: {len(codex)}")
     print(f"Claude Code sessions found: {len(claude)}")
-    if not codex and not claude:
+    print(f"Cursor sessions found: {len(cursor)}")
+    if not codex and not claude and not cursor:
         print("\nNo sessions ran in this repo. Start Codex or Claude Code from inside the"
-              "\nrepo (cd into it first), then run this again.")
+              "\nrepo (cd into it first), or chat in Cursor with this folder open, then run"
+              "\nthis again.")
         return 1
     out = root / OUT_NAME
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for src, name in codex + claude:
+        for src, name in codex + claude + cursor:
             z.write(src, name.as_posix())
     print(f"\nWrote {out} ({out.stat().st_size // 1024} KB). Hand in that file.")
     return 0
