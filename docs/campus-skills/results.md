@@ -33,6 +33,10 @@ Tests used Chrome 158.0.8127.108 at 1280 × 800, with a new browser context per 
 | Existing interactions after integration | Pass | Match starter vehicle, map arrival and fishing | F exited the car, the 140 m waypoint produced seven route points and cleared on arrival, and F started fishing at Bandemer Park. |
 | Syntax and whitespace | Pass | All changed JavaScript parses and Git reports clean whitespace | All 19 JavaScript files and the inline Social fixture module passed node --check. git diff --check passed against the starter. |
 
+### Manual playthrough
+
+The player confirmed the fresh Skills panel, both IMSB sets, Speed and Strength purchases, and a zero-point replay. The Rick’s conversation unlocked the party, the DJ round advanced, and reload and vehicle reset preserved the reported progress. The player also confirmed that the East Hall route cleared on arrival and vehicle entry and exit worked. The physical controller check remains blocked because the player has no controller available.
+
 ### Sidewalk positions
 
 | Stop | Final (x, z) in metres | Observation |
