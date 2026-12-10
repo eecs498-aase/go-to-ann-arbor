@@ -1256,7 +1256,7 @@ async function initApp() {
     onStateChange: updateSoundButton
   });
   // side quests and the bag: J the journal, I the bag, U to use what's in it (side-quests.js)
-  const sideQuests = new SideQuests({ scene, cm: controllerManager, groundHeight, notice: (t, secs) => showNotice(t, secs),
+  const sideQuests = new SideQuests({ scene, cm: controllerManager, camera: keptCamera, groundHeight, notice: (t, secs) => showNotice(t, secs),
     chime: (pos) => { if (pos) audioSystem.cue('buschime', pos, 0.8); },
     // (the map's made further on: until then, its keys aren't ours either)
     blocked: (e) => { try { return isTypingInField(e) || mapSystem.isFullMapOpen; } catch { return true; } } });
@@ -4033,7 +4033,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); sideQuests.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

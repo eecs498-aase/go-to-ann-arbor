@@ -1,4 +1,4 @@
-// node --test tests/   (the side quests' and inventory's rules, Web/js/side-quests-core.js)
+// node --test tests/side-quests.test.mjs   (the side quests' and inventory's rules, Web/js/side-quests-core.js)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { QuestBook, QUESTS, ITEMS, REACH, MAX_ACTIVE } from '../Web/js/side-quests-core.js';
@@ -139,4 +139,69 @@ test('saved and read back the same; a tampered save is cleaned', () => {
   assert.equal(bad.points, 0);
   assert.equal(bad.tracked, 'market-run');
   assert.deepEqual(QuestBook.fromJSON(PLACES, null).toJSON(), new QuestBook(PLACES).toJSON());
+});
+
+test('a malformed save never throws: the city starts with what can be read', () => {
+  for (const data of [{ v: 1, completed: 'river-walk' }, { v: 1, active: {} }, { v: 1, taken: 5 }, { v: 1, inventory: 'x' },
+    { v: 1, active: [{ id: 'river-walk', step: 0, marks: 'arb' }] }, { v: 1, active: [null] }, 'junk', 42, []]) {
+    assert.doesNotThrow(() => QuestBook.fromJSON(PLACES, data), JSON.stringify(data));
+  }
+  // names on every object's prototype aren't items
+  const b = QuestBook.fromJSON(PLACES, JSON.parse('{"v":1,"inventory":{"constructor":3,"hasOwnProperty":2,"camera":1}}'));
+  assert.deepEqual(Object.keys(b.inventory), ['camera']);
+  // marks kept only for the step's own places, so "to go" counts right
+  const r = QuestBook.fromJSON(PLACES, { v: 1, active: [{ id: 'river-walk', step: 0, marks: ['diag', 'hill', 'arb'] }] });
+  assert.deepEqual(r.active[0].marks, ['arb']);
+  assert.equal(r.update(at('cascades'))[0].left, 1);
+});
+
+test('a place missing from the map: the tracker still finds the next one', () => {
+  const places = { ...PLACES };
+  delete places.hill;
+  const b = new QuestBook(places);
+  b.accept('overdue-books', at('library'));
+  assert.doesNotThrow(() => b.update(at('diag')));
+  assert.equal(b.target(at('diag')).label, 'nickels');
+});
+
+test('handing over needs the ground: not from a helicopter overhead', () => {
+  const b = new QuestBook(PLACES);
+  b.accept('market-run', at('kerrytown'));
+  b.update(at('market'));
+  assert.deepEqual(b.update(at('union'), false), []);
+  assert.equal(b.inventory.crate, 1);
+  assert.deepEqual(types(b.update(at('union'))), ['delivered', 'completed']);
+  // and again, even holding another crate, gives nothing
+  b.add('crate', 1);
+  assert.deepEqual(b.update(at('union')), []);
+  assert.equal(b.inventory.crate, 1);
+  assert.equal(b.points, 75);
+});
+
+test('saved and read back at every step of all four quests: each reward exactly once', () => {
+  let b = new QuestBook(PLACES);
+  const roundtrip = () => { b = QuestBook.fromJSON(PLACES, JSON.parse(JSON.stringify(b))); };
+  const path = [
+    ['accept', 'overdue-books', 'library'], ['go', 'diag'], ['go', 'diag'], ['go', 'hill'], ['go', 'nickels'], ['go', 'nickels'], ['go', 'library'], ['go', 'library'],
+    ['accept', 'market-run', 'kerrytown'], ['go', 'market'], ['go', 'market'], ['go', 'union'], ['go', 'union'],
+    ['accept', 'photo-tour', 'union'], ['use', 'camera', 'burton'], ['use', 'camera', 'burton'], ['use', 'camera', 'hill'], ['use', 'camera', 'stadium'], ['use', 'camera', 'stadium'],
+    ['accept', 'river-walk', 'amtrak'], ['go', 'cascades'], ['go', 'arb'], ['go', 'gallup'], ['go', 'gallup']
+  ];
+  for (const [op, a, where] of path) {
+    roundtrip();
+    if (op === 'accept') b.accept(a, at(where));
+    else if (op === 'use') b.use(a, at(where));
+    else b.update(at(a));
+    roundtrip();
+  }
+  assert.deepEqual([...b.completed].sort(), ['market-run', 'overdue-books', 'photo-tour', 'river-walk']);
+  assert.equal(b.points, 100 + 75 + 150 + 100);
+  assert.deepEqual(b.inventory, { camera: 1, coffee: 3, pennant: 1 });
+  assert.equal(b.active.length, 0);
+});
+
+test('with nothing active, a frame makes nothing', () => {
+  const b = new QuestBook(PLACES);
+  assert.equal(b.update(at('diag')), b.update(at('library')));
+  assert.equal(b.update(at('diag')).length, 0);
 });

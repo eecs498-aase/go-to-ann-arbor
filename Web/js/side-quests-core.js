@@ -58,6 +58,9 @@ export const QUESTS = [
 export const REACH = { giver: 25, pickup: 8, place: 35, photo: 120 };
 export const MAX_ACTIVE = 3;
 
+const EMPTY = Object.freeze([]);
+const isItem = (k) => typeof k === 'string' && Object.hasOwn(ITEMS, k);
+const list = (v) => (Array.isArray(v) ? v : []);
 const near = (a, b, r) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2 <= r * r;
 const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
@@ -79,7 +82,7 @@ export class QuestBook {
   isDone(id) { return this.completed.includes(id); }
 
   add(item, n) {
-    if (!ITEMS[item] || !(n > 0)) return;
+    if (!isItem(item) || !(n > 0)) return;
     this.inventory[item] = (this.inventory[item] || 0) + n;
   }
   // takes exactly n, only if there are n: false (and nothing taken) otherwise
@@ -113,8 +116,11 @@ export class QuestBook {
     return [{ type: 'accepted', quest: q, text: q.steps[0].text }];
   }
 
-  // the player at `pos` ({ x, z }); `canPick`: low enough to reach things on the ground (not flying over them)
+  // the player at `pos` ({ x, z }); `canPick`: low enough to reach things on the ground (not flying over them), to pick
+  // them up or hand them over
   update(pos, canPick = true) {
+    // (most frames: nothing to do, and nothing made)
+    if (!this.active.length) return EMPTY;
     const events = [];
     for (const a of [...this.active]) {
       const q = this.quest(a.id), s = q.steps[a.step];
@@ -127,7 +133,7 @@ export class QuestBook {
           events.push({ type: 'picked', quest: q, item: s.item, left: s.pickups.filter((o) => !this.taken.includes(o.id)).length });
         }
         if (s.pickups.every((p) => this.taken.includes(p.id))) events.push(...this.advance(a));
-      } else if (s.kind === 'deliver') {
+      } else if (s.kind === 'deliver' && canPick) {
         const at = this.places[s.to];
         if (at && near(pos, at, REACH.place) && this.remove(s.item, s.count)) {
           events.push({ type: 'delivered', quest: q, item: s.item, count: s.count, place: at.name });
@@ -148,7 +154,7 @@ export class QuestBook {
 
   // use one of `item` at `pos`
   use(item, pos) {
-    const it = ITEMS[item];
+    const it = isItem(item) ? ITEMS[item] : null;
     if (!it?.use || !this.has(item)) return [];
     if (it.use === 'drink') {
       this.remove(item, 1);
@@ -196,7 +202,8 @@ export class QuestBook {
     if (!a) return null;
     const s = this.quest(a.id).steps[a.step];
     const spots = s.kind === 'collect'
-      ? s.pickups.filter((p) => !this.taken.includes(p.id)).map((p) => ({ ...this.places[p.at], x: this.places[p.at].x + (p.dx || 0), z: this.places[p.at].z + (p.dz || 0), pickup: p.id }))
+      ? s.pickups.filter((p) => !this.taken.includes(p.id) && this.places[p.at])
+        .map((p) => ({ name: this.places[p.at].name, x: this.places[p.at].x + (p.dx || 0), z: this.places[p.at].z + (p.dz || 0) }))
       : s.kind === 'deliver' ? [this.places[s.to]]
         : s.places.filter((id) => !a.marks.includes(id)).map((id) => this.places[id]);
     let best = null, bestD = Infinity;
@@ -241,21 +248,24 @@ export class QuestBook {
     return { v: 1, inventory: this.inventory, active: this.active, completed: this.completed, taken: this.taken, points: this.points, tracked: this.tracked };
   }
 
-  // a saved book, checked: unknown quests and items dropped, counts whole and positive, a step in range
+  // a saved book, checked: unknown quests and items dropped, counts whole and positive, a step in range, a step's marks
+  // only its own places; anything not the shape it should be is left out, never thrown over (the city starts anyway)
   static fromJSON(places, data, quests = QUESTS) {
     const book = new QuestBook(places, quests);
-    if (!data || data.v !== 1) return book;
-    for (const [item, n] of Object.entries(data.inventory || {})) if (ITEMS[item] && count(n)) book.inventory[item] = n;
-    book.completed = [...new Set((data.completed || []).filter((id) => book.quests.has(id)))];
+    if (!data || typeof data !== 'object' || data.v !== 1) return book;
+    const inv = data.inventory && typeof data.inventory === 'object' ? data.inventory : {};
+    for (const [item, n] of Object.entries(inv)) if (isItem(item) && count(n)) book.inventory[item] = n;
+    book.completed = [...new Set(list(data.completed).filter((id) => book.quests.has(id)))];
     const seen = new Set();
-    for (const a of data.active || []) {
+    for (const a of list(data.active)) {
       const q = book.quests.get(a?.id);
       if (!q || seen.has(q.id) || book.completed.includes(q.id) || !(a.step >= 0 && a.step < q.steps.length)) continue;
       seen.add(q.id);
-      book.active.push({ id: q.id, step: Math.floor(a.step), marks: [...new Set((a.marks || []).filter((m) => typeof m === 'string'))] });
+      const step = Math.floor(a.step), own = q.steps[step].places || [];
+      book.active.push({ id: q.id, step, marks: [...new Set(list(a.marks).filter((m) => own.includes(m)))] });
     }
     book.active = book.active.slice(0, MAX_ACTIVE);
-    book.taken = [...new Set((data.taken || []).filter((id) => typeof id === 'string'))];
+    book.taken = [...new Set(list(data.taken).filter((id) => typeof id === 'string'))];
     book.points = count(data.points);
     book.tracked = book.active.some((a) => a.id === data.tracked) ? data.tracked : book.active[0]?.id || null;
     return book;

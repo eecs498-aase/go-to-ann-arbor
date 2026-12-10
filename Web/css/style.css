@@ -1852,7 +1852,7 @@ html.mac-window .sq-hud { top: calc(58px + var(--bar-h) + 12px); }
 .sq-tracker > .sq-btn { margin-top: 8px; }
 .sq-use { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
 .sq-points { margin-left: auto; color: var(--text-2); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sq-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40; width: min(92vw, 460px);
+.sq-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 45; width: min(92vw, 460px);
   max-height: min(78vh, 560px); display: flex; flex-direction: column; color: var(--text); font-family: var(--font-sans); font-size: 13px; }
 .sq-panel[hidden] { display: none; }
 .sq-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--divider); }
@@ -1874,3 +1874,11 @@ html.mac-window .sq-hud { top: calc(58px + var(--bar-h) + 12px); }
 .sq-tracking { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--taxi); }
 .sq-empty { color: var(--text-2); line-height: 1.4; padding: 8px 0; }
 @media (max-width: 700px) { .sq-hud { width: 220px; } .sq-tracker { font-size: 12px; } }
+/* (a phone upright: the toolbar wraps to two rows, about 100 px, and the place's name sits under it at the left, so
+   the tracker goes under both) */
+@media (max-width: 520px) {
+  .sq-hud { top: calc(max(var(--edge), env(safe-area-inset-top)) + 172px); }
+  html.mac-window .sq-hud { top: calc(58px + 172px); }
+}
+/* (no keys to name on a touch screen: the buttons are tapped) */
+body.touch-enabled .sq-hud kbd, body.touch-enabled .sq-panel kbd { display: none; }

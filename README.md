@@ -16,13 +16,13 @@ It's a web page with no build step: serve `Web/` with any static web server and 
 
 ## Side quests and the bag
 
-Maize beacons mark places that give quests: the District Library, Kerrytown, the Michigan Union and the Amtrak Station. Walk, ride or drive up to one, and the tracker under the toolbar offers its quest.
+Maize beacons mark places that give quests: the District Library, Kerrytown, the Michigan Union and the Amtrak Station. Walk, ride or drive up to one, and the tracker under the toolbar offers its quest. On a touch screen, tap the tracker's buttons instead of pressing keys.
 
 | Key | What it does |
 |---|---|
 | **J** | At a beacon, accepts its quest. Anywhere else, opens or closes the journal (quests on offer, active and completed) |
 | **I** | Opens or closes the bag: what you carry, how many, and a Use button for things you can use |
-| **U** | Uses an item: the camera (for the Photo Tour) or a coffee (quicker feet for 30 s) |
+| **U** | Uses an item: the camera (for the Photo Tour) or a coffee (drunk on foot: quicker feet for 30 s) |
 | **Esc** | Closes the journal or bag |
 
 The tracker shows the tracked quest's step, how far away its next place is, and an arrow pointing to it. Blue beams mark that place and the things to collect. The quests:

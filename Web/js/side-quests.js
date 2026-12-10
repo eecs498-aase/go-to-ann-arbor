@@ -4,7 +4,7 @@
 // (the quest, its step, and how far and which way), the journal (J) and the bag (I), and U to use an item.
 // Kept with Lamp's save() as 'sideQuests'.
 import * as THREE from 'three/webgpu';
-import { save, load } from '../lamp-game.js';
+import { hot, save, load } from '../lamp-game.js';
 import { TELEPORT_LOCATIONS } from './city-config.js';
 import { QuestBook, ITEMS } from './side-quests-core.js';
 
@@ -29,20 +29,24 @@ const MAIZE = 0xffcb05, BLUE = 0x4aa8ff;
 const ITEM_COLORS = { book: 0xb03a2e, crate: 0x9a6a3a };
 const SAVE_KEY = 'sideQuests';
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const toward = new THREE.Vector3();
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export class SideQuests {
-  // scene; cm: the controller manager (its active entity, and `walkBoost` for coffee); groundHeight(x, z);
-  // notice(text, secs); chime(pos): a sound for a quest done; blocked(e): the keys aren't ours (typing, the full map)
-  constructor({ scene, cm, groundHeight, notice, chime = () => {}, blocked = () => false }) {
+  // scene; cm: the controller manager (its active entity, and `walkBoost` for coffee); camera: the view, which the
+  // tracker's arrow is turned to; groundHeight(x, z); notice(text, secs); chime(pos): a sound for a quest done;
+  // blocked(e): the keys aren't ours (typing, the full map)
+  constructor({ scene, cm, camera = null, groundHeight, notice, chime = () => {}, blocked = () => false }) {
     this.scene = scene;
     this.cm = cm;
+    this.camera = camera;
     this.groundHeight = groundHeight;
     this.notice = notice;
     this.chime = chime;
     this.blocked = blocked;
     this.places = questPlaces();
-    this.book = QuestBook.fromJSON(this.places, load(SAVE_KEY));
+    // (a save that can't be read at all starts the quests over rather than stopping the city)
+    try { this.book = QuestBook.fromJSON(this.places, load(SAVE_KEY)); } catch { this.book = new QuestBook(this.places); }
     this.group = new THREE.Group();
     this.group.name = 'side-quests';
     scene.add(this.group);
@@ -58,15 +62,29 @@ export class SideQuests {
     this.makeLooks();
     this.makeHud();
     this.syncMarkers();
-    window.addEventListener('keydown', (e) => this.onKey(e));
+    this.listening = new AbortController();
+    window.addEventListener('keydown', (e) => this.onKey(e), { signal: this.listening.signal });
+  }
+
+  // gone with this copy of the code (main.js dispose, on a live change): its things out of the scene, its panels off
+  // the page, its keys let go, and the walk back to its own pace
+  dispose() {
+    this.listening.abort();
+    this.group.removeFromParent();
+    for (const g of Object.values(this.geo)) g.dispose();
+    for (const m of Object.values(this.mat)) m.dispose();
+    this.elHud.remove();
+    this.elPanel.remove();
+    this.cm.walkBoost = 1;
   }
 
   makeLooks() {
-    const beam = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false });
+    const beam = (color, opacity) => new THREE.MeshBasicNodeMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false });
+    const solid = (color) => new THREE.MeshBasicNodeMaterial({ color });
     this.mat = {
-      giverBeam: beam(MAIZE, 0.28), giver: new THREE.MeshBasicMaterial({ color: MAIZE }),
+      giverBeam: beam(MAIZE, 0.28), giver: solid(MAIZE),
       targetBeam: beam(BLUE, 0.3), pickupBeam: beam(BLUE, 0.22),
-      book: new THREE.MeshBasicMaterial({ color: ITEM_COLORS.book }), crate: new THREE.MeshBasicMaterial({ color: ITEM_COLORS.crate })
+      book: solid(ITEM_COLORS.book), crate: solid(ITEM_COLORS.crate)
     };
     this.geo = {
       beam: new THREE.CylinderGeometry(0.7, 0.7, 60, 12, 1, true).translate(0, 30, 0),
@@ -139,7 +157,12 @@ export class SideQuests {
     if (clock - this.drawnAt < 250) return;
     this.drawnAt = clock;
     this.offers = this.book.offersAt(this.pos);
-    this.heading = ent.heading;
+    // (the arrow turns with the view, whichever camera it is; with none, with the player)
+    if (this.camera) { this.camera.getWorldDirection(toward); this.heading = Math.atan2(toward.x, toward.z); } else this.heading = ent.heading;
+    // (the HUD hidden for a clean view: the journal and bag go with it, as the toolbar's popovers do)
+    if (!this.elPanel.hidden && document.body.classList.contains('hud-minimized')) this.closePanels();
+    // (the beam goes to whichever place is nearest now, as the tracker's arrow does)
+    this.syncMarkers();
     this.drawTracker();
     if (this.journalOpen) this.drawJournal();
   }
@@ -157,7 +180,12 @@ export class SideQuests {
       else if (e.type === 'marked') say(`${e.place} visited${e.left ? ` · ${e.left} to go` : ''}`, 2);
       else if (e.type === 'photo') say(e.place ? `📷 Photo of ${e.place}${e.left ? ` · ${e.left} to go` : ''}` : 'Nothing here for the Photo Tour', 2);
       else if (e.type === 'step') say(e.text, 2.6);
-      else if (e.type === 'boost') { this.cm.walkBoost = 1.5; this.boostLeft = e.secs; say(`☕ Quicker feet for ${e.secs} s`, 2); }
+      else if (e.type === 'boost') {
+        // (a second cup adds its time to what's left of the first)
+        this.cm.walkBoost = 1.5;
+        this.boostLeft = Math.max(0, this.boostLeft) + e.secs;
+        say(`☕ Quicker feet for ${Math.round(this.boostLeft)} s`, 2);
+      }
       else if (e.type === 'completed') {
         const got = Object.entries(e.reward.items || {}).map(([k, n]) => `${ITEMS[k].icon} ${ITEMS[k].name}${n > 1 ? ` ×${n}` : ''}`);
         say(`Quest complete: ${e.quest.title} · +${e.reward.points || 0} pts${got.length ? ` · ${got.join(', ')}` : ''}`, 4);
@@ -165,6 +193,8 @@ export class SideQuests {
       }
     }
     save(SAVE_KEY, this.book);
+    // (a quest just taken is no longer on offer here)
+    this.offers = this.book.offersAt(this.here());
     this.syncMarkers();
     this.drawTracker();
     if (this.journalOpen) this.drawJournal();
@@ -189,6 +219,8 @@ export class SideQuests {
   // U: the item picked in the bag, or else the camera while a Photo Tour wants photos, or else a coffee
   useItem(item = this.usable()) {
     if (!item) { this.say('Nothing in your bag to use', 1.6); return; }
+    // (coffee quickens the walk: not drunk at the wheel, where it would do nothing)
+    if (ITEMS[item].use === 'drink' && this.cm.activeMode !== 'person') { this.say('Get out to drink your coffee', 1.8); return; }
     this.handle(this.book.use(item, this.here()));
   }
   usable() {
@@ -208,7 +240,8 @@ export class SideQuests {
       if (offer && !this.journalOpen) { this.accept(offer.quest.id); this.openJournal(); } else this.toggleJournal();
     } else if (e.code === 'KeyI') this.toggleBag();
     else if (e.code === 'KeyU') this.useItem();
-    else if (e.code === 'Escape' && (this.journalOpen || this.bagOpen)) { this.closePanels(); }
+    // (Escape that closes a panel does only that: not a flyover's end or a popover's close as well)
+    else if (e.code === 'Escape' && !this.elPanel.hidden) { this.closePanels(); e.stopImmediatePropagation(); }
   }
 
   // The page: the tracker under the toolbar, and the journal and bag panels
@@ -252,7 +285,7 @@ export class SideQuests {
     const offer = this.offers[0];
     const t = this.book.target(this.pos);
     const a = this.book.active.find((o) => o.id === this.book.tracked) || this.book.active[0];
-    let body = '';
+    let body = '', where = null;
     if (offer) {
       body = `<div class="sq-kicker">New quest</div><div class="sq-title">${esc(offer.quest.title)}</div>` +
         (offer.locked ? `<div class="sq-step sq-locked">${esc(offer.locked)}</div>`
@@ -260,13 +293,28 @@ export class SideQuests {
     } else if (a) {
       const q = this.book.quest(a.id), s = q.steps[a.step];
       body = `<div class="sq-kicker">Quest · ${esc(this.book.progress(a))}</div><div class="sq-title">${esc(q.title)}</div><div class="sq-step">${esc(s.text)}</div>`;
-      if (t) body += `<div class="sq-where"><span class="sq-arrow" style="transform:rotate(${this.arrowDeg(t)}deg)">↑</span>${esc(t.label)} · ${this.distText(t.dist)} ${this.compass(t)}</div>`;
+      if (t) { body += '<div class="sq-where"><span class="sq-arrow">↑</span><span class="sq-where-text"></span></div>'; where = t; }
     }
     const item = this.usable();
     const foot = `<div class="sq-buttons"><button class="sq-btn" data-act="journal"><kbd>J</kbd> Quests</button><button class="sq-btn" data-act="bag"><kbd>I</kbd> Bag</button>` +
       `${item ? `<span class="sq-use"><kbd>U</kbd> ${ITEMS[item].icon}</span>` : ''}<span class="sq-points">${this.book.points} pts</span></div>`;
+    // (built again only when what it says changes, not as the player moves: a button pressed as it's redrawn would be
+    // lost. The distance and the arrow are set in place, so the arrow turns smoothly)
     const html = body + foot;
-    if (html !== this.trackerHtml) { this.trackerHtml = html; this.elTracker.innerHTML = html; }
+    if (html !== this.trackerHtml) {
+      this.trackerHtml = html;
+      this.elTracker.innerHTML = html;
+      this.elArrow = this.elTracker.querySelector('.sq-arrow');
+      this.elWhere = this.elTracker.querySelector('.sq-where-text');
+      this.whereText = this.arrowTurn = null;
+    }
+    if (!where || !this.elWhere) return;
+    const text = `${where.label} · ${this.distText(where.dist)} ${this.compass(where)}`;
+    if (text !== this.whereText) { this.whereText = text; this.elWhere.textContent = text; }
+    // (the shortest way round from the last turn, so the arrow doesn't spin the long way past 180°)
+    const deg = this.arrowDeg(where), last = this.arrowTurn ?? deg;
+    const turn = last + ((((deg - last) % 360) + 540) % 360 - 180);
+    if (turn !== this.arrowTurn) { this.arrowTurn = turn; this.elArrow.style.transform = `rotate(${turn}deg)`; }
   }
   // which way the target is from the way the player faces (heading 0 faces +z; the left key turns it up), for the arrow
   arrowDeg(t) {
@@ -344,3 +392,4 @@ export class SideQuests {
   }
 }
 
+hot(import.meta).accept();
