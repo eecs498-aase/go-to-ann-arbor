@@ -11,7 +11,10 @@ import { createPostProcessing } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
-import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
+import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS, inTown } from './city-config.js';
+import { GEO } from './city-geodata.js';
+import { FoodDelivery, deliveryRestaurants, loadDeliveryAddresses, deliveryHud } from './food-delivery.js';
+import { FoodDeliveryHighlight } from './food-delivery-highlight.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -31,7 +34,7 @@ import { buildTrafficControls } from './traffic-controls.js';
 import { buildPedSignals } from './ped-signals.js';
 import { buildMidblockBeacons } from './midblock-crossings.js';
 import { buildShopSigns } from './shop-signs.js';
-import { setShopTypes } from './shop-types.js';
+import { setShopTypes, signType, signPlace, SHOP_TYPES, shopBays } from './shop-types.js';
 import { createShopInteriors } from './shop-interiors.js';
 import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js';
 import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
@@ -1695,6 +1698,8 @@ async function initApp() {
     if (golf.active) return 'Stop golfing';
     if (fishing.active) return 'Stop fishing';
     if (p.swing) return 'Jump off';
+    const deliveryAction = foodDelivery.interactionLabel();
+    if (deliveryAction) return deliveryAction;
     if (!p.sitting && teeToPlay(p) >= 0) return 'Play golf';
     if (!p.sitting && spotToFish(p) >= 0) return 'Fish';
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
@@ -1895,6 +1900,7 @@ async function initApp() {
     // with it)
     if (golf.active) golf.quit();
     if (fishing.active) fishing.quit();
+    foodDelivery.endShift();
     p.fallen = null;
     // (and the computer judged afresh: see watchWork)
     save('slowWork', null);
@@ -2160,6 +2166,7 @@ async function initApp() {
     // golf: from a tee, a round; while playing, stopped
     if (was === 'person' && golf.active) { golf.quit(); return; }
     if (was === 'person' && fishing.active) { fishing.quit(); return; }
+    if (foodDelivery.interact()) return;
     if (was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus) {
       const tee = teeToPlay(p);
       if (tee >= 0) { golf.start(tee); return; }
@@ -2923,6 +2930,7 @@ async function initApp() {
     trafficSystem,
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
+      document.body.classList.toggle('delivery-map-open', open);
       mapOpenedAt = open ? performance.now() : null;
       controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
@@ -2939,6 +2947,28 @@ async function initApp() {
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
+
+  const foodDeliveryHighlight = new FoodDeliveryHighlight({ scene,
+    colliders: [...cityBlocks.colliders, ...landmarkColliders], shopBays: shopBays(), groundHeight });
+  const foodDelivery = new FoodDelivery({
+    restaurants: deliveryRestaurants(GEO.signs, (i) => SHOP_TYPES[signType(i)], signPlace, inTown),
+    loadAddresses: () => loadDeliveryAddresses(asset, inTown),
+    position: () => controllerManager.getActiveEntity().position,
+    canInteract: () => {
+      const p = controllerManager.entities.person;
+      return controllerManager.activeMode === 'person' && !p.fallen && !p.chute && !p.sitting
+        && !p.swing && !p.onBus && !p.riding && !golf.active && !fishing.active;
+    },
+    map: mapSystem,
+    notice: (t, secs) => showNotice(t, secs),
+    onChange: () => {
+      foodDeliveryHighlight.update(foodDelivery.status());
+      getInWords = getInNow();
+      renderControlHints(controllerManager.activeMode);
+      touchControls.setGetOutWords(controllerManager.activeMode === 'person' ? getInWords || 'Get in' : 'Get out');
+    }
+  });
+  const foodDeliveryHud = deliveryHud(foodDelivery, document.getElementById('food-delivery'));
 
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
   function toFishingSpot(x, z) {
@@ -3508,6 +3538,8 @@ async function initApp() {
     gamepadControls.update(dt);
     golf.update(dt);
     fishing.update(dt);
+    foodDelivery.update(dt);
+    foodDeliveryHud.update();
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -4026,7 +4058,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); foodDeliveryHud.dispose(); foodDeliveryHighlight.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split', 'delivery-map-open');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
