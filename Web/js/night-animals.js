@@ -195,8 +195,9 @@ export class NightAnimals {
       const r = this.canvas.getBoundingClientRect();
       _ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       _ray.setFromCamera(_ndc, this.cameraSystem.camera);
-      this.fire(_ray.ray.direction);
+      this.fire(_ray.ray.direction, 0.05);
     }, opt);
+    window.addEventListener('pointercancel', () => { down = null; }, opt);
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'KeyY' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target;
@@ -212,7 +213,7 @@ export class NightAnimals {
 
   // the gun is out on foot at night, while not golfing or fishing
   gunOut() {
-    return this.night && this.cm.activeMode === 'person' && !this.busy() && !this.cm.entities.person.fallen;
+    return this.night && !this.over && this.cm.activeMode === 'person' && !this.busy() && !this.cm.entities.person.fallen;
   }
 
   // the player's place: on foot, or whatever they're in
@@ -221,12 +222,31 @@ export class NightAnimals {
     return (e && e.position) || this.cm.entities.person.position;
   }
 
-  // a paintball from the player's chest toward what the view's direction `dir` points at 40 m out, aimed a little
-  // high so its arc comes down there
-  fire(dir) {
+  // a paintball from the player's chest to what the view's ray `dir` (from the camera) points at: the animal nearest
+  // the ray within `assist` radians (or within its own size), or else the ground (60 m out at most), launched so its
+  // arc comes down on that point. The fire key aims a little for the player (the camera's pitch is fixed: a raccoon
+  // close by sits under the crosshair), a click on the city hardly at all.
+  fire(dir, assist = 0.2) {
     if (this.cooldown > 0 || this.balls.length >= MAX_BALLS) return false;
-    const cam = this.cameraSystem.camera, p = this.cm.entities.person.position;
-    return this.launch(p.x, p.y + 1.45, p.z, cam.position.x + dir.x * 40, cam.position.y + dir.y * 40, cam.position.z + dir.z * 40);
+    const o = this.cameraSystem.camera.position, p = this.cm.entities.person.position;
+    let best = 60, tx = 0, ty = 0, tz = 0, found = false, bestAng = Infinity;
+    for (const an of this.list) {
+      if (an.fleeing) continue;
+      const a = an.a, cy = an.gy + a.shoulder * 0.75;
+      const vx = an.x - o.x, vy = cy - o.y, vz = an.z - o.z, L = Math.hypot(vx, vy, vz);
+      if (L > 60 || L < 0.5) continue;
+      const ang = Math.acos(Math.min(1, (vx * dir.x + vy * dir.y + vz * dir.z) / L));
+      if (ang < Math.max(assist, Math.atan(a.len * 0.6 / L)) && ang < bestAng) { bestAng = ang; tx = an.x; ty = cy; tz = an.z; found = true; }
+    }
+    if (!found) {
+      // along the ray a metre at a time until it's under the ground
+      for (let t = 1; t <= best; t += 1) {
+        const x = o.x + dir.x * t, y = o.y + dir.y * t, z = o.z + dir.z * t;
+        if (y <= this.ground(x, z)) { best = t; break; }
+      }
+      tx = o.x + dir.x * best; ty = o.y + dir.y * best; tz = o.z + dir.z * best;
+    }
+    return this.launch(p.x, p.y + 1.45, p.z, tx, ty, tz);
   }
 
   launch(sx, sy, sz, ax, ay, az) {
@@ -240,8 +260,8 @@ export class NightAnimals {
   }
 
   spawn(x, z, level = 1) {
-    if (this.list.length >= this.cap) return null;
     const a = ANIMALS[level] || ANIMALS[1];
+    if (this.list.length >= this.cap && !a.boss) return null;
     const body = buildAnimal(a);
     const an = { a, x, z, yaw: 0, hp: a.hp, phase: Math.random() * 6, wobble: Math.random() * 10, fleeing: 0, size: 1,
       speed: a.speed * (0.85 + Math.random() * 0.3), body };
@@ -270,6 +290,7 @@ export class NightAnimals {
     if (an.hp <= 0 && !an.fleeing) {
       an.fleeing = 0.001;
       this.score++;
+      this.tonight = (this.tonight || 0) + 1;
       log(`[night animals] chased off a ${an.a.kind} (${this.score})`);
       if (an.a.boss) { this.endRound(true); return; }
       const next = GUN[this.tier];
@@ -308,12 +329,13 @@ export class NightAnimals {
     this.safe = 1.5;
     this.spawnIn = 2;
     this.bossDone = false;
+    this.tonight = 0;
     this.panel.classList.remove('show');
   }
 
   update(dt) {
     const night = !!this.isNight();
-    if (night !== this.night) { this.night = night; if (night) this.bossDone = false; this.onChange?.(); }
+    if (night !== this.night) { this.night = night; if (night) { this.bossDone = false; this.tonight = 0; } this.onChange?.(); }
     // by day with nothing about and nothing in the air: nothing to do
     if (!night && !this.list.length && !this.balls.length) {
       if (this.group.visible) { this.group.visible = false; this.line.classList.remove('show'); this.aim.classList.remove('show'); }
@@ -327,9 +349,8 @@ export class NightAnimals {
     this.safe -= dt;
     if (night && onFoot && !this.busy() && !this.over) {
       this.spawnIn -= dt;
-      if (!this.bossDone && this.score >= BOSS_AT) {
+      if (!this.bossDone && this.tonight >= BOSS_AT && this.spawnNear(28, 3)) {
         this.bossDone = true;
-        this.spawnNear(28, 3);
         this.notice?.('A black bear has wandered into town', 3);
       }
       if (this.spawnIn <= 0 && this.list.length < this.wanted()) { this.spawnNear(undefined, this.nextLevel()); this.spawnIn = 2.5 + Math.random() * 2.5; }
@@ -364,7 +385,7 @@ export class NightAnimals {
         const dash = 0.6 + 0.4 * Math.sin(an.wobble * 1.7) * Math.sin(an.wobble * 0.6 + 1);
         speed = d > 0.7 ? (a.charge && d < 8 ? a.charge : an.speed * Math.max(0.2, dash)) : 0;
         // close enough on foot: a bite, and it runs off
-        if (d < a.len * 0.5 + 0.45 && this.cm.activeMode === 'person' && this.safe <= 0) this.bite(an);
+        if (d < a.len * 0.5 + 0.45 && this.cm.activeMode === 'person' && this.safe <= 0 && !this.busy()) this.bite(an);
         const want = Math.atan2(dx, dz) + Math.sin(an.wobble * 1.1) * 0.3;
         an.yaw = want;
       }

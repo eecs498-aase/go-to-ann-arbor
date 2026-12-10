@@ -10,11 +10,15 @@ Hackathon 3 design, EECS 498, Dec 10 2026. This replaces the zombie design of th
   player: raccoons first, then coyotes mixed in once the gun is upgraded. Their eyes shine.
 - On foot at night the player carries a paintball gun (put away by day). A click on the city (a
   click, not a drag, so the orbit camera still works) or the **Y** key fires a paintball along the
-  view in a visible arc. A raccoon is chased off by 3 hits: it turns tail, runs and is gone.
+  view in a visible arc. The ball goes to what the view's ray points at: the animal nearest the
+  ray (the Y key helps aim by about 11 degrees, since the camera's pitch is fixed; a click by about
+  3), or else the ground, and its arc is set to come down on that point. A raccoon is chased off by
+  3 hits: it turns tail, runs and is gone.
 - The top line reads "Animals chased off 4 · Gun level 1 · Hearts 3". Each animal about is a dot on
   the minimap: yellow-green for a raccoon, a bigger orange one for a coyote, a bigger red one for the bear.
 - An animal that reaches the player bites ("A raccoon bit you") and runs off; at 0 of 3 hearts a
-  panel shows the count, the best and Restart.
+  panel shows the count, the best and Restart. No bites while golfing or fishing, and no firing
+  while the panel or the full map is up.
 - By day none come out, and any still about run off and vanish.
 
 ## Where it hooks in
@@ -57,8 +61,9 @@ Gun tier and animal level are separate tables; one more row adds a tier.
 - At 5 chased off the gun goes to tier 2 with the notice "Paintball gun upgraded". After that new
   animals are about half raccoons and half coyotes; raccoons already out stay. One tier 2 ball
   chases off a raccoon; a coyote takes 3 tier 2 balls (9 at tier 1).
-- The bear is rare: one a night, after 15 chased off, with the notice "A black bear has wandered
-  into town". Chasing it off wins the night.
+- The bear is rare: one a night, after 15 chased off that night (the count starts again at each
+  nightfall), with the notice "A black bear has wandered into town". It comes even when the cap is
+  full. Chasing it off wins the night.
 
 ## Spawn and despawn rules
 
