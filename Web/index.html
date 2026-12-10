@@ -146,6 +146,14 @@
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
     <div id="hud-location" class="location" aria-live="off"></div>
+    <section id="campus-tour" class="panel" aria-label="Campus Tour">
+      <button class="tool-btn" data-tour-start type="button">Start Campus Tour</button>
+      <div data-tour-status role="status"></div>
+      <div data-tour-distance></div>
+      <button class="tool-btn" data-tour-talk type="button" hidden>Talk</button>
+      <div data-tour-dialogue role="status"></div>
+      <button class="tool-btn" data-tour-dismiss type="button" hidden>Dismiss</button>
+    </section>
   </header>
 
   <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->

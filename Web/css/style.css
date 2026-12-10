@@ -1829,3 +1829,28 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* Campus tour controls sit below the existing location readout. */
+#campus-tour {
+  width: fit-content;
+  max-width: min(245px, 62vw);
+  margin-top: 8px;
+  padding: 8px;
+  color: inherit;
+}
+
+#campus-tour div:not(:empty) {
+  margin-top: 5px;
+}
+
+#campus-tour button[hidden] {
+  display: none;
+}
+
+#campus-tour button:not([hidden]):not(:first-child) {
+  margin-top: 5px;
+}
+
+body.hud-minimized #campus-tour {
+  visibility: hidden;
+}
