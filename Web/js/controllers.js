@@ -1888,7 +1888,7 @@ class ThirdPersonControllerManager {
     delete car.carts; delete car.cartsFrom; delete car._cartsAt; // (a tug's carts: poseCarts)
     // (and what's only a special vehicle's: special-vehicles.js)
     car.lifted?.mesh.removeFromParent();
-    for (const k of ['special', 'lifted', 'lift', 'liftUp', 'corners', 'allTerrain', 'tumbleK', '_wasAir', '_airSpeed', 'busState']) delete car[k];
+    for (const k of ['special', 'lifted', 'lift', 'liftUp', 'corners', 'allTerrain', 'tumbleK', '_wasAir', '_airSpeed', 'busState', 'nozzleMount', 'firetruckAction']) delete car[k];
     // (and the last one's burnout, wheelie and pops: what a heavy machine or a semi, with no bottle, never has)
     for (const k of ['burnout', 'rearSpin', 'spinSpeed', 'wheelie', 'wheelieVel', 'wheelieShown', 'wheelieClock', 'pops', 'popRowdy',
       'popClock', 'popQueue', 'popHeld', 'popFromNos', 'sinceHard', 'lastThrottle', 'thumps']) delete car[k];

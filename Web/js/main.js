@@ -1886,6 +1886,26 @@ async function initApp() {
       if (was !== 'person') left.leftEmpty = true;
     }
   }
+
+  // 6 turns the single persistent player car into the engine at the player's current place.  It intentionally does
+  // not add a second special vehicle: F can therefore leave it as the usual reclaimable parked car, and carLook is
+  // saved through the normal vehicle path.
+  function spawnFiretruck() {
+    const cm = controllerManager, was = cm.activeMode, from = cm.getActiveEntity();
+    const x = from.position.x, z = from.position.z, heading = from.heading;
+    const car = cm.entities.car;
+    cm.restyleCar({ kind: 'firetruck' });
+    cm.stopCar(car);
+    car.position.set(x, cm.getGroundHeight(x, z, 'car', from.position.y), z);
+    car.heading = heading;
+    car.prevX = x;
+    car.prevZ = z;
+    car.mesh.position.copy(car.position);
+    car.mesh.rotation.y = heading;
+    selectMode('car');
+    showNotice('Firetruck ready');
+    log(`[firetruck] deployed from ${was}`);
+  }
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
@@ -2619,6 +2639,12 @@ async function initApp() {
       travelBy(btn.getAttribute('data-mode'));
     });
   });
+  document.querySelectorAll('[data-firetruck]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      spawnFiretruck();
+      closePopovers();
+    });
+  });
   document.querySelectorAll('.pop-mode').forEach((btn) => {
     btn.addEventListener('click', () => {
       travelBy(btn.dataset.mode);
@@ -2983,7 +3009,7 @@ async function initApp() {
     cleanViewOnTouch();
   }
 
-  // Global keyboard shortcuts for modes (1-5), getting in and out (F), cameras (V / 6-0), and HUD (H)
+  // Global keyboard shortcuts for modes (1-5), firetruck (6), getting in and out (F), cameras (V / 7-0), and HUD (H)
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
@@ -3005,19 +3031,19 @@ async function initApp() {
         travelBy('kayak');
         break;
       case 'Digit6':
-        selectCamera('chase', true);
+        spawnFiretruck();
         break;
       case 'Digit7':
-        selectCamera('action', true);
+        selectCamera('chase', true);
         break;
       case 'Digit8':
-        selectCamera('pov', true);
+        selectCamera('action', true);
         break;
       case 'Digit9':
-        selectCamera('mainStreet', true);
+        selectCamera('pov', true);
         break;
       case 'Digit0':
-        selectCamera('stateLiberty', true);
+        selectCamera('mainStreet', true);
         break;
       case 'KeyF':
         getInOrOut();
