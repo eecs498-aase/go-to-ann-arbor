@@ -4,8 +4,8 @@ import { groundHeight } from './terrain.js';
 const MAX_RANGE = 25;
 const STREAM_RADIUS = 0.55;
 const STREAM_SAMPLES = 20;
-const NEAR_RADIUS = 0.16;
-const FAR_RADIUS = 0.225;
+const NEAR_RADIUS = 0.2;
+const FAR_RADIUS = 0.36;
 const IMPACT_MIST_POOL = 96;
 const MAX_DT = 1 / 20;
 const RECOIL_ACCELERATION = 1.4;
@@ -54,12 +54,18 @@ function segmentCapsuleHit(origin, direction, length, target, radius = STREAM_RA
 function createFiretruckWater(scene, targets = null) {
   for (const old of scene.children.filter((child) => child.name === 'FiretruckWater')) scene.remove(old);
   const group = new THREE.Group(); group.name = 'FiretruckWater'; group.visible = false; scene.add(group);
-  // Deliberately opaque and double-sided: a transparent surface disappeared against road and sky from the chase view.
-  // This must read as one continuous, solid water volume from the deck gun to the ground.
-  const streamMaterial = new THREE.MeshBasicNodeMaterial({ color: 0x68d8ff, side: THREE.DoubleSide, fog: false });
-  // The water starts narrow at the nozzle and is over five times wider at its far end.
+  // A bright opaque centre is intentional: an open, translucent cylinder can
+  // disappear when viewed down its axis from the chase camera. The wider skin
+  // gives the jet volume while the centre guarantees a visible line from hose
+  // to impact under every sky and road colour.
+  const streamMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x8ae4ff, emissive: 0x319bc4, roughness: 0.16,
+    metalness: 0, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const coreMaterial = new THREE.MeshBasicNodeMaterial({ color: 0xe8fbff, side: THREE.DoubleSide, fog: false });
+  // The water starts narrow at the nozzle and flares visibly toward the impact.
   const stream = new THREE.Mesh(new THREE.CylinderGeometry(FAR_RADIUS, NEAR_RADIUS, 1, 16, 1, true).translate(0, 0.5, 0), streamMaterial);
-  stream.frustumCulled = false; stream.renderOrder = 4; group.add(stream);
+  const streamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, 1, 8, 1, false).translate(0, 0.5, 0), coreMaterial);
+  stream.frustumCulled = streamCore.frustumCulled = false;
+  stream.renderOrder = 4; streamCore.renderOrder = 5; group.add(stream, streamCore);
   const mistPositions = new Float32Array(IMPACT_MIST_POOL * 3), mistGeometry = new THREE.BufferGeometry();
   mistGeometry.setAttribute('position', new THREE.BufferAttribute(mistPositions, 3));
   const mistMaterial = new THREE.PointsMaterial({ color: 0xe6f6ff, size: 0.34, transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true });
@@ -74,7 +80,9 @@ function createFiretruckWater(scene, targets = null) {
     const horizontal = Math.hypot(nozzlePose.direction.x, nozzlePose.direction.z) || 1;
     const targetX = at.x + nozzlePose.direction.x / horizontal * MAX_RANGE, targetZ = at.z + nozzlePose.direction.z / horizontal * MAX_RANGE;
     const hit = streamImpact(at, direction, groundHeight, Math.hypot(MAX_RANGE, at.y - groundHeight(targetX, targetZ)));
-    stream.position.copy(at); stream.quaternion.setFromUnitVectors(axis, direction); stream.scale.set(1, Math.max(0.02, hit.distance), 1);
+    const length = Math.max(0.02, hit.distance);
+    stream.position.copy(at); stream.quaternion.setFromUnitVectors(axis, direction); stream.scale.set(1, length, 1);
+    streamCore.position.copy(at); streamCore.quaternion.copy(stream.quaternion); streamCore.scale.set(1, length, 1);
     group.visible = true; mistMaterial.opacity = hit.ground ? 0.7 : 0;
     if (hit.ground) for (let i = 0; i < IMPACT_MIST_POOL; i++) {
       const angle = i * 2.399963229728653 + clock * 4, radius = STREAM_RADIUS * (0.18 + (i % 12) / 12), o = i * 3;
@@ -101,7 +109,7 @@ function createFiretruckWater(scene, targets = null) {
     return recoil;
   }
   function reset() { group.visible = false; recoil.x = recoil.z = recoil.acceleration = 0; }
-  function dispose() { reset(); group.removeFromParent(); stream.geometry.dispose(); streamMaterial.dispose(); mistGeometry.dispose(); mistMaterial.dispose(); }
+  function dispose() { reset(); group.removeFromParent(); stream.geometry.dispose(); streamMaterial.dispose(); streamCore.geometry.dispose(); coreMaterial.dispose(); mistGeometry.dispose(); mistMaterial.dispose(); }
   return { update, reset, dispose, group };
 }
 
