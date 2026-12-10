@@ -14,6 +14,14 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+## Food delivery
+
+Choose **Start shift** in the Deliveries card. Follow the GPS to a restaurant, get out, and press **F** (or the controller/touch get-in/out action) to pick up food. The card then reveals the delivery address. Walk within range and use the same action to drop it off.
+
+The first round requires two deliveries in three minutes. Each cleared round adds one order; **Retry round** restarts the same round after a timeout. **End shift** restores your previous GPS waypoint. Shifts last only for the current session.
+
+Run the delivery rules and city data checks with `node --test tests/food-delivery.test.mjs` (Node.js 22 or newer).
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)

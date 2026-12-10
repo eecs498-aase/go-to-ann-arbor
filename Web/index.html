@@ -146,6 +146,19 @@
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
     <div id="hud-location" class="location" aria-live="off"></div>
+    <section id="food-delivery" class="panel delivery-card" aria-label="Food delivery shift">
+      <div class="delivery-heading"><strong>Deliveries</strong><span data-delivery="timer" hidden>3:00</span></div>
+      <div data-delivery="details" hidden>
+        <div class="delivery-progress"><span data-delivery="round"></span><span data-delivery="total"></span></div>
+        <div class="delivery-stage" data-delivery="stage"></div>
+        <div class="delivery-stop" data-delivery="stop"></div>
+        <div class="delivery-distance" data-delivery="distance"></div>
+      </div>
+      <div class="delivery-actions">
+        <button class="tool-btn" data-delivery="action" type="button">Start shift</button>
+        <button class="tool-btn" data-delivery="end" type="button" hidden>End shift</button>
+      </div>
+    </section>
   </header>
 
   <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->
