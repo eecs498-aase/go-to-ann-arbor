@@ -45,6 +45,8 @@ import { decoOf, createCarDecor } from './holidays.js';
 import { rackOf, bikeHexOf, createCarBikes } from './car-bikes.js';
 import { TRACTOR, TRAILERS, PICKUP_HITCH, towStep, towStraight, createRigDrawer, paintFor, rgbOf, ROLLBACK, rollbackTop } from './trailers.js';
 import { findMidblockCrossings, pressMid, midState, jayCrossing, dropJays } from './midblock-crossings.js';
+import { resolveStreetLoop, nextRouteEdge, advanceRouteIndex } from './boober-route.js';
+import { createBooberCart } from './boober-cart.js';
 
 // Cars and buses follow the road graph, obey signals, yield at crossings and react to collisions.
 // Vehicles replenish around the player; pedestrian-system.js manages the nearby walking population.
@@ -228,6 +230,19 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   const { nodes, edges, connector, curvePoint } = network;
   // Lamp: blocks shut for road work (road-work.js): nobody turns into one or starts on one
   const closures = planClosures(edges, cityClosures);
+
+  // Lamp: one quiet bicycle keeps to this named-street loop, resolved against the traffic graph rather than generated
+  // node numbers. Each corner is the real junction on the map, and each leg is restricted to its named street.
+  const BOOBER_CORNERS = [
+    { x: -18.4, z: 7, streets: ['W Liberty St', 'S Main St'] },
+    { x: -224.1, z: 15.5, streets: ['W Liberty St', 'S First St'] },
+    { x: -225.7, z: 180.2, streets: ['S First St', 'W William St'] },
+    { x: -25.2, z: 189.2, streets: ['W William St', 'S Main St'] }
+  ];
+  const BOOBER_LEGS = ['W Liberty St', 'S First St', 'W William St', 'S Main St'];
+  const booberRoute = resolveStreetLoop(nodes, BOOBER_CORNERS, BOOBER_LEGS);
+  if (booberRoute) log(`[boober] downtown loop resolved across ${booberRoute.length} traffic links`);
+  else log('[boober] downtown loop could not be resolved in the traffic graph');
 
   // Sides of an intersection (road-network.js step 9): a grid intersection's are 0 east, 1 west, 2 south, 3 north;
   // centreline junctions number their arms from 4. Where lane i of edge e meets a crosswalk, measured along the
@@ -415,11 +430,17 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     counts[bodyType]++;
     cars.push(bike);
   }
+  // Reuse a bicycle already included in the traffic and rider instance pools; it stays outside the hour's traffic
+  // share and is never recycled into the ordinary spawn pool.
+  const boober = booberRoute && cars.find((c) => c.bodyType === 'bicycle' && c.curb && !c.freewayCar && !c.reserve && !c.onTrail);
+  if (boober) boober.boober = true;
+  const booberCart = boober ? createBooberCart() : null;
+  if (booberCart) group.add(booberCart);
   // Lamp: which cars are out at the hour (setTrafficShare): the cruisers and the ambulance always, the rest in a fixed
   // shuffled order, so the kinds keep their shares as the streets empty
   {
     const key = new Map(cars.map((c) => [c, c.cruiser || c.ambulance ? -1 : Math.random()]));
-    const order = cars.filter((c) => !c.trap && !c.reserve && !c.onTrail && !c.freewayCar).sort((a, b) => key.get(a) - key.get(b));
+    const order = cars.filter((c) => !c.trap && !c.reserve && !c.onTrail && !c.freewayCar && !c.boober).sort((a, b) => key.get(a) - key.get(b));
     order.forEach((c, k) => { c.rank = k; });
     cars.filter((c) => c.freewayCar).sort((a, b) => key.get(a) - key.get(b)).forEach((c, k) => { c.fwRank = k; });
   }
@@ -1055,7 +1076,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // (a turn its own lane can make first: it goes straight through junctions, with no time to change lanes)
     if (v.chase) { const m = chaseMove(v, true); if (m) return m; }
     if (v.route) {
-      const next = v.route.edges[v.ri + 1];
+      const next = nextRouteEdge(v.route, v.ri, !!v.boober);
       const m = next && e.moves.find((o) => o.to === next);
       if (m && !m.to.closed && !(fromLane && m.out[v.lane] < 0)) return m;
     }
@@ -1947,8 +1968,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     v.lane = v.out;
     v.trail = v.conn; // the rear axle is still on it
     if (v.route) {
-      if (v.route.edges[v.ri + 1] === v.edge) v.ri++;
-      else v.route = null; // off its route (the end of it, or a lane that couldn't take the turn)
+      const ri = advanceRouteIndex(v.route, v.ri, v.edge, !!v.boober);
+      if (ri == null) v.route = null; // off its route (the end of it, or a lane that couldn't take the turn)
+      else v.ri = ri;
     }
     v.conn = null;
     v.commit = null;
@@ -2600,6 +2622,25 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (v.tr) straightenTrailer(v);
   }
 
+  // Start the routed bicycle on a clear portion of its first available loop link.
+  if (boober && booberRoute) {
+    boober.route = { edges: booberRoute };
+    for (let ri = 0; ri < booberRoute.length && !boober.edge; ri++) {
+      const e = booberRoute[ri], lane = e.lanes.length - 1;
+      if (e.closed || e.len <= 2 * boober.half + 8) continue;
+      for (let s = boober.half + 5; s <= e.len - boober.half - 5; s += 8) {
+        const x = e.sx + e.dx * s + e.rx * e.lanes[lane];
+        const z = e.sz + e.dz * s + e.rz * e.lanes[lane];
+        if (!laneClear(e.occ[lane], s, boober.half + 6) || onRails(e, s) ||
+          (player.active && Math.hypot(x - player.x, z - player.z) < 25)) continue;
+        boober.ri = ri;
+        place(boober, e, lane, s);
+        break;
+      }
+    }
+    if (!boober.edge) log('[boober] downtown loop found, but no clear starting space was available');
+  }
+
   // Put v in a free lane around the focus. Normal replenishment protects the near view; teleports can fill it.
   function spawnVehicle(v, rMin, rMax, protectView) {
     if (v.riderOff) remount(v);
@@ -2908,6 +2949,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     const sinY = Math.sin(rotY);
     const cosY = Math.cos(rotY);
     const spec = specOf(c.bodyType);
+    if (c.boober && booberCart) booberCart.visible = false;
     const forwardDist = (c.x - c.prevX) * sinY + (c.z - c.prevZ) * cosY;
     const rawStep = forwardDist / spec.wheelRadius;
     c.wheelSpin = (c.wheelSpin + Math.sign(rawStep) * Math.min(Math.abs(rawStep), 0.48)) % (Math.PI * 2);
@@ -2915,6 +2957,15 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (c.edge === TRAIL_EDGE) c._gy = trailRides.top(c.x, c.z); // (up on the trail's surface, or a footbridge)
     if (c.ay != null) c._gy = c.ay; // (a cruiser after the player: up a ramp, or in the air off it, chaseVertical)
     settle(c, rotY, 4.4, 1.8);
+    if (c.boober && booberCart) {
+      const cartBack = 2.55;
+      const x = c.x - sinY * cartBack;
+      const z = c.z - cosY * cartBack;
+      const y = groundNear(x, z, c._gy);
+      booberCart.position.set(x, y, z);
+      booberCart.rotation.set(c.pitch - c._tp, rotY, c.roll - c._tr, 'YXZ');
+      booberCart.visible = true;
+    }
     // (in the air: pitched as it left the ramp, levelling at the top of its arc and nose down coming down)
     if (c.air) { c._tp = c.air.tp * clamp(c.air.vy / c.air.vy0, -1.2, 1); c._tr = 0; }
 
@@ -4302,7 +4353,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     for (let scanned = 0; scanned < vehicles.length && budget > 0; scanned++) {
       const v = vehicles[vehicleCursor];
       vehicleCursor = (vehicleCursor + 1) % vehicles.length;
-      if (v.bus || v.held || v.trap || v.reserve || v.onTrail || v.chase) continue; // (the cruiser after the player stays) (TheRide's buses come by the timetable: scheduleBuses; a taken car: takeCar)
+      if (v.bus || v.held || v.trap || v.reserve || v.onTrail || v.chase || v.boober) continue; // (the cruiser after the player stays; the routed boober keeps its downtown loop)
       // Lamp: more cars than the hour has out (setTrafficShare): one out of sight goes home, and none comes in for it
       if (v.freewayCar ? v.fwRank >= freewayTarget : v.rank >= carTarget) {
         if (v.edge && !v.conn && !v.isPolice && !v.riderOff && (jump || !hasView || !visible(v.x, v.z, 22))) {
