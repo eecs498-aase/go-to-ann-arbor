@@ -147,6 +147,6 @@ export function openParty(ctx, nextPad = () => 1 + Math.floor(random() * 3)) {
 }
 
 export const activities = [
-  { id: 'ricks', branch: 'social', name: 'Rick’s', x: 1146, z: 577, open: openRicks },
-  { id: 'hill-party', branch: 'social', name: 'Hill Street house party', x: 1170, z: 846, requires: 'connections', open: openParty }
+  { id: 'ricks', branch: 'social', name: 'Rick’s', x: 1146, z: 572, open: openRicks },
+  { id: 'hill-party', branch: 'social', name: 'Hill Street house party', x: 1169, z: 847, requires: 'connections', open: openParty }
 ];

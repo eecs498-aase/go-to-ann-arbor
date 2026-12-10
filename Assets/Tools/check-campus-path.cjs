@@ -12,6 +12,7 @@ async function path(page, fitnessOnly) {
     await tree();
     await dialog.locator('.campus-stop').filter({ hasText: stop }).getByRole('button', { name: 'Visit' }).click();
     await page.waitForFunction(name => document.querySelector('#hud-controls-hint').textContent.includes(name), stop);
+    console.log('Reached', stop);
     await page.keyboard.press('f');
     await dialog.waitFor();
   }
@@ -27,7 +28,10 @@ async function path(page, fitnessOnly) {
   const fresh = await dialog.innerText();
   for (const branch of ['Fitness', 'Academics', 'Social']) assert.ok(fresh.includes(branch + ' · 0 points'));
   assert.ok(!fresh.includes('Hill Street house party'));
-  await close();
+  const destination = dialog.locator('.campus-stop').filter({ hasText: 'IMSB workout' });
+  await destination.getByRole('button', { name: 'Route' }).click();
+  await page.locator('#fullmap-canvas').waitFor();
+  await page.keyboard.press('Escape');
   await visit('IMSB workout');
   await button('Squats').click();
   await page.keyboard.press('Enter');
@@ -81,6 +85,15 @@ async function path(page, fitnessOnly) {
   await page.locator('#reset-confirm').click();
   await verifySaved();
   console.log('PASS · reload and vehicle reset retained four perks and DJ best 1');
+  await visit('IMSB workout');
+  await button('Squats · completed').click();
+  await page.keyboard.press('Enter');
+  await page.reload();
+  await ready();
+  await visit('IMSB workout');
+  await button('Squats · completed').click();
+  assert.ok((await dialog.innerText()).includes('0/3'));
+  console.log('PASS · reload discarded the partial set');
 }
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: false });
@@ -90,6 +103,6 @@ async function path(page, fitnessOnly) {
     page.setDefaultTimeout(35000);
     await page.goto(process.argv[2] || 'http://localhost:8000/?tier=phone');
     try { await path(page, process.argv.includes('--fitness')); }
-    catch (e) { console.error((await page.locator('body').innerText()).slice(-2500)); throw e; }
+    catch (e) { console.error(await page.evaluate(() => ({ hud: document.querySelector('#hud-controls-hint').textContent, dialog: document.querySelector('#campus-dialog').innerText }))); throw e; }
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

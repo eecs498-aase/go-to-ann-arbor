@@ -72,7 +72,7 @@ export function createCampusUI({ progress, activities, hour, soundOn, setModal, 
   function activity(stop) {
     open(stop.name);
     stop.open({ body, progress, hour, soundOn, signal: attempt.signal });
-    (body.querySelector('button:not(:disabled)') || closeButton).focus();
+    if (!body.contains(document.activeElement)) (body.querySelector('button:not(:disabled)') || closeButton).focus();
   }
   function move(step) {
     const buttons = [...dialog.querySelectorAll('button:not(:disabled)')].filter(b => b.getClientRects().length);
