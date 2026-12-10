@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { polygonContains } from './building-collision.js';
+import { MARKER_MUZZLE, PaintballMarker } from './paintball-marker.js';
 
 const RANGE = 48;
 const MAGAZINE = 6;
@@ -125,18 +126,43 @@ export function findPaintImpact(ray, maxDistance, nearby, ground) {
   return hit;
 }
 
-export function aimPaintShot(sight, origin, nearby, ground) {
-  const aimedImpact = findPaintImpact(sight, RANGE, nearby, ground);
-  const target = aimedImpact?.position ?? sight.at(RANGE, new THREE.Vector3());
+function samePaintSurface(coarse, sample, tolerance) {
+  if (!coarse || !sample) return false;
+  const offset = sample.position.clone().sub(coarse.position);
+  if (offset.lengthSq() < tolerance * tolerance) return true;
+  // A shallow hit may move along the wall when its visible face is set back a few
+  // centimeters from the footprint. Compare the fitted planes as well as the hits.
+  return !!sample.normal && offset.lengthSq() < 36 && Math.abs(coarse.normal.dot(sample.normal)) > 0.88
+    && Math.abs(offset.dot(coarse.normal)) < 0.24;
+}
+
+export function aimPaintShot(sight, muzzle, nearby, ground, surface) {
+  const coarse = findPaintImpact(sight, RANGE, nearby, ground);
+  const aimedPoint = surface === undefined ? coarse?.position : surface?.position;
+  const target = aimedPoint ?? sight.at(RANGE, new THREE.Vector3());
+  const distanceFromEye = target.distanceTo(sight.origin);
+  // Pull the tracer back when the view model's barrel would be through close cover.
+  const origin = muzzle.clone().lerp(sight.origin, THREE.MathUtils.clamp((1.25 - distanceFromEye) / 0.75, 0, 1));
   const launchDirection = target.clone().sub(origin);
   const distance = launchDirection.length();
   const path = new THREE.Ray(origin, launchDirection.normalize());
 
-  // The launch path can be blocked before the crosshair's target. Keep the sight hit
-  // when both rays find the same surface, including shallow angles along the road.
-  const blocker = findPaintImpact(path, Math.min(RANGE, distance - OCCLUSION_MARGIN), nearby, ground);
-  const impact = blocker ?? aimedImpact;
-  return { impact, end: impact?.position ?? target };
+  if (surface === undefined) {
+    const blocker = findPaintImpact(path, Math.min(RANGE, distance - OCCLUSION_MARGIN), nearby, ground);
+    const impact = blocker ?? coarse;
+    return { origin, impact, end: impact?.position ?? target };
+  }
+
+  // The sampled point owns the visible endpoint. Use the stationary collision world to
+  // avoid leaving a mark in mid-air after a pedestrian or moving car crosses the reticle.
+  const tolerance = Math.min(1.25, 0.32 + distanceFromEye * 0.04);
+  const supported = samePaintSurface(coarse, surface, tolerance);
+  const obstruction = findPaintImpact(path, distance - Math.max(0.24, tolerance), nearby, ground);
+  if (obstruction && coarse && !samePaintSurface(coarse, obstruction, tolerance)) {
+    return { origin, impact: obstruction, end: obstruction.position };
+  }
+  const impact = supported ? { ...surface, normal: surface.normal ?? coarse.normal, rendered: true } : null;
+  return { origin, impact, end: target };
 }
 
 function makeSplat() {
@@ -156,23 +182,26 @@ function makeSplat() {
     drop.absellipse(distance * Math.cos(angle), distance * Math.sin(angle), 0.025, 0.014, 0, Math.PI * 2, false, angle);
     shapes.push(drop);
   }
-  return new THREE.ShapeGeometry(shapes, 5);
+  return new THREE.ShapeGeometry(shapes, 5).scale(0.62, 0.62, 1);
 }
 
 export class Paintball {
-  constructor({ scene, controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces, onWalkChange }) {
-    Object.assign(this, { controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces, onWalkChange });
+  constructor({ scene, controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces, onWalkChange, readSurface }) {
+    Object.assign(this, { controller, cameraSystem, canvas, selectCamera, notice, blocked, playingActivity, ground, loadSurfaces, onWalkChange, readSurface });
     this.group = new THREE.Group();
     this.aim = new THREE.Raycaster();
     this.group.name = 'Paintball effects';
     scene.add(this.group);
     this.paint = makeSplat();
     this.ball = new THREE.SphereGeometry(0.065, 8, 6);
-    this.palette = COLORS.map((color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false }));
+    this.palette = COLORS.map((color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false, transparent: true, depthWrite: false }));
     this.launcher = document.getElementById('btn-paintball');
     this.hud = document.getElementById('paintball-hud');
     this.reticle = document.getElementById('paintball-reticle');
     this.marker = document.getElementById('paintball-marker');
+    this.viewModel = new PaintballMarker(this.marker);
+    this.shotGeneration = 0;
+    this.reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
     this.ammoText = this.hud.querySelector('[data-ammo]');
     this.magazine = this.hud.querySelector('.paintball-magazine');
     this.status = this.hud.querySelector('[role="status"]');
@@ -262,6 +291,7 @@ export class Paintball {
       this.cameraSystem.orbitPitchOffset = THREE.MathUtils.clamp(this.cameraSystem.orbitPitchOffset, -0.32, 0.68);
     }
     this.equipped = this.cameraSystem.steadyOrbit = false;
+    this.pendingShot = null;
     this.controller.setAimWalking(false);
     this.onWalkChange();
     this.refresh();
@@ -291,12 +321,12 @@ export class Paintball {
     const rect = this.canvas.getBoundingClientRect();
     this.reticle.style.left = `${rect.left + rect.width / 2}px`;
     this.reticle.style.top = `${rect.top + rect.height / 2}px`;
+    this.viewModel.fit(rect);
   }
 
   refresh() {
     this.launcher.setAttribute('aria-pressed', String(this.equipped));
     this.hud.hidden = this.reticle.hidden = this.marker.hidden = !this.equipped;
-    this.marker.toggleAttribute('data-reloading', this.reloading > 0);
     this.canvas.classList.toggle('paintball-aiming', this.equipped);
     this.reticle.style.setProperty('--paint-color', `#${COLORS[this.nextColor % COLORS.length].toString(16).padStart(6, '0')}`);
     this.magazine.style.setProperty('--paint-left', `${this.ammo / MAGAZINE * 100}%`);
@@ -329,14 +359,27 @@ export class Paintball {
     this.cooldown = FIRE_COOLDOWN;
     const material = this.palette[this.nextColor++ % this.palette.length];
     this.refresh();
-    this.marker.setAttribute('data-firing', '');
+    this.pendingShot = material;
+  }
 
+  async afterRender() {
+    const material = this.pendingShot;
+    if (!material) return;
+    this.pendingShot = null;
+    const generation = this.shotGeneration;
     const camera = this.cameraSystem.camera;
-    camera.updateMatrixWorld();
     this.aim.setFromCamera(CENTER, camera);
-    const origin = this.controller.entities.person.position.clone();
-    origin.y += 1.42;
-    const { impact, end } = aimPaintShot(this.aim.ray, origin, this.nearby, this.ground);
+    const sight = this.aim.ray.clone();
+    const muzzle = MARKER_MUZZLE.clone().applyMatrix4(camera.matrixWorld);
+    let surface;
+    try {
+      surface = await this.readSurface?.(camera, sight, RANGE);
+    } catch {
+      // Geometry remains available if a graphics backend can't return depth.
+      this.readSurface = null;
+    }
+    if (generation !== this.shotGeneration) return;
+    const { origin, impact, end } = aimPaintShot(sight, muzzle, this.nearby, this.ground, surface);
     const mesh = new THREE.Mesh(this.ball, material);
     mesh.position.copy(origin);
     this.group.add(mesh);
@@ -347,7 +390,7 @@ export class Paintball {
     if (this.marks.length >= MARK_LIMIT) this.marks.shift().mesh.removeFromParent();
     const mesh = new THREE.Mesh(this.paint, material);
     // Keep the decal close to the hit plane so a grazing shot does not look off-target.
-    const lift = impact.ground ? 0.055 : 0.04;
+    const lift = impact.rendered ? 0.012 : impact.ground ? 0.055 : 0.04;
     mesh.position.copy(impact.position).addScaledVector(impact.normal, lift);
     mesh.quaternion.setFromUnitVectors(FRONT, impact.normal);
     mesh.rotateZ(this.nextColor * 2.4);
@@ -355,6 +398,7 @@ export class Paintball {
     this.group.add(mesh);
     this.marks.push({ mesh, remaining: MARK_LIFE });
     this.flash = 0.2;
+    this.reticle.dataset.hit = impact.rendered ? 'surface' : 'collision';
   }
 
   update(dt) {
@@ -364,7 +408,6 @@ export class Paintball {
     }
     if (this.cooldown) {
       this.cooldown = Math.max(0, this.cooldown - dt);
-      if (this.cooldown < 0.095) this.marker.removeAttribute('data-firing');
     }
     if (this.reloading) {
       this.reloading = Math.max(0, this.reloading - dt);
@@ -383,6 +426,12 @@ export class Paintball {
       if (shot.impact) this.mark(shot.impact, shot.mesh.material);
       return false;
     });
+    if (this.equipped) {
+      const moving = !this.reducedMotion?.matches;
+      const recoil = moving ? Math.max(0, (this.cooldown - 0.075) / (FIRE_COOLDOWN - 0.075)) : 0;
+      const reload = moving ? Math.sin(Math.PI * this.reloading / RELOAD_TIME) : 0;
+      this.viewModel.draw(this.cameraSystem.camera.projectionMatrix, recoil, reload);
+    }
     if (this.marks.length) this.marks = this.marks.filter((mark) => {
       mark.remaining -= dt;
       if (mark.remaining <= 0) {
@@ -396,7 +445,7 @@ export class Paintball {
     });
     if (this.flash) {
       this.flash = Math.max(0, this.flash - dt);
-      this.reticle.toggleAttribute('data-hit', this.flash > 0);
+      if (!this.flash) this.reticle.removeAttribute('data-hit');
     }
   }
 
@@ -405,7 +454,8 @@ export class Paintball {
     this.ammo = MAGAZINE;
     this.reloading = this.cooldown = this.flash = 0;
     this.reticle.removeAttribute('data-hit');
-    this.marker.removeAttribute('data-firing');
+    this.pendingShot = null;
+    this.shotGeneration++;
     this.reloadButton.style.removeProperty('--reload-progress');
     for (const { mesh } of [...this.shots, ...this.marks]) mesh.removeFromParent();
     this.shots.length = this.marks.length = 0;
