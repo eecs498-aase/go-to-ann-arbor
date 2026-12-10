@@ -36,6 +36,7 @@ import { createShopInteriors } from './shop-interiors.js';
 import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js';
 import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
 import { createFlyingTrees, TREE_OFF_DV } from './holidays.js';
+import { SoundCaptions } from './sound-captions.js';
 import { TouchControls } from './touch-controls.js';
 import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
@@ -1144,6 +1145,7 @@ async function initApp() {
     cm.teleportActiveTo(p.x, p.z, p.heading, p.y);
     others.forEach((e, i) => { e.position.y = ys[i]; });
   }
+  let savedEagle = null;
   try {
     // Kept with Lamp's save(), which the preview keeps to one play, so every preview starts in the same place.
     const saved = load('player');
@@ -1164,7 +1166,10 @@ async function initApp() {
         if (!p || ![p.x, p.y, p.z, p.heading].every(Number.isFinite)) continue;
         restorePlace(mode, p);
       }
-      controllerManager.setMode(Object.hasOwn(controllerManager.entities, saved.activeMode) ? saved.activeMode : 'car');
+      controllerManager.setWardrobe(saved.wardrobe);
+      const savedMode = saved.activeMode;
+      controllerManager.setMode(savedMode === 'eagle' ? 'person' : Object.hasOwn(controllerManager.entities, savedMode) ? savedMode : 'car');
+      if (savedMode === 'eagle') savedEagle = saved.eagle;
       // the car the player drives (one taken from a parking spot or traffic), and whether they're in something
       // (a train: the one they had, back where it stood on its line, theirs again; a line without it leaves them their
       // own car there)
@@ -1209,6 +1214,13 @@ async function initApp() {
     }
   } catch { /* Missing or unavailable storage does not prevent playing. */ }
 
+  function eagleSnapshot() {
+    if (controllerManager.activeMode !== 'eagle') return undefined;
+    const { position, heading, speed, verticalSpeed } = controllerManager.eagle;
+    return { x: position.x, y: position.y, z: position.z, heading, speed, verticalSpeed,
+      camera: cameraSystem.activePresetId, zoom: cameraSystem.zoomMultiplier, returnCamera: eagleReturnCamera };
+  }
+
   function savePlayerState() {
     try {
       // one sitting down is kept where they stood to sit
@@ -1218,7 +1230,7 @@ async function initApp() {
         x: entity.position.x, y: entity.position.y, z: entity.position.z, heading: entity.heading
       }]));
       const leftEmpty = Object.keys(controllerManager.entities).filter((mode) => controllerManager.entities[mode].leftEmpty);
-      save('player', { version: 2, activeMode: controllerManager.activeMode, entities, carLook: controllerManager.carLook, leftEmpty,
+      save('player', { version: 2, activeMode: controllerManager.activeMode, entities, eagle: eagleSnapshot(), wardrobe: controllerManager.wardrobe, carLook: controllerManager.carLook, leftEmpty,
         boat: controllerManager.entities.kayak.boat, boatHex: controllerManager.entities.kayak.boatHex,
         boatAshore: controllerManager.entities.kayak.beached || undefined, liveryTaken: liveryPart.made.taken, docksTaken: docksPart.made.taken,
         launchesTaken: kayakLaunches.taken, riverTaken: riverPeoplePart.made.taken });
@@ -1251,8 +1263,15 @@ async function initApp() {
   cameraSystem.onResize(stage.w, stage.h, FILLS);
   const touchControls = new TouchControls(controllerManager);
   const soundButton = document.getElementById('btn-sound');
+  const captionsButton = document.getElementById('btn-captions');
+  const captions = new SoundCaptions(document.getElementById('sound-captions'), captionsButton, load('sound-captions') === true);
+  function toggleCaptions() {
+    captions.setEnabled(!captions.enabled);
+    save('sound-captions', captions.enabled);
+  }
+  captionsButton?.addEventListener('click', toggleCaptions);
   const audioSystem = new CityAudioSystem({ controllerManager, trafficSystem, highwayTraffic, streetDetails }, {
-    onStateChange: updateSoundButton
+    onStateChange: updateSoundButton, captions
   });
   // a cone, drum or barricade the player runs into: a knock, a bang (road-work.js)
   roadWork.onHit = (it, speed, who) => {
@@ -1574,6 +1593,9 @@ async function initApp() {
   const elSpeedMeter = document.getElementById('hud-speed-meter');
   const elLimit = document.getElementById('hud-limit'), elLimitMph = document.getElementById('hud-limit-mph');
   const elAltitude = document.getElementById('hud-altitude');
+  const elEagleClimb = document.getElementById('hud-eagle-climb');
+  const elEagleLift = document.getElementById('hud-eagle-lift');
+  const climbFormat = new Intl.NumberFormat('en-US', { signDisplay: 'exceptZero' });
   const elGear = document.getElementById('hud-gear');
   const elNos = document.getElementById('hud-nos'), elNosFill = document.getElementById('hud-nos-fill');
   const elRpm = document.getElementById('hud-rpm');
@@ -1581,7 +1603,7 @@ async function initApp() {
   const elControlsHint = document.getElementById('hud-controls-hint');
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
-      const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
+      const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak', 'eagle'];
       travelBy(modes[(modes.indexOf(controllerManager.activeMode) + step + modes.length) % modes.length]);
     },
     onCycleCamera: cycleCamera,
@@ -1641,6 +1663,11 @@ async function initApp() {
     helicopter: [{ keys: ['KeyW', 'KeyS'], does: 'Pitch' }, { keys: ['KeyA', 'KeyD'], does: 'Yaw' },
       { pad: [STICK.LEFT], does: 'Fly' }, { keys: ['Space', 'KeyE'], pad: [TRIGGER.RT], does: 'Ascend' },
       { keys: ['KeyQ', 'KeyC'], pad: [TRIGGER.LT], does: 'Descend' }],
+    eagle: [{ keys: ['KeyA', 'KeyD'], does: 'Bank' },
+      { keys: ['KeyW', 'KeyS'], does: 'Flap / glide' }, { pad: [STICK.LEFT], does: 'Fly' },
+      { keys: ['Space'], pad: [TRIGGER.RT], does: 'Climb' },
+      { keys: ['ShiftLeft', 'KeyQ'], pad: [TRIGGER.LT], does: 'Descend' },
+      { keys: ['KeyV'], does: 'Switch view' }],
     plane: [{ keys: ['KeyW', 'KeyS'], does: 'Throttle' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
       { pad: [STICK.LEFT], does: 'Fly' }, { keys: ['Space', 'KeyE'], pad: [TRIGGER.RT], does: 'Pull up' },
       { keys: ['KeyQ', 'KeyC'], pad: [TRIGGER.LT], does: 'Nose down' }],
@@ -1655,7 +1682,7 @@ async function initApp() {
     { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }];
   // Getting in and out, in every mode
   for (const [mode, hints] of Object.entries(controlHints)) {
-    hints.push({ keys: ['KeyF'], pad: [BUTTON.X], does: mode === 'person' ? '' : 'Get out', getOut: mode !== 'person', getIn: mode === 'person' });
+    hints.push({ keys: ['KeyF'], pad: [BUTTON.X], does: mode === 'person' ? '' : mode === 'eagle' ? 'Return to departure point' : 'Get out', getOut: mode !== 'person', getIn: mode === 'person' });
     // View: into the toolbar (gamepad-controls.js)
     hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
   }
@@ -1733,7 +1760,7 @@ async function initApp() {
   }
 
   // Top speeds in mph (controllers.js caps them at 8.2, 36, 19 & 52 m/s): full scale of the speed meter
-  const topSpeedMph = { person: 18, car: 160, cyclist: 28, helicopter: 167, kayak: 12 };
+  const topSpeedMph = { person: 18, car: 160, cyclist: 28, helicopter: 167, kayak: 12, eagle: 67 };
 
   // The gear and revs on the dial in a car come from the same gearbox as the engine sound (gearbox.js), fed the
   // road speed and a throttle worked out from how fast the speed is changing: R in reverse, N at rest
@@ -1828,12 +1855,61 @@ async function initApp() {
     modeSwitch.style.setProperty('--ind-w', `${active.offsetWidth}px`);
   }
 
+  let eagleReturnCamera = null;
+
+  function startEagle(saved = null) {
+    const cm = controllerManager;
+    const p = cm.entities.person;
+    if (!saved && cm.activeMode !== 'person') {
+      if (cm.exitJump() || Math.abs(cm.getActiveEntity().speed) > 1.5) {
+        showNotice('Stop and get out before taking flight');
+        return;
+      }
+      getInOrOut();
+      if (cm.activeMode !== 'person') return;
+    }
+    if (!saved && (p.onBus || p.chute || p.fallen || p.jumping || p.swimming || p.swing ||
+      Math.abs(p.verticalVel || 0) > 1)) {
+      showNotice('Find solid ground before taking flight');
+      return;
+    }
+    if (p.sitting) cm.standUp();
+    const previous = { preset: cameraSystem.activePresetId, zoom: cameraSystem.zoomMultiplier };
+    if (!cm.beginEagleFlight(saved)) {
+      if (!saved) showNotice('Find an open spot to take flight');
+      return;
+    }
+    golf.quit();
+    fishing.quit();
+    touchControls.setGetOutWords('Return to departure point');
+    endChampionFlyover();
+    cameraSystem.resetForTeleport();
+    const stored = saved?.returnCamera;
+    eagleReturnCamera = CAMERA_PRESETS.some(preset => preset.id === stored?.preset && !preset.eagleOnly)
+      ? { preset: stored.preset, zoom: Number.isFinite(stored.zoom) ? Math.max(0.45, Math.min(2.4, stored.zoom)) : 1 }
+      : previous;
+    cameraSystem.zoomMultiplier = Number.isFinite(saved?.zoom) ? Math.max(0.45, Math.min(2.4, saved.zoom)) : 1;
+    selectCamera(saved?.camera ?? 'chase', true);
+    if (!saved) {
+      showNotice('Circle in a thermal to climb. Look for teal rings on the map.', 4);
+      savePlayerState();
+    }
+  }
+
   function selectMode(mode) {
     // (a landmark's flyover doesn't follow the player into another vehicle)
     endChampionFlyover();
     selectingMode = true;
     try { controllerManager.setMode(mode); } finally { selectingMode = false; }
     showMode(mode);
+    if (eagleReturnCamera) {
+      const previous = eagleReturnCamera;
+      eagleReturnCamera = null;
+      cameraSystem.resetForTeleport();
+      cameraSystem.zoomMultiplier = previous.zoom;
+      selectCamera(previous.preset, true);
+      return;
+    }
 
     // If currently on a static scenic camera, switch to 3rd-Person Chase so user sees their selected character/vehicle
     const currentCam = cameraSystem.getActivePreset();
@@ -1867,6 +1943,15 @@ async function initApp() {
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
     const cm = controllerManager;
+    if (mode === 'eagle') {
+      if (cm.activeMode === 'eagle') { selectMode('person'); savePlayerState(); }
+      else startEagle();
+      return;
+    }
+    if (cm.activeMode === 'eagle') {
+      selectMode('person');
+      if (mode === 'person') { savePlayerState(); return; }
+    }
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
     // out of a car on the move or the helicopter in the air: on foot as F does it (thrown out, or a jump); into
@@ -2154,6 +2239,7 @@ async function initApp() {
     if (mapSystem.isFullMapOpen) return;
     const cm = controllerManager;
     const was = cm.activeMode;
+    if (was === 'eagle') { selectMode('person'); savePlayerState(); return; }
     cm.traffic = trafficSystem;
     // a bus: on at a stop, where its driver waits for the player, and off at the next one
     const p = cm.entities.person;
@@ -2462,22 +2548,27 @@ async function initApp() {
   }
 
   function selectCamera(camId, snap = false) {
+    const presetIsForEagle = CAMERA_PRESETS.some(p => p.id === camId && p.eagleOnly);
+    const eagle = controllerManager.activeMode === 'eagle';
+    if ((eagle && camId !== 'chase' && !presetIsForEagle) || (!eagle && presetIsForEagle)) camId = 'chase';
     cameraSystem.setCameraPreset(camId, snap);
     cameraButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-camera') === camId);
     });
     const preset = cameraSystem.getActivePreset();
     if (elCamera) elCamera.textContent = preset.name;
-    const short = { chase: 'Chase', action: 'Low angle', pov: 'First person', drone: 'Aerial' }[preset.id] || preset.name;
+    const short = { chase: 'Chase', action: 'Low angle', pov: 'First person', drone: 'Aerial', eagleOverhead: 'Overhead', eagleEyes: 'Eagle’s eye' }[preset.id] || preset.name;
     const cbName = document.getElementById('cb-camera-name');
     if (cbName) cbName.textContent = short;
   }
 
   // Steps through CAMERA_PRESETS (V / Shift+V, and the arrows either side of the camera name)
   function cycleCamera(step) {
-    const n = CAMERA_PRESETS.length;
-    const idx = CAMERA_PRESETS.findIndex((p) => p.id === cameraSystem.activePresetId);
-    selectCamera(CAMERA_PRESETS[(idx + step + n) % n].id, true);
+    const eagle = controllerManager.activeMode === 'eagle';
+    const presets = CAMERA_PRESETS.filter(p => eagle ? p.id === 'chase' || p.eagleOnly : !p.eagleOnly);
+    const n = presets.length;
+    const idx = presets.findIndex((p) => p.id === cameraSystem.activePresetId);
+    selectCamera(presets[(idx + step + n) % n].id, true);
   }
 
   // What stands in the road that traffic stops for rather than drives through (traffic.js setStillBodies): the vehicles
@@ -2566,6 +2657,24 @@ async function initApp() {
 
   // Popovers (native [popover]: light dismiss & Esc for free) open against the control that toggles them: data-anchor
   // names the element they sit above / below, data-align the one whose right edge they line up with
+  const wardrobeButtons = document.querySelectorAll('#wardrobe-popover [data-outfit], #wardrobe-popover [data-hat]');
+  function syncWardrobe() {
+    const { outfit, hat } = controllerManager.wardrobe;
+    for (const button of wardrobeButtons) {
+      const active = button.dataset.outfit === outfit || button.dataset.hat === hat;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+  syncWardrobe();
+  for (const button of wardrobeButtons) {
+    button.addEventListener('click', () => {
+      const { outfit, hat } = controllerManager.wardrobe;
+      controllerManager.setWardrobe({ outfit: button.dataset.outfit ?? outfit, hat: button.dataset.hat ?? hat });
+      syncWardrobe();
+      savePlayerState();
+    });
+  }
   const popovers = document.querySelectorAll('.popover[popover]');
   const supportsPopover = typeof HTMLElement.prototype.togglePopover === 'function';
   function closePopovers() {
@@ -2698,6 +2807,7 @@ async function initApp() {
   const VIEW_SIZE = { stadium: [45, 260], arb: [30, 220], gallup: [20, 160], westpark: [20, 140], fuller: [20, 160],
     burnspark: [20, 130], burton: [65, 40], diag: [30, 120], crisler: [30, 120], yost: [25, 90], huron: [25, 160], cascades: [10, 120] };
   function startChampionFlyover() {
+    if (controllerManager.activeMode === 'eagle') return;
     if (championFlying) return;
     const t = championShown;
     if (t) {
@@ -2790,7 +2900,7 @@ async function initApp() {
       if (!ride?.nextStop) return null;
       // (not for the stop the player got on at)
       if (chimedStop === -2) chimedStop = ride.stopped ? ride.nextStopIx : -1;
-      else if (ride.stopped && chimedStop !== ride.nextStopIx) { chimedStop = ride.nextStopIx; audioSystem.cue('buschime', p.position, 0.8); }
+      else if (ride.stopped && chimedStop !== ride.nextStopIx) { chimedStop = ride.nextStopIx; audioSystem.cue('buschime', p.position, 0.8, ride.nextStop); }
       return { place: ride.stopped ? ride.nextStop : `Next: ${ride.nextStop}` };
     }
     chimedStop = -2;
@@ -2907,8 +3017,12 @@ async function initApp() {
     log(`[teleport] asked ${x.toFixed(1)}, ${z.toFixed(1)} → landed ${destination.x.toFixed(1)}, ${destination.z.toFixed(1)} as ${controllerManager.activeMode}`);
     touchControls.reset();
     gamepadControls.reset();
+    const eagle = controllerManager.activeMode === 'eagle';
+    const camera = eagle ? cameraSystem.activePresetId : 'chase';
+    const zoom = cameraSystem.zoomMultiplier;
     cameraSystem.resetForTeleport();
-    selectCamera('chase', true);
+    if (eagle) cameraSystem.zoomMultiplier = zoom;
+    selectCamera(camera, true);
     // a tall landmark's viewpoint looks up at it, until the player moves off
     if (Number.isFinite(lookUp)) cameraSystem.lookUp = lookUp;
     // arrived: no GPS route left to follow
@@ -2943,7 +3057,7 @@ async function initApp() {
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
   function toFishingSpot(x, z) {
     const s = fishing.spotsHere().find((o) => Math.hypot(o.x - x, o.z - z) < 1);
-    if (!s) return null;
+    if (!s || controllerManager.activeMode === 'eagle') return null;
     if (controllerManager.activeMode !== 'person') selectMode('person');
     return teleportTo(s.x, s.z, Math.atan2(Math.cos(s.faceA), Math.sin(s.faceA)), 0);
   }
@@ -2954,9 +3068,9 @@ async function initApp() {
       const loc = TELEPORT_LOCATIONS[key];
       if (loc) {
         // a place to arrive at on foot (the Cube, to push it)
-        if (loc.foot && controllerManager.activeMode !== 'person') selectMode('person');
+        if (loc.foot && !['person', 'eagle'].includes(controllerManager.activeMode)) selectMode('person');
         // a trail to ride (the Border to Border Trail): on the bike
-        if (loc.bike && controllerManager.activeMode !== 'cyclist') selectMode('cyclist');
+        if (loc.bike && !['cyclist', 'eagle'].includes(controllerManager.activeMode)) selectMode('cyclist');
         const at = teleportTo(loc.x, loc.z, loc.heading, loc.lookUp);
         // the place label names the landmark arrived at while the player stays at its viewpoint (city-config.js)
         if (LANDMARKS.some((l) => l.id === key)) arrival = { id: key, x: at.x, z: at.z };
@@ -2987,7 +3101,12 @@ async function initApp() {
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
-    if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (isTypingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === 'KeyK') {
+      toggleCaptions();
+      return;
+    }
+    if (mapSystem.isFullMapOpen) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3004,6 +3123,12 @@ async function initApp() {
       case 'Digit5':
         travelBy('kayak');
         break;
+      case 'KeyU':
+        document.getElementById('btn-wardrobe')?.click();
+        break;
+      case 'KeyJ':
+        travelBy('eagle');
+        break;
       case 'Digit6':
         selectCamera('chase', true);
         break;
@@ -3011,7 +3136,7 @@ async function initApp() {
         selectCamera('action', true);
         break;
       case 'Digit8':
-        selectCamera('pov', true);
+        selectCamera(controllerManager.activeMode === 'eagle' ? 'eagleEyes' : 'pov', true);
         break;
       case 'Digit9':
         selectCamera('mainStreet', true);
@@ -3068,6 +3193,7 @@ async function initApp() {
     placeModeIndicator();
   });
   selectCamera('chase', true);
+  if (savedEagle) startEagle(savedEagle);
   // Lamp: Ann Arbor's weather now (weather.js), on the "Now" sky and falling around the camera; asked for again every
   // 15 minutes by the clock (not of play: after the lid's been shut or the page hidden, at once on its first frame back)
   let weatherAskedAt = -Infinity;
@@ -3514,12 +3640,13 @@ async function initApp() {
       swingFoci[1] = split.drawn ? split.second?.cm.entities.person.position : null;
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
-    controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    const playerDt = mapSystem.isFullMapOpen && controllerManager.activeMode === 'eagle' ? 0 : dt;
+    controllerManager.update(playerDt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
       carRadio.update(dt, { inCar, carKey: look && `${look.kind}:${look.hex}:${look.style ?? 0}`,
-        own: Boolean(look && isOwnLook(look)), phones: !inCar && mode !== 'helicopter', soundOn: audioSystem.enabled });
+        own: Boolean(look && isOwnLook(look)), phones: !inCar && mode !== 'helicopter' && mode !== 'eagle', soundOn: audioSystem.enabled });
       cm.earbuds = carRadio.earbuds; // white earbuds on the player while one plays (controllers.js)
     }
     // a dump truck, an excavator or the airstairs truck backing up: its backup alarm, a beep a second
@@ -3883,7 +4010,7 @@ async function initApp() {
       const geared = dialMode === 'car' && ent.gears !== false ? '1' : '';
       if (document.body.dataset.geared !== geared) document.body.dataset.geared = geared;
       if (document.body.dataset.mode !== dialMode) document.body.dataset.mode = dialMode;
-      const mphExact = (dialMode === 'kayak' ? ent.groundSpeed || 0 : Math.abs(ent.speed)) * 2.237;
+      const mphExact = (dialMode === 'kayak' || dialMode === 'eagle' ? ent.groundSpeed || 0 : Math.abs(ent.speed)) * 2.237;
       const mph = Math.round(mphExact);
       if (elSpeed && mph !== hud.shownMph) { hud.shownMph = mph; elSpeed.textContent = String(mph); }
       // (written only when it moves by a pixel's worth: each new value is a style to work out again)
@@ -3933,7 +4060,10 @@ async function initApp() {
       const activeEnt = controllerManager.getActiveEntity();
       const mode = controllerManager.activeMode;
       // Lamp: height above the ground below (terrain.js)
-      const altFt = Math.max(0, Math.round((activeEnt.position.y - groundHeight(activeEnt.position.x, activeEnt.position.z)) * 3.281));
+      const { x, y, z } = activeEnt.position;
+      const ground = groundHeight(x, z);
+      const surface = mode === 'eagle' ? Math.max(ground, waterLevel(x, z) ?? ground) : ground;
+      const altFt = Math.max(0, Math.round((y - surface) * 3.281));
 
       if (elFps) {
         elFps.textContent = String(currentFps);
@@ -3946,10 +4076,19 @@ async function initApp() {
         jumpOut = jumping;
         getInWords = getIn;
         renderControlHints(mode);
-        touchControls.setGetOutWords(mode === 'person' ? getIn || 'Get in' : jumping ? 'Jump out' : 'Get out');
+        touchControls.setGetOutWords(mode === 'person' ? getIn || 'Get in' : mode === 'eagle' ? 'Return to departure point' : jumping ? 'Jump out' : 'Get out');
       }
       buildDial(mode, activeEnt.drive);
       if (elAltitude) elAltitude.textContent = altFt.toLocaleString('en-US');
+      if (mode === 'eagle' && elEagleClimb && elEagleLift) {
+        const feetPerMinute = Math.round(activeEnt.verticalSpeed * 196.85 / 10) * 10;
+        const status = activeEnt.takeoff ? 'Taking off' : activeEnt.thermalName ? 'Thermal lift'
+          : activeEnt.verticalSpeed > 1 ? 'Climbing' : activeEnt.verticalSpeed < -2 ? 'Diving'
+          : activeEnt.wingbeat > 0.5 ? 'Flapping' : 'Gliding';
+        elEagleClimb.textContent = climbFormat.format(feetPerMinute);
+        elEagleLift.textContent = status;
+        elEagleLift.dataset.lift = String(Boolean(activeEnt.thermalName));
+      }
       // The street corner of the player on the follow cameras, of the camera itself on the scenic ones
       const where = cameraSystem.getActivePreset().category === 'follow' ? activeEnt.position : cameraSystem.currentPos;
       updateChampion(now, where);
@@ -3971,7 +4110,7 @@ async function initApp() {
     const entities = Object.fromEntries(Object.entries(controllerManager.entities).map(([mode, entity]) => [mode, {
       x: entity.position.x, y: entity.position.y, z: entity.position.z, heading: entity.heading, speed: entity.speed || 0
     }]));
-    return { version: 2, activeMode: controllerManager.activeMode, entities, camera: cameraSystem.activePresetId,
+    return { version: 2, activeMode: controllerManager.activeMode, entities, eagle: eagleSnapshot(), wardrobe: controllerManager.wardrobe, camera: cameraSystem.activePresetId,
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
              split: { on: split.on, offered: split.offered, second: split.second?.snapshot() ?? null }, golf: golf.snapshot(), fishing: fishing.snapshot(),
@@ -3980,6 +4119,10 @@ async function initApp() {
   }
   function startFrom(state) {
     if (state?.version !== 2) return;
+    if (state.wardrobe) {
+      controllerManager.setWardrobe(state.wardrobe);
+      syncWardrobe();
+    }
     if (state.train?.kind === 'train') controllerManager.resumeTrain(state.train);
     for (const mode of Object.keys(controllerManager.entities)) {
       const p = state.entities?.[mode];
@@ -3987,7 +4130,8 @@ async function initApp() {
       restorePlace(mode, p);
       if (Number.isFinite(p.speed)) controllerManager.entities[mode].speed = p.speed;
     }
-    selectMode(Object.hasOwn(controllerManager.entities, state.activeMode) ? state.activeMode : controllerManager.activeMode);
+    selectMode(state.activeMode === 'eagle' ? 'person' : Object.hasOwn(controllerManager.entities, state.activeMode) ? state.activeMode : controllerManager.activeMode);
+    if (state.activeMode === 'eagle' && state.eagle) startEagle(state.eagle);
     if (state.time) selectTime(state.time);
     if (state.camera) selectCamera(state.camera, true);
     if (Number.isFinite(state.zoom)) cameraSystem.zoomMultiplier = state.zoom;
@@ -4026,8 +4170,8 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
-      cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
+    dispose() { stopFilling?.(); captions.clear(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+      controllerManager.disposeWardrobeHat(); controllerManager.eagle?.dispose(); cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
 

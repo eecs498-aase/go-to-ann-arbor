@@ -97,6 +97,9 @@
       <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13" cy="4.4" r="2"/><path d="M12.3 8.2 10.8 13.8M10.8 13.8 9.2 17.2 7.2 20.5M10.8 13.8l2.4 3 1.6 3.8M12.3 8.6 9.6 10.2l-.8 2.6M12.3 8.6l2.1 2.4 2.4.8"/></symbol>
       <symbol id="i-car" viewBox="0 0 24 24"><path d="m5.2 10.5 1.4-4.1A2.2 2.2 0 0 1 8.7 4.8h6.6a2.2 2.2 0 0 1 2.1 1.6l1.4 4.1"/><rect x="3" y="10.5" width="18" height="6.5" rx="2"/><path d="M6 17v2.6M18 17v2.6M6.6 13.8h1.6M15.8 13.8h1.6"/></symbol>
       <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.6"/><circle cx="18.5" cy="16.5" r="3.6"/><path d="M5.5 16.5 9.3 9.6h6.3M11.6 16.5 9.3 9.6M11.6 16.5l4-6.9M5.5 16.5h6.1M15.6 9.6l2.9 6.9M15.6 9.6 14.8 7h2.4M8 8.4h2.8"/></symbol>
+      <symbol id="i-captions" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M10 10a2.5 2.5 0 1 0 0 4m7-4a2.5 2.5 0 1 0 0 4"/></symbol>
+      <symbol id="i-wardrobe" viewBox="0 0 24 24"><path d="M9 4 6 5 2 9l3 4 3-2v9h8v-9l3 2 3-4-4-4-3-1a3 3 0 0 1-6 0Z"/></symbol>
+      <symbol id="i-eagle" viewBox="0 0 24 24"><path d="M12 11 8 7 2 5l2 6 5 4 1 3-2 2h8l-2-2 1-3 5-4 2-6-6 2-4 4Zm0 0V8l2-1"/></symbol>
       <symbol id="i-heli" viewBox="0 0 24 24"><path d="M3.5 4h15M11 4v3.2"/><path d="M6 12.2a5 5 0 0 1 5-5h1.6a4.4 4.4 0 0 1 4.4 4.4V15H8.8A2.8 2.8 0 0 1 6 12.2z"/><path d="M17 11h4.2M21.2 8.8v4.4M7 19h10.5M9.5 15v4M15 15v4"/></symbol>
       <symbol id="i-kayak" viewBox="0 0 24 24"><path d="M2.5 15.5c3 1.6 6.2 2.2 9.5 2.2s6.5-.6 9.5-2.2c-3-1.4-6.2-2-9.5-2s-6.5.6-9.5 2z"/><path d="M5 5.5 19 20M4 4.5l2.2.4.4 2.2M20 21l-2.2-.4-.4-2.2"/></symbol>
       <symbol id="i-golden" viewBox="0 0 24 24"><path d="M3 17.5h18M7 17.5a5 5 0 0 1 10 0M12 5v3M5.6 9.6l2 1.6M18.4 9.6l-2 1.6M7.5 21h9"/></symbol>
@@ -182,6 +185,12 @@
       <button id="btn-sound" class="tool-btn icon-only" type="button" title="Mute sound [N]" aria-label="Mute sound" aria-pressed="true">
         <svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg>
       </button>
+      <button id="btn-captions" class="tool-btn icon-only" type="button" title="Closed captions [K]" aria-label="Closed captions" aria-pressed="false">
+        <svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg>
+      </button>
+      <button id="btn-wardrobe" class="tool-btn icon-only" type="button" popovertarget="wardrobe-popover" title="Wardrobe [U]" aria-label="Wardrobe">
+        <svg class="icon" aria-hidden="true"><use href="#i-wardrobe"/></svg>
+      </button>
       <button id="btn-quality" class="tool-btn icon-only" type="button" popovertarget="quality-popover" title="Quality" aria-label="Quality" hidden>
         <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg>
       </button>
@@ -191,6 +200,22 @@
       <button id="btn-toggle-hud" class="tool-btn icon-only" type="button" title="Clean view: hide the HUD [H]" aria-label="Hide HUD" aria-pressed="false">
         <svg class="icon icon-hide" aria-hidden="true"><use href="#i-eye"/></svg><svg class="icon icon-show" aria-hidden="true"><use href="#i-eye-off"/></svg>
       </button>
+    </div>
+  </div>
+
+  <div id="wardrobe-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Wardrobe">
+    <div class="pop-title">Wardrobe</div>
+    <div role="group" aria-label="Outfits">
+      <button class="pop-item active" data-outfit="everyday" type="button" aria-pressed="true"><span class="pop-name">Everyday clothes</span></button>
+      <button class="pop-item" data-outfit="blockM" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-blue" aria-hidden="true">M</span><span class="pop-name">Block M shirt</span></button>
+      <button class="pop-item" data-outfit="sweatshirt" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-maize" aria-hidden="true">M</span><span class="pop-name">Maize sweatshirt</span></button>
+      <button class="pop-item" data-outfit="jersey" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-blue" aria-hidden="true">1</span><span class="pop-name">Michigan football jersey</span></button>
+    </div>
+    <div class="pop-title">Hats</div>
+    <div role="group" aria-label="Hats">
+      <button class="pop-item active" data-hat="none" type="button" aria-pressed="true"><span class="pop-name">No hat</span></button>
+      <button class="pop-item" data-hat="cap" type="button" aria-pressed="false"><span class="pop-name">Block M cap</span></button>
+      <button class="pop-item" data-hat="beanie" type="button" aria-pressed="false"><span class="pop-name">Maize and blue beanie</span></button>
     </div>
   </div>
 
@@ -269,6 +294,8 @@
     </aside>
   </div>
 
+  <section id="sound-captions" class="sound-captions" role="log" aria-live="polite" aria-label="Sound captions"></section>
+
   <!-- Bottom-Center: Third-Person Mode Switcher & Controls Guide -->
   <footer class="hud hud-bottom-center">
     <div id="hud-controls-hint" class="controls-hint"></div>
@@ -289,6 +316,9 @@
       </button>
       <button id="mode-kayak" class="mode-btn" data-mode="kayak" type="button" title="Kayak [5]">
         <svg class="icon" aria-hidden="true"><use href="#i-kayak"/></svg><span class="mode-label">Paddle</span><kbd data-key="Digit5">5</kbd>
+      </button>
+      <button id="mode-eagle" class="mode-btn" data-mode="eagle" type="button" title="Bird Mode [J]">
+        <svg class="icon" aria-hidden="true"><use href="#i-eagle"/></svg><span class="mode-label">Bird</span><kbd data-key="KeyJ">J</kbd>
       </button>
       <kbd class="pad-only" data-pad="RB" aria-hidden="true"></kbd>
     </nav>
@@ -316,6 +346,10 @@
         </div>
         <div class="gauge-speed"><span id="hud-speed">0</span><span class="gauge-unit">mph</span><span id="hud-limit" class="limit-sign" hidden aria-label="Speed limit"><span class="limit-words">Speed<br>Limit</span><span id="hud-limit-mph">25</span></span></div>
         <div class="gauge-meter" aria-hidden="true"><span id="hud-speed-meter"></span></div>
+        <div class="eagle-telemetry">
+          <span id="hud-eagle-lift">Gliding</span>
+          <span><span id="hud-eagle-climb">0</span> ft/min</span>
+        </div>
         <div id="hud-nos" class="gauge-nos" hidden aria-label="Nitrous left"><span class="gauge-nos-label">NOS <kbd data-key="ShiftLeft" data-pad="RSTICK">Shift</kbd></span><span class="gauge-nos-bottle"><span id="hud-nos-fill"></span></span></div>
       </div>
       <div id="camera-switch" class="camera-switch">
@@ -383,6 +417,7 @@
     <button class="pop-item pop-mode" data-mode="cyclist" type="button"><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg><span class="pop-name">Cycle</span></button>
     <button class="pop-item pop-mode" data-mode="helicopter" type="button"><svg class="icon" aria-hidden="true"><use href="#i-heli"/></svg><span class="pop-name">Fly</span></button>
     <button class="pop-item pop-mode" data-mode="kayak" type="button"><svg class="icon" aria-hidden="true"><use href="#i-kayak"/></svg><span class="pop-name">Paddle</span></button>
+    <button class="pop-item pop-mode" data-mode="eagle" type="button"><svg class="icon" aria-hidden="true"><use href="#i-eagle"/></svg><span class="pop-name">Bird</span></button>
   </div>
   <div id="radio-popover" class="popover" popover data-side="above" aria-label="Radio stations"></div>
 
@@ -390,6 +425,8 @@
   <div id="camera-popover" class="popover" popover data-side="above" data-anchor="hud-cluster" data-align="hud-cluster" aria-label="Multiple Camera Angles">
     <div class="pop-title">Follow</div>
     <button id="cam-chase" class="pop-item cam-btn active" data-camera="chase" type="button"><span class="pop-name">3rd-Person Chase</span><kbd data-key="Digit6">6</kbd></button>
+    <button id="cam-eagle-overhead" class="pop-item cam-btn" data-camera="eagleOverhead" data-eagle-camera type="button"><span class="pop-name">Bird’s-eye view</span></button>
+    <button id="cam-eagle-eyes" class="pop-item cam-btn" data-camera="eagleEyes" data-eagle-camera type="button"><span class="pop-name">Eagle’s-eye view</span><kbd data-key="Digit8">8</kbd></button>
     <button id="cam-action" class="pop-item cam-btn" data-camera="action" type="button"><span class="pop-name">Low-Angle Action</span><kbd data-key="Digit7">7</kbd></button>
     <button id="cam-pov" class="pop-item cam-btn" data-camera="pov" type="button"><span class="pop-name">First-Person / Cockpit</span><kbd data-key="Digit8">8</kbd></button>
     <div class="pop-title">Scenic</div>
@@ -404,7 +441,7 @@
   </div>
 
   <!-- Full-Screen Interactive Ann Arbor Street Map ([M]) -->
-  <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-modal="true" aria-label="Full Ann Arbor Interactive Street Map">
+  <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-modal="true" aria-label="Ann Arbor map">
     <div id="fullmap-canvas-wrap" class="fullmap-canvas-wrap">
       <canvas id="fullmap-canvas"></canvas>
     </div>
@@ -413,7 +450,7 @@
       <div class="panel fullmap-title">
         <img class="mta-bullet app-logo" src="img/app-icon.png" alt="" aria-hidden="true">
         <div>
-          <h2>Ann Arbor Street Atlas</h2>
+          <h2>Ann Arbor Map</h2>
           <p id="fullmap-player-info" class="fullmap-subtitle"></p>
         </div>
       </div>
@@ -424,6 +461,15 @@
       <button id="close-fullmap-btn" class="panel tool-btn fullmap-close" type="button" title="Close map [M / Esc]">
         <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg><span class="tool-label">Close</span><kbd data-key="Escape" data-pad="B">Esc</kbd>
       </button>
+    </div>
+
+    <div class="map-display-controls">
+      <div id="map-layers" class="panel map-layers" role="group" aria-label="Map layers" title="Cycle map layers with L or the left bumper">
+        <button data-map-layer="streets" type="button" aria-pressed="false">Streets</button>
+        <button data-map-layer="hybrid" type="button" aria-pressed="true">Hybrid</button>
+        <button data-map-layer="imagery" type="button" aria-pressed="false">Imagery</button>
+      </div>
+      <p id="map-imagery-credit" class="map-imagery-credit panel" role="status" hidden></p>
     </div>
 
     <div class="map-controls">
@@ -441,7 +487,7 @@
         <button id="map-zoom-out" class="icon-btn" type="button" title="Zoom out" aria-label="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
       </div>
       <div class="panel map-zoom">
-        <button id="map-center-player" class="icon-btn" type="button" title="Street view around you" aria-label="Center on player"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg></button>
+        <button id="map-center-player" class="icon-btn" type="button" title="Center map on player" aria-label="Center on player"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg></button>
         <button id="map-view-all" class="icon-btn" type="button" title="All of Ann Arbor" aria-label="Fit all of Ann Arbor"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
       </div>
     </div>
@@ -457,9 +503,9 @@
 
     <div class="panel fullmap-legend">
       <span class="legend-item"><span class="legend-swatch player-swatch"></span>You</span>
-      <span class="legend-item"><span class="legend-swatch landmark-swatch"></span>Landmark</span>
+      <span class="legend-item" data-map-label><span class="legend-swatch landmark-swatch"></span>Landmark</span>
       <span class="legend-item"><span class="legend-swatch gps-swatch"></span>GPS route</span>
-      <span class="legend-item"><span class="legend-swatch bridge-swatch"></span>Freeway</span>
+      <span class="legend-item" data-map-label><span class="legend-swatch bridge-swatch"></span>Freeway</span>
       <span id="fullmap-counts" class="legend-counts"></span>
     </div>
   </section>

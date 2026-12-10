@@ -14,6 +14,31 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+## Explore
+
+- Select **Bird** or press **J** to take flight as a bald eagle. Use **W / S** to flap or glide, **A / D** to bank, and **Space / Shift** to climb or descend. Press **V** to cycle the camera views or **F** to return to your departure point. Teal rings on the map show thermals.
+- Select the shirt icon or press **U** to open the **Wardrobe** and choose Michigan clothes and hats.
+
+The eagle drifts with the wind reported at Ann Arbor Municipal Airport under the **Now** sky. A light breeze applies offline and under the other sky presets. The speedometer shows speed over the ground. Banking into a tight turn increases the eagle’s sink rate.
+
+## Satellite map
+
+Open **Map** to see **Hybrid**, which labels the imagery with streets and landmarks. Choose **Imagery** for a clear view of the photos, or **Streets** for the atlas. Press **L** or **LB** on a controller to cycle layers. Search, waypoints, and teleporting work in all three.
+
+From the air, the same USDA survey covers the distant 3D terrain around town. Streets and windows light up over the photograph after dark.
+
+The app bundles the [NASA GIBS Landsat WELD annual mosaic](https://worldview.earthdata.nasa.gov/) (2000) for regional views and [USDA NAIP](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) natural color aerial imagery from USGS The National Map for local detail. The packaged imagery works offline. To refresh the imagery bundle, run `python3 Assets/Tools/fetch-map-imagery.py --refresh` with ImageMagick installed and internet access.
+
+## Closed captions
+
+Turn on **CC** in the toolbar or press **K**. Captions identify nearby gameplay sounds such as horns, rail crossings, emergency sirens, and bus stop chimes. They remain available when game sound is muted. Simulated crowd speech is identified as conversation.
+
+Run the caption checks with `node --test Assets/Tools/check-sound-captions.mjs`.
+
+## End-to-end test
+
+Run `node Assets/Tools/check-exploration.mjs` with Node 22 or newer and Chrome or Chromium installed. Set `CHROME_BIN` if the executable is in a custom location. The test serves the game on localhost, opens a temporary browser profile, and exercises desktop and touch controls with external services blocked.
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)
@@ -23,7 +48,7 @@ It's a web page with no build step: serve `Web/` with any static web server and 
 - Uses [MTA Subway Entrances and Exits](https://data.ny.gov/Transportation/MTA-Subway-Entrances-and-Exits-2024/i9wp-a4ja) by Metropolitan Transportation Authority, LicenseRef-NY-Open-Data
 - Uses [ambientCG materials](https://ambientcg.com) by ambientCG (Lennart Demes), CC0-1.0
 - Uses [3D Elevation Program (3DEP) 1 m bare-earth elevation model](https://www.usgs.gov/3d-elevation-program) by U.S. Geological Survey, LicenseRef-US-Government-Public-Domain
-- Uses [National Agriculture Imagery Program (NAIP) aerial photos (tree cover past the city line)](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) by USDA Farm Production and Conservation, via the U.S. Geological Survey's The National Map, LicenseRef-US-Government-Public-Domain
+- Uses [National Agriculture Imagery Program (NAIP) aerial photos](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) for the map, distant terrain and tree cover past the city line, by USDA Farm Production and Conservation via the U.S. Geological Survey's The National Map, LicenseRef-US-Government-Public-Domain
 - Uses [AAGIS Building Footprints](https://ckan.a2gov.org/dataset/building-footprints) by City of Ann Arbor, None
 - Uses [Street Trees](https://a2gov.org/services/data-catalog) by City of Ann Arbor, None
 - Uses [2023 Impervious Surfaces](https://a2maps.a2gov.org/a2arcgis/rest/services/ImperviousSurfaces/MapServer/7) by City of Ann Arbor, None
@@ -59,7 +84,7 @@ MTA Subway Entrances and Exits is used under its own terms (LicenseRef-NY-Open-D
 
 3D Elevation Program (3DEP) 1 m bare-earth elevation model is used under its own terms (LicenseRef-US-Government-Public-Domain).
 
-National Agriculture Imagery Program (NAIP) aerial photos (tree cover past the city line) is used under its own terms (LicenseRef-US-Government-Public-Domain).
+National Agriculture Imagery Program (NAIP) aerial photos are used under their own terms (LicenseRef-US-Government-Public-Domain).
 
 AAGIS Building Footprints is used under its own terms (None).
 
