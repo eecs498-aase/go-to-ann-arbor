@@ -6,7 +6,7 @@ Stepping on the Diag’s bronze Block M curses the player before their final exa
 
 ## Player Experience
 
-The panel opens with “Your exam ticket goes blank. Three lines appear in bronze ink. Follow them to get your luck back.” Each correct arrival restores a word on the ticket and reveals the next clue. The answers below are for implementation.
+The panel opens with “Your exam ticket goes blank. Three lines appear in bronze ink. Follow them to get your luck back.” Correct arrivals restore Knowledge, Wisdom, and Courage in that order. Restored words stay visible through completion, and each arrival reveals the next clue or the ending. The answers below are for implementation.
 
 | Clue | Answer |
 | --- | --- |
@@ -32,6 +32,19 @@ At 3/3, the panel reads “Your exam ticket is whole again. The curse is lifted.
 1. Walk-check the four zones and tune the outdoor centers.
 2. Add the quest state and connect the post-movement check and game reset.
 3. Add the panel and run the acceptance checks.
+
+## Trigger validation
+
+The quest uses the existing world coordinates in meters. The destination circles each have an 8 m radius.
+
+| Trigger | Scouting point | Quest center (x, z) | Placement |
+| --- | --- | --- | --- |
+| Block M | (839.5, 300.5) | (839.5, 300.5) | Shares the bronze rim's 2 m radius and center. |
+| Burton Memorial Tower | (866, −2) | (820, 20) | Open Ingalls Mall approach east of the tower. The scouting circle overlaps a surveyed building. |
+| Hill Auditorium | (736, 8) | (769, 93) | Forecourt just south of the modeled lobby steps, facing North University Avenue. The scouting point is behind the lobby. |
+| Michigan Union | (648, 470) | (614, 492.5) | Approach directly outside the State Street portal. The scouting point is across the street. |
+
+The circles clear the surveyed building footprints and the hand-modeled campus building colliders. Live walk-through verification is pending.
 
 ## Testing and Acceptance Criteria
 
