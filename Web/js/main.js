@@ -88,6 +88,8 @@ import { buildPools } from './pools.js';
 import { buildOutdoorSeating } from './outdoor-seating.js';
 import { setStreetLife } from './street-life.js';
 import { setSitSpots } from './pedestrian-system.js';
+import { chooseDialogueLine, findTalkTarget } from './npc-interactions.js';
+import { createNpcInteractionRuntime } from './npc-interaction-runtime.js';
 import { buildBallDiamonds } from './ball-diamonds.js';
 import { buildFootballFields } from './football-fields.js';
 import { buildBleachers } from './bleachers.js';
@@ -1579,6 +1581,10 @@ async function initApp() {
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
+  const npcDialoguePanel = document.getElementById('npc-dialogue-panel');
+  const npcDialogueSpeaker = document.getElementById('npc-dialogue-speaker');
+  const npcDialogueLine = document.getElementById('npc-dialogue-line');
+  const npcDialogueClose = document.getElementById('npc-dialogue-close');
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
       const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
@@ -1691,6 +1697,7 @@ async function initApp() {
   function getInNow() {
     const cm = controllerManager, p = cm.entities.person;
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
+    if (npcInteraction.actionLabel) return npcInteraction.actionLabel;
     if (p.onBus) return 'Get off';
     if (golf.active) return 'Stop golfing';
     if (fishing.active) return 'Stop fishing';
@@ -1706,6 +1713,36 @@ async function initApp() {
     if (c.rack || c.mode === 'cyclist') return 'Ride';
     return 'Get in';
   }
+  function canPlayerTalk() {
+    const cm = controllerManager, p = cm.entities.person;
+    return cm.activeMode === 'person' && !p.fallen && !p.chute && !p.sitting && !p.swing && !p.onBus && !p.swimming
+      && p.grounded !== false && !golf.active && !fishing.active;
+  }
+  const npcInteraction = createNpcInteractionRuntime({
+    getPedestrians: () => trafficSystem.peds,
+    getPlayer: () => controllerManager.entities.person,
+    canPlayerTalk,
+    findTalkTarget,
+    chooseDialogueLine: (previous) => chooseDialogueLine(undefined, previous),
+    beginPlayerConversation: (pedestrian) => trafficSystem.beginPlayerConversation?.(pedestrian) ?? false,
+    endPlayerConversation: (pedestrian) => trafficSystem.endPlayerConversation?.(pedestrian),
+    showDialogue: (notice, conversation) => {
+      if (!npcDialoguePanel) return;
+      npcDialoguePanel.dataset.notice = notice;
+      if (npcDialogueSpeaker) npcDialogueSpeaker.textContent = 'Pedestrian';
+      if (npcDialogueLine) npcDialogueLine.textContent = conversation?.line ?? '';
+      npcDialoguePanel.hidden = false;
+      positionNpcDialogue();
+      npcDialoguePanel.focus({ preventScroll: true });
+    },
+    hideDialogue: (notice) => {
+      if (npcDialoguePanel?.dataset.notice === notice) {
+        npcDialoguePanel.hidden = true;
+        delete npcDialoguePanel.dataset.notice;
+      }
+    }
+  });
+  npcDialogueClose?.addEventListener('click', () => npcInteraction.endConversation());
   // Lamp: a police cruiser's or the ambulance's lights and siren (controllers.js setSiren), L, the pad's up or the
   // touch siren button: on and off while the player drives one, off as they get out or take another (syncSiren, each
   // frame), never saved. Traffic ahead pulls over for it and the police leave a speeding siren be (traffic.js)
@@ -2019,6 +2056,14 @@ async function initApp() {
     noticeEl.classList.add('show');
     noticeTimer = secs;
   }
+  function positionNpcDialogue() {
+    if (!npcDialoguePanel || npcDialoguePanel.hidden) return;
+    if (document.body.classList.contains('split')) { npcDialoguePanel.style.bottom = ''; return; }
+    const controls = document.querySelector('.hud-bottom-center')?.getBoundingClientRect();
+    npcDialoguePanel.style.bottom = controls?.height
+      ? `${Math.max(16, window.innerHeight - controls.top + 14)}px`
+      : '';
+  }
   function tickNotice(dt) {
     // (Lamp: the police's citation is up long enough to read it through, but goes 3 s after the player drives off)
     if (noticeTimer > 3 && noticeEl?.classList.contains('citation') && Math.abs(controllerManager.getActiveEntity()?.speed ?? 0) > 4) noticeTimer = 3;
@@ -2152,6 +2197,7 @@ async function initApp() {
 
   function getInOrOut() {
     if (mapSystem.isFullMapOpen) return;
+    if (npcInteraction.handleAction()) return;
     const cm = controllerManager;
     const was = cm.activeMode;
     cm.traffic = trafficSystem;
@@ -2988,6 +3034,11 @@ async function initApp() {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
     if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === 'Escape' && npcInteraction.activeConversation) {
+      e.preventDefault();
+      npcInteraction.endConversation();
+      return;
+    }
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3052,6 +3103,7 @@ async function initApp() {
   window.addEventListener('resize', () => {
     placeModeIndicator();
     fitHints();
+    positionNpcDialogue();
     if (mapSystem.isFullMapOpen) {
       mapSystem.resizeFullCanvas();
       mapSystem.renderFullMap();
@@ -3608,6 +3660,7 @@ async function initApp() {
       split.drawn ? split.second.cm.getActiveEntity() : null,
       split.drawn ? split.second.cm.activeMode : null
     );
+    npcInteraction.update();
     mark('player & traffic');
     highwayTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity(), controllerManager.activeMode);
     arterialTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity());
