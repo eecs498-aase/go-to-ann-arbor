@@ -1,10 +1,8 @@
 # Feature ideas
 
-## Now: characters with powers
-A character picker. Default human, plus:
-- Angel: can fly
-- Devil: breathes fire
-- Frog: shoots its tongue and grapples
+## Done: characters with powers
+P switches character on foot. Angel flies (Space up, Q down), devil breathes
+fire (hold Z) and runs and jumps higher, frog grapples onto roofs (Z).
 
 ## Next: multiplayer by link
 Paste a link to a friend and you both join the same world. We have no server, so

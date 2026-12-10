@@ -5,13 +5,17 @@ import { PERSON_BONES } from './pedestrians.js';
 // The characters the player can be on foot (P switches). Each is the same skinned person, recolored through `costume`
 // (read by the person material), with a few simple parts of its own hung on the skeleton. `fly`: Space rises, Q sinks.
 // `run` (m/s) and `jump` (m/s off the ground) replace the human's. `fire`: Z held breathes it.
+// `tongue`: Z shoots it out, to be pulled up to whatever building it sticks to (controllers.js shootTongue).
 export const CHARACTERS = [
   { id: 'human', name: 'Human', help: 'No powers' },
   { id: 'angel', name: 'Angel', help: 'Hold Space to fly up, Q to come down, let go to glide', fly: true,
     colors: { coat: 0xf4f2ec, shirt: 0xe8c860, legs: 0xe9e6dd, shoe: 0xd9a925, sole: 0xf4e3a0, hair: 0xd8b25a } },
   { id: 'devil', name: 'Devil', help: 'Hold Z to breathe fire. Runs fast and jumps high', fire: true, run: 16, jump: 11,
     colors: { coat: 0x171314, shirt: 0x4a0d0a, legs: 0x1b1617, shoe: 0x0e0b0b, sole: 0x3a0c08, hair: 0x100808 },
-    skin: 0xa51d12 }
+    skin: 0xa51d12 },
+  { id: 'frog', name: 'Frog', help: 'Face a building and press Z to grapple onto its roof', tongue: true, jump: 8,
+    colors: { coat: 0x3f9a2c, shirt: 0x3f9a2c, legs: 0x378a26, shoe: 0x4cae36, sole: 0x2f7a20, hair: 0x3f9a2c },
+    skin: 0x4cae36 }
 ];
 
 const SAVED = 'go-to-ann-arbor.character';
@@ -147,6 +151,44 @@ function makeDevilParts() {
   return { bones: [[PERSON_BONES.HEAD, head], [PERSON_BONES.CHEST, back], [PERSON_BONES.PELVIS, hips]], wings, tail };
 }
 
+function makeFrogParts() {
+  const green = new THREE.MeshStandardNodeMaterial({ color: 0x4cae36, roughness: 0.55 });
+  const pale = new THREE.MeshStandardNodeMaterial({ color: 0xd9e88a, roughness: 0.6 });
+  const white = new THREE.MeshStandardNodeMaterial({ color: 0xf6f6e8, emissive: 0x222220, roughness: 0.3 });
+  const black = new THREE.MeshBasicNodeMaterial({ color: 0x0a0a0a });
+  const ball = new THREE.SphereGeometry(1, 16, 12);
+  const part = (group, mat, x, y, z, sx, sy = sx, sz = sx) => {
+    const mesh = new THREE.Mesh(ball, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    mesh.castShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  const head = new THREE.Group();
+  for (const side of [1, -1]) {
+    part(head, green, side * 0.062, 1.755, 0.025, 0.058);
+    part(head, white, side * 0.062, 1.77, 0.06, 0.037);
+    part(head, black, side * 0.062, 1.772, 0.095, 0.014);
+  }
+  part(head, black, 0, 1.558, 0.088, 0.062, 0.006, 0.018); // the wide mouth
+  const throat = part(head, pale, 0, 1.515, 0.055, 0.055, 0.035, 0.045);
+  const chest = new THREE.Group();
+  part(chest, pale, 0, 1.2, 0.07, 0.105, 0.2, 0.07); // belly
+  return { bones: [[PERSON_BONES.HEAD, head], [PERSON_BONES.CHEST, chest]], throat };
+}
+
+// The frog's tongue: a pink cord from the mouth to a sticky blob at its tip
+function makeTongue() {
+  const pink = new THREE.MeshStandardNodeMaterial({ color: 0xe8597a, emissive: 0x3a0c16, roughness: 0.4 });
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 8).translate(0, 0.5, 0), pink);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), pink);
+  const group = new THREE.Group();
+  group.add(cord, tip);
+  group.visible = false;
+  return { group, cord, tip };
+}
+
 // The devil's breath: a stream of glowing puffs from the mouth, each growing, cooling from yellow to red and gone
 const FLAME = { count: 180, life: 0.45, speed: 10, perSecond: 360 };
 class Breath {
@@ -203,11 +245,15 @@ function followBone(object, rig, bone) {
 }
 
 const _head = new THREE.Object3D();
+const _along = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
 
 export class PlayerCharacter {
   constructor(scene, costume) {
     this.costume = costume;
-    this.parts = { angel: makeAngelParts(), devil: makeDevilParts() };
+    this.parts = { angel: makeAngelParts(), devil: makeDevilParts(), frog: makeFrogParts() };
+    this.tongue = makeTongue();
+    scene.add(this.tongue.group);
     this.breath = new Breath(scene);
     this.mouth = new THREE.Vector3();
     this.breathing = false;
@@ -281,18 +327,40 @@ export class PlayerCharacter {
     }
     if (onFoot && this.current.id === 'angel') this.moveWings(dt, person);
     if (onFoot && this.current.id === 'devil') this.moveTail(person);
-    this.breathing = !!(breathe && onFoot && this.current.fire && !person.fallen);
-    if (this.breathing) {
-      // the mouth, carried by the head as the shader carries it
-      followBone(_head, person.rig, PERSON_BONES.HEAD);
-      this.mouth.set(0, 1.55, 0.14).multiplyScalar(_head.scale.x).applyQuaternion(_head.quaternion).add(_head.position);
+    if (onFoot && this.current.id === 'frog') {
+      const puffed = 1 + Math.max(0, Math.sin(this.time * 3)) * 0.35;
+      this.parts.frog.throat.scale.set(0.055 * puffed, 0.035 * puffed, 0.045 * puffed);
     }
+    if (!onFoot) person.grapple = null;
+    this.drawTongue(person);
+    this.breathing = !!(breathe && onFoot && this.current.fire && !person.fallen);
+    if (this.breathing) this.findMouth(person);
     this.breath.update(dt, this.breathing ? this.mouth : null, person.heading, Math.max(0, person.speed));
     // (the city's scene doesn't update its objects' matrices itself)
     if (this.puff.visible) this.puff.updateMatrixWorld(true);
     for (const set of Object.values(this.parts)) {
       for (const [, group] of set.bones) if (group.visible) group.updateMatrixWorld(true);
     }
+  }
+
+  // The mouth, carried by the head as the shader carries it
+  findMouth(person) {
+    followBone(_head, person.rig, PERSON_BONES.HEAD);
+    return this.mouth.set(0, 1.55, 0.14).multiplyScalar(_head.scale.x).applyQuaternion(_head.quaternion).add(_head.position);
+  }
+
+  drawTongue(person) {
+    const { group, cord, tip } = this.tongue;
+    group.visible = !!person.grapple;
+    if (!group.visible) return;
+    const mouth = this.findMouth(person);
+    _along.subVectors(person.grapple.tip, mouth);
+    const length = _along.length();
+    cord.position.copy(mouth);
+    cord.scale.set(1, Math.max(0.01, length), 1);
+    cord.quaternion.setFromUnitVectors(_up, _along.normalize());
+    tip.position.copy(person.grapple.tip);
+    group.updateMatrixWorld(true);
   }
 
   moveTail(person) {

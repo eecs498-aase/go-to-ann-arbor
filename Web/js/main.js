@@ -3032,6 +3032,9 @@ async function initApp() {
           showNotice(`${c.name}: ${c.help}`, 4);
         }
         break;
+      case 'KeyZ':
+        controllerManager.shootTongue();
+        break;
       case 'KeyV':
         cycleCamera(e.shiftKey ? -1 : 1);
         break;
