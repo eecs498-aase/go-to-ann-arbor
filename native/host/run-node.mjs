@@ -1,5 +1,6 @@
 // The game under node on the shim, drawing nothing: its JavaScript alone. `node --jitless run-node.mjs` is V8's
 // interpreter. Usage: node [--jitless] run-node.mjs [--frames N] [--tier xbox|full] [--verbose] [--probe module.mjs]
+// Use --test module.mjs to run integration assertions on the same browser shim without starting the benchmark.
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { register } from 'node:module';
@@ -7,6 +8,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance as clock } from 'node:perf_hooks';
 import { run } from './runner.js';
+import { installBrowser } from './shim/env.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), WEB = join(HERE, '..', '..', 'Web');
 const arg = (name, fallback) => { const i = process.argv.indexOf('--' + name); return i < 0 ? fallback : process.argv[i + 1]; };
@@ -37,11 +39,17 @@ const host = {
   now: () => clock.now(),
   inflate: (bytes) => new Uint8Array(gunzipSync(bytes)),
 };
+const pageHTML = readFileSync(join(WEB, 'index.html'), 'utf8');
+if (arg('test')) {
+  installBrowser({ ...host, ownTimers: true, log: (level, text) => out(text) }, pageHTML);
+  await import(pathToFileURL(resolve(arg('test'))).href);
+  process.exit(process.exitCode ?? 0);
+}
 if (arg('probe')) await import(pathToFileURL(resolve(arg('probe'))).href);
 process.on('uncaughtException', (e) => out('uncaught: ' + (e && e.stack || e)));
 process.on('unhandledRejection', (e) => globalThis.__onUnhandledRejection?.(e));
 const { result } = await run({
-  host, yieldToLoop, out, pageHTML: readFileSync(join(WEB, 'index.html'), 'utf8'),
+  host, yieldToLoop, out, pageHTML,
   engine: process.execArgv.includes('--jitless') ? `V8 ${process.versions.v8} jitless (node)` : `V8 ${process.versions.v8} JIT (node)`,
   importMain: () => import(rootURL + 'js/main.js'),
   options: { tier, frames: Number(arg('frames', 400)), loadSeconds: Number(arg('load-seconds', 900)), verbose: process.argv.includes('--verbose'), traceGL: process.argv.includes('--trace-gl') },
