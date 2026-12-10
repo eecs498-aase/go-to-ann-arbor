@@ -2,9 +2,11 @@
 // their order, arrival within 12 m on the ground plane (any mode, so a helicopter overhead counts), the round's time
 // counted only from the game's own update(dt), par and stars, and the plain data a round is kept as across a change
 // of code. courier-play.js puts it in the city; Node can run it as it stands.
-// Each stop stands where the Teleport menu lands the player (TELEPORT_LOCATIONS in city-config.js), places already
-// checked to be clear ground with a view of the building.
-import { TELEPORT_LOCATIONS } from './city-config.js';
+// Each stop stands at its building's front, a few metres off its footprint (GEO.landmarks' rings in city-geodata.js),
+// at least 6 m from any road's edge and any parking lot: get-in's reach for a car is 4.2 m (5 m for one going by),
+// and the courier only takes the button when nothing else is in reach, so a stop by the street could never be
+// started or stopped at. (The Teleport menu's arrivals are viewpoints 45 to 90 m off, out on State St and Thayer St:
+// tests/courier-core.test.mjs checks the clearance.)
 
 export const ARRIVE_RADIUS = 12; // metres, on the ground plane: inside it (or on it) the parcel is delivered
 export const DISPATCH_RADIUS = 9; // metres from the dispatch point where get-in offers "Start deliveries" (a golf tee's reach)
@@ -15,23 +17,20 @@ export const PAR_PACE = 1.6; // m/s
 export const PAR_LEG_EXTRA = 15; // seconds a leg
 export const SNAPSHOT_VERSION = 1;
 
-const at = (id) => {
-  const t = TELEPORT_LOCATIONS[id];
-  if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.z)) throw new Error(`[courier] no teleport arrival '${id}' in city-config.js`);
-  return { x: t.x, z: t.z };
-};
-
-// Where a round starts: the Michigan Union's front on State St
-export const DISPATCH = Object.freeze({ id: 'union', name: 'Michigan Union', ...at('union') });
+// Where a round starts: where the Teleport menu's Michigan Union lands the player (TELEPORT_LOCATIONS.union in
+// city-config.js), across State St from the Union, 9 m back from the street's edge
+export const DISPATCH = Object.freeze({ id: 'union', name: 'Michigan Union', x: 648, z: 470 });
 
 // The five deliveries, in order: out along State St, up to North University, across the Diag and back by the museum
 export const STOPS = Object.freeze([
-  { id: 'nickels', name: 'Nickels Arcade', fact: 'A glass-roofed shopping arcade from the 1910s, running from State St through to Maynard St.' },
-  { id: 'hill', name: 'Hill Auditorium', fact: 'Opened in 1913 and designed by Albert Kahn, it is known for its acoustics.' },
-  { id: 'burton', name: 'Burton Memorial Tower', fact: 'Its tower holds the Charles Baird Carillon, played from a room near the top.' },
-  { id: 'diag', name: 'The Diag', fact: 'Students walk round the brass block M: stepping on it is said to mean failing your first exam.' },
-  { id: 'umma', name: 'Museum of Art', fact: 'UMMA fills Alumni Memorial Hall and the glass Frankel Wing added beside it in 2009.' }
-].map((s) => Object.freeze({ ...s, ...at(s.id) })));
+  // inside the arcade's passage (walkable: more-landmarks.js), 18 m in from its State St arch
+  { id: 'nickels', name: 'Nickels Arcade', x: 598, z: 140.2, fact: 'A glass-roofed shopping arcade from the 1910s, running from State St through to Maynard St.' },
+  { id: 'hill', name: 'Hill Auditorium', x: 746, z: 28, fact: 'Opened in 1913 and designed by Albert Kahn, it is known for its acoustics.' },
+  { id: 'burton', name: 'Burton Memorial Tower', x: 807, z: 16.5, fact: 'Its tower holds the Charles Baird Carillon, played from a room near the top.' },
+  // the Teleport menu's own spot on the Diag, well inside the campus walks
+  { id: 'diag', name: 'The Diag', x: 846, z: 284, fact: 'Students walk round the brass block M: stepping on it is said to mean failing your first exam.' },
+  { id: 'umma', name: 'Museum of Art', x: 673.5, z: 424.5, fact: 'UMMA fills Alumni Memorial Hall and the glass Frankel Wing added beside it in 2009.' }
+].map(Object.freeze));
 
 // Distance on the ground plane (x, z), height left out
 export function groundDistance(a, b) {

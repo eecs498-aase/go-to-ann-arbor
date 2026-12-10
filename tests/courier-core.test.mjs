@@ -5,7 +5,7 @@ import {
   ARRIVE_RADIUS, DISPATCH, DISPATCH_RADIUS, MAX_STEP, ROUND_PAR, STOPS, CourierRound,
   groundDistance, hasArrived, legPar, legStart, nearDispatch, starsFor
 } from '../Web/js/courier-core.js';
-import { TELEPORT_LOCATIONS } from '../Web/js/city-config.js';
+import { GEO } from '../Web/js/city-geodata.js';
 
 const FAR = { x: -5000, z: -5000 }; // nowhere near campus
 const near = (stop, d) => ({ x: stop.x + d, z: stop.z });
@@ -18,15 +18,54 @@ function roundAt(leg, secs = 1) {
   return r;
 }
 
-test('five stops in their order, each at its teleport arrival', () => {
+test('five stops in their order, each with a name and a fact', () => {
   assert.deepEqual(STOPS.map((s) => s.id), ['nickels', 'hill', 'burton', 'diag', 'umma']);
   assert.equal(DISPATCH.id, 'union');
-  for (const s of [DISPATCH, ...STOPS]) {
-    assert.equal(s.x, TELEPORT_LOCATIONS[s.id].x);
-    assert.equal(s.z, TELEPORT_LOCATIONS[s.id].z);
-  }
   for (const s of STOPS) assert.ok(s.name && s.fact, `${s.id} has a name and a fact`);
-  assert.ok(Object.isFrozen(STOPS) && STOPS.every(Object.isFrozen));
+  assert.ok(Object.isFrozen(STOPS) && STOPS.every(Object.isFrozen) && Object.isFrozen(DISPATCH));
+});
+
+// distance from a point to a polyline [x0, z0, x1, z1, ...]
+function lineDistance(x, z, pts, closed = false) {
+  let best = Infinity;
+  const n = pts.length / 2;
+  for (let i = 0; i < n - (closed ? 0 : 1); i++) {
+    const j = (i + 1) % n, ax = pts[2 * i], az = pts[2 * i + 1], dx = pts[2 * j] - ax, dz = pts[2 * j + 1] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
+  }
+  return best;
+}
+function insidePolygon(x, z, pts) {
+  let c = false;
+  for (let i = 0, n = pts.length / 2, j = n - 1; i < n; j = i++) {
+    const xi = pts[2 * i], zi = pts[2 * i + 1], xj = pts[2 * j], zj = pts[2 * j + 1];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+
+// get-in reaches a car 4.2 m off (5 m for one going by: controllers.js enterOrExit), and the courier only gets the
+// button when nothing else is in reach, so every stop and the dispatch point stand 6 m or more from the street
+test('the dispatch point and every stop are 6 m or more from any road\'s edge and any parking lot', () => {
+  for (const s of [DISPATCH, ...STOPS]) {
+    for (const [name, width, , , , pts] of GEO.roads) {
+      const clear = lineDistance(s.x, s.z, pts) - width / 2;
+      assert.ok(clear >= 6, `${s.id} is ${clear.toFixed(1)} m from the edge of ${name}`);
+    }
+    for (const [pts] of GEO.parking) {
+      assert.ok(!insidePolygon(s.x, s.z, pts) && lineDistance(s.x, s.z, pts, true) >= 6, `${s.id} is by a parking lot`);
+    }
+  }
+});
+
+// (open spaces such as the Diag and the parks have outlines too, with no height: a stop may stand in those)
+test('no stop stands inside a landmark building\'s footprint', () => {
+  for (const s of [DISPATCH, ...STOPS]) {
+    for (const [name, l] of Object.entries(GEO.landmarks)) {
+      if (l.ring && l.h > 0) assert.ok(!insidePolygon(s.x, s.z, l.ring), `${s.id} is inside ${name}`);
+    }
+  }
 });
 
 test('no stop is inside the last one\'s arrival circle', () => {
