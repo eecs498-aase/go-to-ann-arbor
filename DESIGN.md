@@ -17,7 +17,7 @@ Stretch goal: add a wet-surface texture modifier, comparable to the tire tracks 
 
 ## Mechanics
 
-The firetruck is the core mechanic. The player selects it by pressing `6` from the vehicle menu, following the existing vehicle-selection pattern.
+The firetruck is the core mechanic. Pressing `6` from the vehicle menu spawns a new firetruck for the player to use. Leaving it and interacting with it afterwards should follow the same behavior as the base car.
 
 It uses the car's underlying physics engine, with handling tuned to feel appropriately heavy. It should take longer to accelerate in every direction.
 
@@ -30,7 +30,7 @@ The nozzle's physics effect is deliberately exaggerated for fun: it should visib
 ### Existing files to change
 
 - `Web/index.html` — add a sixth HUD vehicle-mode option for the firetruck, labelled with the `6` shortcut.
-- `Web/js/main.js` — hook `Digit6` to firetruck selection, move the current camera shortcut as needed, and create, update, and connect the water-cannon system to the game simulation.
+- `Web/js/main.js` — hook `Digit6` to spawn a firetruck, move the current camera shortcut as needed, preserve the base car's exit and re-entry behavior for spawned firetrucks, and create, update, and connect the water-cannon system to the game simulation.
 - `Web/js/special-vehicles.js` — add the firetruck's procedural model asset, large red appearance, forward-facing nozzle mount, heavyweight handling, and special-vehicle logic.
 - `Web/js/controllers.js` — use the car physics engine for the firetruck, tune its slower acceleration, drive the nozzle from the `Z`/left-trigger input, and apply recoil acceleration.
 - `Web/js/trees.js` — make water-hit trees uproot and be displaced while keeping the instanced tree field and its colliders consistent.
