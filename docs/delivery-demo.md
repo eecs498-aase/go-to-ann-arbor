@@ -32,6 +32,6 @@ The gold **P** marker identifies pickup and **D** identifies drop-off. The minim
 node --test tests/delivery-system.test.mjs
 ```
 
-Eight automated tests cover transitions, arrival guards, timing, cancellation, and reset. Chrome integration checks exercised keyboard pickup, explicit completion, blocked button actions, reverse-speed rejection, map display, teleport/travel-shortcut cancellation, local handoffs, unsupported transport, and reset. The browser harness positions the player with a test-only controller reference; it verifies the mission and arrival areas but does not establish a manually driven end-to-end journey. No test hooks are shipped in the game.
+Twelve automated tests cover transitions, arrival guards, timing, cancellation, reset, hidden-tab rejection, and destination rotation. The reproducible Chrome suite checks input guards, movement restrictions, map behavior, vehicle handoffs, cancellation, reload, and desktop layouts. See [delivery testing and remaining work](delivery-testing.md) for setup, the optional continuous ground traversal check, its current navigation failure, and the distinction between automated checks and human playtesting. No test hooks are shipped in the game.
 
 The other four destinations (Michigan Union, Rackham, Michigan Stadium, and Gallup Park), gamepad bindings, and broader playtesting remain for subsequent milestones. The feature and technical designs describe that intended full scope.

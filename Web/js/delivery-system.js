@@ -1,5 +1,5 @@
 // Mission rules have no browser/renderer dependency. Time is injected in milliseconds.
-export function createDeliverySystem({ pickup, destinations, now = () => performance.now(), choose = () => 0 }) {
+export function createDeliverySystem({ pickup, destinations, now = () => performance.now(), choose }) {
   if (!destinations.length) throw new Error('Delivery needs a destination');
   let status = 'idle', order = null, result = null, lastDestination = null, sequence = 0;
   let elapsed = 0, sampledAt = now(), visible = true;
@@ -28,10 +28,11 @@ export function createDeliverySystem({ pickup, destinations, now = () => perform
   return {
     eligibility,
     start(player) {
-      if (status !== 'idle' || eligibility(player, pickup)) return false;
+      if (status !== 'idle' || !visible || eligibility(player, pickup)) return false;
       const options = destinations.filter(d => destinations.length === 1 || d.id !== lastDestination);
-      const index = Math.max(0, Math.min(options.length - 1, Math.floor(choose(options.length)) || 0));
-      const destination = options[index]; lastDestination = destination.id;
+      const next = (destinations.findIndex(d => d.id === lastDestination) + 1) % destinations.length;
+      const index = choose ? Math.max(0, Math.min(options.length - 1, Math.floor(choose(options.length)) || 0)) : 0;
+      const destination = choose ? options[index] : destinations[next]; lastDestination = destination.id;
       order = { id: ++sequence, destination }; result = null;
       elapsed = 0; sampledAt = now(); status = 'active';
       return true;

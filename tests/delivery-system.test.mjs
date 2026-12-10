@@ -61,3 +61,40 @@ test('reset and a new session clear orders and results', () => {
   s.start(p); s.cancel(); s.reset(); assert.equal(s.snapshot().result, null);
   assert.equal(fixture().system.snapshot().status, 'idle');
 });
+
+test('a hidden session cannot start or complete an order', () => {
+  const { system: s, player: p, destination: d } = fixture();
+  s.setVisible(false); assert.equal(s.start(p), false);
+  s.setVisible(true); assert.equal(s.start(p), true); s.setVisible(false);
+  assert.equal(s.deliver({ ...p, x: d.x, y: d.y, z: d.z }), false);
+  s.setVisible(true); assert.equal(s.deliver({ ...p, x: d.x, y: d.y, z: d.z }), true);
+});
+
+test('default rotation visits every configured destination before repeating', () => {
+  const { player } = fixture();
+  const pickup = { id: 'pickup', name: 'Pickup', x: 0, y: 10, z: 0, radius: 12 };
+  const destinations = Array.from({ length: 5 }, (_, i) => ({ ...pickup, id: `drop-${i}`, name: `Drop ${i}` }));
+  const s = createDeliverySystem({ pickup, destinations, now: () => 0 }), visited = [];
+  for (let i = 0; i < 10; i++) {
+    assert.equal(s.start(player), true); visited.push(s.snapshot().order.destination.id);
+    s.cancel(); s.dismiss();
+  }
+  assert.equal(new Set(visited.slice(0, 5)).size, 5);
+  assert.deepEqual(visited.slice(0, 5), visited.slice(5));
+  for (let i = 1; i < visited.length; i++) assert.notEqual(visited[i], visited[i - 1]);
+});
+
+test('rejected actions preserve an active order, its timer, and its destination', () => {
+  const { system: s, player: p, advance } = fixture(); s.start(p);
+  const id = s.snapshot().order.id; advance(2300);
+  assert.equal(s.start(p), false); assert.equal(s.deliver(p), false);
+  assert.equal(s.snapshot().order.id, id); assert.equal(s.snapshot().elapsedSeconds, 2.3);
+  s.cancel('Canceled'); assert.equal(s.start(p), false); assert.equal(s.snapshot().result.reason, 'Canceled');
+});
+
+test('repeated visibility events neither count hidden time nor lose foreground time', () => {
+  const { system: s, player: p, advance } = fixture(); s.start(p);
+  advance(1000); s.setVisible(true); advance(1500); s.setVisible(false);
+  advance(10000); s.setVisible(false); advance(10000); s.setVisible(true);
+  advance(2500); s.update(p); assert.equal(s.snapshot().elapsedSeconds, 5);
+});
