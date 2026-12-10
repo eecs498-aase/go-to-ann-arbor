@@ -1469,7 +1469,7 @@ body[data-mode='helicopter'] .gauge-alt {
   .camera-switch { border-top: 0; }
 }
 
-/* Touch screens: one bar of three choosers in place of the mode switch and the camera and radio rows */
+/* Compact controls in place of the mode switch and the camera and radio rows */
 .compact-bar { display: none; gap: 4px; padding: 5px; }
 .compact-btn {
   height: 44px;
@@ -1495,7 +1495,7 @@ body[data-mode='helicopter'] .gauge-alt {
 .pop-mode { justify-content: flex-start; gap: 12px; min-height: 44px; }
 .pop-radio { flex-direction: column; align-items: flex-start; gap: 1px; min-height: 44px; justify-content: center; }
 .pop-radio .pop-sub { opacity: 0.7; }
-#mode-popover, #radio-popover { min-width: 220px; }
+#mode-popover, #radio-popover, #pets-popover { min-width: 220px; }
 body.touch-enabled .compact-bar { display: flex; }
 body.touch-enabled #mode-switch,
 body.touch-enabled .hud-bottom-right { display: none; }

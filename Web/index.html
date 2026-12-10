@@ -175,6 +175,7 @@
       <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
+      <button id="btn-pets" class="tool-btn" type="button" popovertarget="pets-popover">Pets</button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
         <svg class="icon" aria-hidden="true"><use href="#i-record"/></svg><span class="rec-time" hidden></span>
@@ -292,8 +293,8 @@
       </button>
       <kbd class="pad-only" data-pad="RB" aria-hidden="true"></kbd>
     </nav>
-    <!-- On a touch screen: one bar of three choosers (how you travel, the view, the music), each opening its list -->
-    <nav id="compact-bar" class="panel compact-bar" aria-label="Travel, view and music">
+    <!-- Compact controls for touch screens and narrow windows -->
+    <nav id="compact-bar" class="panel compact-bar" aria-label="Travel, view, music and pets">
       <button id="cb-mode" class="compact-btn" type="button" popovertarget="mode-popover" aria-label="Travel by">
         <svg class="icon" aria-hidden="true"><use href="#i-walk"/></svg>
       </button>
@@ -303,6 +304,7 @@
       <button id="cb-radio" class="compact-btn" type="button" popovertarget="radio-popover" aria-label="Music" hidden>
         <svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><span id="cb-radio-name">Off</span>
       </button>
+      <button id="cb-pets" class="compact-btn" type="button" popovertarget="pets-popover">Pets</button>
     </nav>
   </footer>
 
@@ -385,6 +387,15 @@
     <button class="pop-item pop-mode" data-mode="kayak" type="button"><svg class="icon" aria-hidden="true"><use href="#i-kayak"/></svg><span class="pop-name">Paddle</span></button>
   </div>
   <div id="radio-popover" class="popover" popover data-side="above" aria-label="Radio stations"></div>
+  <div id="pets-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Pets">
+    <div class="pop-title" data-pet-status role="status">No pet equipped</div>
+    <button class="pop-item" data-pet="dog" type="button" aria-pressed="false"><span class="pop-name">Dog</span><span class="pop-sub" aria-hidden="true" hidden>Equipped</span></button>
+    <button class="pop-item" data-pet="cat" type="button" aria-pressed="false"><span class="pop-name">Cat</span><span class="pop-sub" aria-hidden="true" hidden>Equipped</span></button>
+    <button class="pop-item" data-pet="rabbit" type="button" aria-pressed="false"><span class="pop-name">Rabbit</span><span class="pop-sub" aria-hidden="true" hidden>Equipped</span></button>
+    <button class="pop-item" data-pet="ferret" type="button" aria-pressed="false"><span class="pop-name">Ferret</span><span class="pop-sub" aria-hidden="true" hidden>Equipped</span></button>
+    <button class="pop-item" data-pet="parrot" type="button" aria-pressed="false"><span class="pop-name">Parrot</span><span class="pop-sub" aria-hidden="true" hidden>Equipped</span></button>
+    <button class="pop-item" data-unequip-pet type="button"><span class="pop-name">Unequip</span></button>
+  </div>
 
   <!-- All Cameras: 3 Follow Cameras + 7 Ann Arbor Vantage Cameras + Auto-Director Drone -->
   <div id="camera-popover" class="popover" popover data-side="above" data-anchor="hud-cluster" data-align="hud-cluster" aria-label="Multiple Camera Angles">
