@@ -531,6 +531,16 @@ function drawGolfSign(ctx, x, y, r) {
   ctx.beginPath(); ctx.moveTo(x - r * 0.14, y - r * 0.62); ctx.lineTo(x + r * 0.6, y - r * 0.38); ctx.lineTo(x - r * 0.14, y - r * 0.12); ctx.closePath(); ctx.fill();
 }
 
+// races: a street race's circle: a cyan disc with a chequered flag, dark-rimmed like the other signs
+function drawRaceSign(ctx, x, y, r) {
+  ctx.fillStyle = MAP.halo;
+  ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#19d9ff';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  const q = r * 0.42, x0 = x - q * 1.5, y0 = y - q * 1.5;
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { ctx.fillStyle = (i + j) % 2 ? '#ffffff' : '#0b2a3a'; ctx.fillRect(x0 + i * q, y0 + j * q, q, q); }
+}
+
 // a fishing spot (fishing-play.js): a blue disc with a white fish swimming right, dark-rimmed like the other signs
 function drawFishSign(ctx, x, y, r) {
   ctx.fillStyle = MAP.halo;
@@ -1708,6 +1718,7 @@ class CityMapSystem {
       if (Math.abs(lx) < w * 0.48 && Math.abs(ly) < h * 0.48) {
         if (lm.art === 'tree') { drawTreeSign(ctx, lx, ly, 5); continue; }
         if (lm.art === 'golf') { drawGolfSign(ctx, lx, ly, 6); continue; }
+        if (lm.art === 'race') { drawRaceSign(ctx, lx, ly, 6); continue; } // races:
         if (lm.art === 'fish') { drawFishSign(ctx, lx, ly, 5); continue; }
         const r = lm.art ? 0.7 : 1;
         ctx.fillStyle = MAP.halo;
@@ -1999,14 +2010,14 @@ class CityMapSystem {
     const pins = [];
     // the big landmarks first, then the murals and sculptures, whose names show only once zoomed in
     // (the champion trees' badges show at every zoom, their names only zoomed in)
-    const ordered = [...LANDMARKS.filter((l) => !l.art), ...LANDMARKS.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish'))];
+    const ordered = [...LANDMARKS.filter((l) => !l.art), ...LANDMARKS.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish' || l.art === 'race'))];
     for (const lm of ordered) {
       const lx = toX(lm.x);
       const ly = toY(lm.z);
       if (Math.abs(lx) > w * 0.48 || Math.abs(ly) > h * 0.48) continue;
       const labelW = this.textWidth(ctx, lm.short) + 6;
       const box = [lx + 6, ly - 8, lx + 8 + labelW, ly + 7];
-      const showLabel = (s >= 0.6 || !lm.art || lm.art === 'golf') && !overlaps(placed, box);
+      const showLabel = (s >= 0.6 || !lm.art || lm.art === 'golf' || lm.art === 'race') && !overlaps(placed, box);
       placed.push([lx - 6, ly - 6, lx + 6, ly + 6]);
       if (showLabel) placed.push(box);
       pins.push({ lm, lx, ly, showLabel });
@@ -2119,6 +2130,7 @@ class CityMapSystem {
     for (const { lm, lx, ly, showLabel } of pins) {
       const r = (lm.art ? 0.7 : 1) * ik;
       if (lm.art === 'golf') drawGolfSign(ctx, lx, ly, 8 * ik); // at every zoom
+      else if (lm.art === 'race') drawRaceSign(ctx, lx, ly, 8 * ik); // races: at every zoom
       else if (lm.art === 'fish') drawFishSign(ctx, lx, ly, 7 * ik); // at every zoom, named once zoomed in
       else if (s < DOTS_UNDER) drawDot(ctx, lx, ly, lm.art === 'tree' ? '#43d17f' : ART_PIN[lm.art] || '#ffffff', lm.art ? 2.2 : 3);
       else if (lm.art === 'tree') drawTreeSign(ctx, lx, ly, 7 * ik);

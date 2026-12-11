@@ -64,6 +64,8 @@ const EMIT = process.argv[2] === '--emit' ? (process.argv[3] || '') : null;
 // per track (for --emit): the world position where the lap starts and finishes, and the id/name/laps/circle spot
 const META = {
   downtown: { name: 'Downtown Loop', laps: 3, spot: { x: 330, z: 24, radius: 3 }, start: { x: -19.2, z: 112 } },
+  bighouse: { name: 'Big House Circuit', laps: 3, spot: { x: -120, z: 1712.5, radius: 3 }, start: { x: -70, z: 1711.5 } },
+  campus: { name: 'Central Campus', laps: 2, spot: { x: 700, z: 521.4, radius: 3 }, start: { x: 628, z: 165 } },
 };
 const tracks = EMIT != null ? Object.fromEntries(Object.entries(TRACKS).filter(([n]) => META[EMIT]?.name === n)) : process.argv[2] ? JSON.parse(process.argv[2]) : TRACKS;
 if (EMIT != null && !Object.keys(tracks).length) { console.error(`--emit: no such track "${EMIT}" (known: ${Object.keys(META).join(', ')})`); process.exit(1); }
@@ -137,7 +139,20 @@ if (EMIT != null) for (const [tname, { pts, corners }] of Object.entries(emitted
   console.log(`{ id: '${EMIT}', name: '${m.name}', laps: ${m.laps},`);
   console.log(`  spot: { x: ${m.spot.x}, z: ${m.spot.z}, radius: ${m.spot.radius} },`);
   console.log(`  start: { x: ${st[0].toFixed(1)}, z: ${st[1].toFixed(1)}, heading: ${st[3].toFixed(3)} },`);
-  console.log(`  hide: [], medals: { gold: 0, silver: 0, bronze: 0 },`);
+  // the parked cars to take away while racing: along the centreline simplified to within a metre, [x0, z0, x1, z1, half width]
+  const dp = (a, b) => { // Douglas-Peucker on pts[a..b]
+    let worst = -1, wd = 1;
+    const [ax, az] = pts[a], [bx, bz] = pts[b], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1;
+    for (let i = a + 1; i < b; i++) {
+      const t = Math.max(0, Math.min(1, ((pts[i][0]-ax)*ex + (pts[i][1]-az)*ez) / l2)), d = Math.hypot(ax+ex*t-pts[i][0], az+ez*t-pts[i][1]);
+      if (d > wd) { wd = d; worst = i; }
+    }
+    return worst < 0 ? [a, b] : [...dp(a, worst).slice(0, -1), ...dp(worst, b)];
+  };
+  const keep = dp(0, pts.length - 1), hide = [];
+  for (let i = 1; i < keep.length; i++) { const a = pts[keep[i-1]], b = pts[keep[i]]; hide.push(`[${a[0].toFixed(0)}, ${a[1].toFixed(0)}, ${b[0].toFixed(0)}, ${b[1].toFixed(0)}, 3.8]`); }
+  console.log(`  hide: [${hide.join(', ')}],`);
+  console.log(`  medals: { gold: 0, silver: 0, bronze: 0 },`);
   console.log(`  checkpoints: [ // [x, z, gate width], the last is the finish`);
   for (const d of gates) { const p = at((s0 + d) % lap); console.log(`    [${p[0].toFixed(1)}, ${p[1].toFixed(1)}, ${W(p[2])}],`); }
   console.log(`  ] },`);

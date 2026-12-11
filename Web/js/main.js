@@ -1251,6 +1251,7 @@ async function initApp() {
       railways.suspend?.(on);
       for (const g of [highwayTraffic.group, arterialTraffic.group, scootersPart.group, riverPeoplePart.group, animalsPart.group, planesPart.group]) if (g) g.visible = !on;
     },
+    parkedClear: (lines) => parkedCars.raceClear?.(lines),
     saveNow: () => savePlayerState(),
     snapshot: () => snapshot(),
     selectMode: (mode) => selectMode(mode),

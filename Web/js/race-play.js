@@ -29,7 +29,8 @@ export const RACE_DEV = {
   track: DEV ? ASK.get('race') : null,
   laps: DEV && Number.isInteger(+ASK.get('raceLaps')) && +ASK.get('raceLaps') > 0 ? +ASK.get('raceLaps') : 0,
   as: DEV && ['car', 'cyclist'].includes(ASK.get('raceAs')) ? ASK.get('raceAs') : 'person', // ?dev&raceAs=car: start in a car, 40 m off
-  debug: DEV && ASK.has('raceDebug')
+  debug: DEV && ASK.has('raceDebug'),
+  author: DEV && ASK.has('raceAuthor') // the track authoring keys (race-author.js)
 };
 
 export class RacePlay {
@@ -41,6 +42,7 @@ export class RacePlay {
     this.busy = busy; // true while something else has the screen (the full map)
     this.state = 'idle';
     this.fx = new RaceFx(scene, this.tracks);
+    if (RACE_DEV.author) import('./race-author.js').then((m) => { this.author = m.startAuthor(cm); }); // (dev only)
     this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit(), onReset: () => this.reset() });
     this.saved = null; // free roam as it was when the race began (enter, leave)
     this.frozen = null; // the game's snapshot() from then: what a close mid-race saves, so the race car is never kept as theirs
@@ -225,7 +227,7 @@ export class RacePlay {
     // the bend after this gate: its direction against the next gate's (right when the cross product is positive)
     let turn = 0;
     if (i + 1 < g.n) {
-      const cr = g.fx[i] * g.fz[i + 1] - g.fz[i] * g.fx[i + 1], dt2 = g.fx[i] * g.fx[i + 1] + g.fz[i] * g.fz[i + 1];
+      const cr = g.ix[i] * g.iz[i + 1] - g.iz[i] * g.ix[i + 1], dt2 = g.ix[i] * g.ix[i + 1] + g.iz[i] * g.iz[i + 1];
       if (Math.abs(Math.atan2(cr, dt2)) > 0.5) turn = cr > 0 ? 1 : -1;
     }
     this.hud.setGuide(this.arrow * 57.2958, Math.round(m), col, turn, banner);
@@ -318,6 +320,7 @@ export class RacePlay {
     this.saved = { mode: cm.activeMode, look: { ...cm.carLook }, places, flags, riding: cm.entities.person.riding ?? null,
       camera: b.cameraId(), split: b.split(), carNos: car.nos ? { ...car.nos } : null };
     b.npcs(true);
+    b.parkedClear(track.hide); // (the parked cars on the line)
     b.split(false);
     document.body.classList.add('racing');
     // (the car they are in, or the one they left: the sports car, race paint, on the line, whatever it was)
@@ -349,6 +352,7 @@ export class RacePlay {
     this.fx.clearGates();
     cm.raceHold = false;
     b.npcs(false);
+    b.parkedClear(null);
     // the car they had (a taken one or their own) in place of the race car, wherever it stood
     if (cm.activeMode !== 'car') b.selectMode('car');
     cm.restyleCar(s.look);
