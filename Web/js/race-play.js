@@ -2,6 +2,7 @@
 // race in an NPC-free copy of the city. RacePlay follows golf-play.js's pattern: made with the scene, the controllers and
 // the camera, asked for each frame (`update`), `active` while a race is on, `quit()` to end it. The state is 'idle' until
 // a race begins (the steps after this one add the circle, the prompt and the race itself).
+import * as THREE from 'three/webgpu';
 import { RACE_TRACKS, gateFrames, crossesGate } from './race-tracks.js';
 import { RaceFx } from './race-fx.js';
 import { RaceHud } from './race-hud.js';
@@ -12,6 +13,12 @@ import { log, BUTTON } from '../lamp-game.js';
 const RACE_PAINT = 0x19d9ff;
 const FADE = 0.5; // s: to black and back, round the swaps
 
+const PENALTY = 2000; // ms added by a reset to the last checkpoint (design §13)
+const WRONG = 2.094, WRONG_FOR = 1.5; // rad (120°) and s: heading this far off the way to the next gate for this long is WRONG WAY
+const OFF = 80, OFF_FOR = 5; // m from the track's line and s: then a reset is offered
+const HOLD_Y = 0.6; // s the pad's Y is held for a reset
+const v3 = new THREE.Vector3();
+const wrap = (a) => (a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a);
 const SLOW = 10 / 2.237; // m/s: under 10 mph a player stopping in a circle is asked; one passing through isn't (design §4.1)
 
 // Dev only (ignored without ?dev): ?dev&race=<track> starts the game at that race's circle, ?dev&raceLaps=<n> sets every
@@ -34,13 +41,15 @@ export class RacePlay {
     this.busy = busy; // true while something else has the screen (the full map)
     this.state = 'idle';
     this.fx = new RaceFx(scene, this.tracks);
-    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit() });
+    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit(), onReset: () => this.reset() });
     this.saved = null; // free roam as it was when the race began (enter, leave)
     this.frozen = null; // the game's snapshot() from then: what a close mid-race saves, so the race car is never kept as theirs
     this.track = null; // the race on
     // the race itself: gates, the car's last place, which gate is next, the lap, the clock (nothing here is allocated per frame)
     this.g = null; this.next = 0; this.lap = 1; this.t0 = 0; this.tEnd = 0; this.lapStart = 0; this.lapTimes = []; this.hudAt = 0;
     this.px = 0; this.pz = 0; this.hasPrev = false; this.count = 0; this.shownCount = -1;
+    // the guide: the arrow's eased angle, how long the car has headed the wrong way / been off the line, the missed gate, the banner
+    this.arrow = 0; this.wrongT = 0; this.offT = 0; this.offChk = 0; this.missedT = 0; this.holdY = 0; this.resetAt = 0;
     this.t = 0; // s since the state began
     this.asked = null; // the track the prompt is open for
     this.dismissed = false; // the prompt was answered in this circle: not asked again until the player has left it
@@ -129,7 +138,8 @@ export class RacePlay {
       if (this.t >= FADE) { this.state = 'idle'; this.t = 0; this.track = null; this.frozen = null; this.onChange?.(); }
     } else {
       if (this.state === 'grid') this.countdown(dt);
-      else if (this.state === 'racing') this.drive(dt);
+      else if (this.state === 'racing') { this.drive(dt); this.guide(dt, pad); }
+      this.hud.showGuide(this.state === 'racing');
       this.readout(false);
       // the finish menu opens a moment after the line (design §8.4); A restarts it, B leaves
       if (this.state === 'finished') {
@@ -149,6 +159,7 @@ export class RacePlay {
       this.state = 'racing';
       this.t0 = this.lapStart = performance.now();
       this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hasPrev = false;
+      this.arrow = 0; this.wrongT = 0; this.offT = 0; this.missedT = 0; this.holdY = 0;
       this.fx.showGates(0, 1 < this.g.n ? 1 : -1, RACE_DEV.debug);
       this.notice('GO!', 1);
       log(`[race] GO: ${this.track.name}, ${this.lapsOf(this.track)} laps, ${this.g.n} gates a lap`);
@@ -163,6 +174,10 @@ export class RacePlay {
     if (this.hasPrev) {
       const t = crossesGate(g, i, this.px, this.pz, x, z);
       if (t >= 0) this.passed(i, performance.now() - (1 - t) * dt * 1000);
+      else for (let j = i + 1; j < g.n && j <= i + 2; j++) {
+        // a later gate crossed first: the lap doesn't count it, the arrow keeps on the one missed (design §13)
+        if (crossesGate(g, j, this.px, this.pz, x, z) >= 0) { if (this.missedT <= 0) this.notice('MISSED CHECKPOINT', 2); this.missedT = 3; break; }
+      }
     }
     this.px = x; this.pz = z; this.hasPrev = true;
   }
@@ -170,6 +185,7 @@ export class RacePlay {
   passed(i, at) {
     const g = this.g, laps = this.lapsOf(this.track);
     if (RACE_DEV.debug) log(`[race] gate ${i + 1}/${g.n} lap ${this.lap}/${laps} at ${((at - this.t0) / 1000).toFixed(2)} s`);
+    this.missedT = 0;
     if (i < g.n - 1) { this.next = i + 1; this.fx.showGates(this.next, this.next + 1 < g.n ? this.next + 1 : this.lap < laps ? 0 : -1, RACE_DEV.debug); return; }
     // the finish gate: the lap is done
     this.lapTimes.push(at - this.lapStart);
@@ -185,6 +201,79 @@ export class RacePlay {
     this.lap++; this.next = 0;
     this.fx.showGates(0, g.n > 1 ? 1 : -1, RACE_DEV.debug);
     this.notice(`LAP ${this.lap}`, 1.5);
+  }
+
+  // racing, each frame: the arrow to the next gate, WRONG WAY, the off-screen marker, the reset from the pad (hold Y)
+  guide(dt, pad) {
+    const car = this.cm.entities.car, g = this.g, i = this.next, px = car.position.x, pz = car.position.z;
+    const dx = g.x[i] - px, dz = g.z[i] - pz, m = Math.hypot(dx, dz);
+    // the turn from straight ahead to the gate (+ left), eased (kept near the car's own heading when on top of the gate)
+    const rel = m < 1 ? this.arrow : wrap(Math.atan2(dx, dz) - car.heading);
+    this.arrow = wrap(this.arrow + wrap(rel - this.arrow) * (1 - Math.exp(-14 * dt)));
+    const a = Math.abs(rel);
+    this.wrongT = a > WRONG ? this.wrongT + dt : 0;
+    if (this.missedT > 0) this.missedT -= dt;
+    // off the track's line (the gates, from the start): checked four times a second
+    this.offChk += dt;
+    if (this.offChk >= 0.25) {
+      this.offChk = 0;
+      this.offT = this.offLine(px, pz) > OFF ? this.offT + 0.25 : 0;
+    }
+    const banner = this.missedT > 0 ? 'MISSED CHECKPOINT' : this.offT > OFF_FOR ? 'OFF ROUTE · PRESS R' : this.wrongT > WRONG_FOR ? 'WRONG WAY' : '';
+    // white to maize to red as the gate gets further off ahead (the wording says it too: colour is never the only signal)
+    const k = Math.min(1, a / WRONG), col = k < 0.35 ? '#ffffff' : k < 0.7 ? '#ffcb05' : '#ff4a3d';
+    // the bend after this gate: its direction against the next gate's (right when the cross product is positive)
+    let turn = 0;
+    if (i + 1 < g.n) {
+      const cr = g.fx[i] * g.fz[i + 1] - g.fz[i] * g.fx[i + 1], dt2 = g.fx[i] * g.fx[i + 1] + g.fz[i] * g.fz[i + 1];
+      if (Math.abs(Math.atan2(cr, dt2)) > 0.5) turn = cr > 0 ? 1 : -1;
+    }
+    this.hud.setGuide(this.arrow * 57.2958, Math.round(m), col, turn, banner);
+    // the marker on the screen's edge when the gate is out of sight
+    const cam = this.cameraSystem.camera;
+    v3.set(g.x[i], car.position.y + 2, g.z[i]).applyMatrix4(cam.matrixWorldInverse);
+    const behind = v3.z >= 0;
+    v3.applyMatrix4(cam.projectionMatrix);
+    let nx = behind ? -v3.x : v3.x, ny = behind ? -v3.y : v3.y;
+    if (!behind && Math.abs(nx) < 0.92 && Math.abs(ny) < 0.85) this.hud.edgeAt(0, 0, false);
+    else {
+      const s = Math.max(Math.abs(nx) / 0.92, Math.abs(ny) / 0.85) || 1;
+      this.hud.edgeAt((nx / s * 0.5 + 0.5) * innerWidth, (0.5 - ny / s * 0.5) * innerHeight, true);
+    }
+    // hold Y for a reset
+    if (pad && pad.down & BUTTON.Y) { this.holdY += dt; if (this.holdY >= HOLD_Y) { this.holdY = -1e9; this.reset(); } } else this.holdY = 0;
+  }
+
+  // the distance from a point to the track's line: the start, then each gate (the chords between them)
+  offLine(px, pz) {
+    const g = this.g, st = this.track.start;
+    let ax = st.x, az = st.z, best = Infinity;
+    for (let k = 0; k < g.n; k++) {
+      const bx = g.x[k], bz = g.z[k], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((px - ax) * ex + (pz - az) * ez) / l2));
+      const d = Math.hypot(ax + ex * t - px, az + ez * t - pz);
+      if (d < best) best = d;
+      ax = bx; az = bz;
+    }
+    return best;
+  }
+
+  // Reset to the last checkpoint (R / hold Y / the button): the car on the gate it last passed (the start line before the
+  // first), facing the way the track goes, at rest, and 2 s on the time. Wherever it is: wedged, on its roof, off the map
+  reset() {
+    if (this.state !== 'racing') return;
+    const now = performance.now();
+    if (now - this.resetAt < 600) return;
+    this.resetAt = now;
+    const g = this.g, car = this.cm.entities.car;
+    const k = this.next > 0 ? this.next - 1 : this.lap > 1 ? g.n - 1 : -1;
+    const s = this.track.start, x = k < 0 ? s.x : g.x[k], z = k < 0 ? s.z : g.z[k], h = k < 0 ? s.heading : g.heading[k];
+    log(`[race] reset to ${k < 0 ? 'the start' : `gate ${k + 1}`}`);
+    this.bridge.teleport(x, z, h);
+    car.speed = 0; car.vx = car.vz = 0;
+    this.t0 -= PENALTY; this.lapStart -= PENALTY; // (2 s on the lap and on the race)
+    this.hasPrev = false; this.arrow = 0; this.wrongT = 0; this.offT = 0; this.missedT = 0;
+    this.notice('RESET  +2 s', 1.5);
   }
 
   // the readout, at most 30 times a second (and only the texts that changed are written: race-hud.js)

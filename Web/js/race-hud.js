@@ -6,8 +6,8 @@ export const clock = (cs) => { const m = Math.floor(cs / 6000), s = Math.floor(c
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 export class RaceHud {
-  constructor({ onYes, onNo, onRestart, onExit }) {
-    this.onYes = onYes; this.onNo = onNo; this.onRestart = onRestart; this.onExit = onExit;
+  constructor({ onYes, onNo, onRestart, onExit, onReset }) {
+    this.onYes = onYes; this.onNo = onNo; this.onRestart = onRestart; this.onExit = onExit; this.onReset = onReset;
     this.open = false;
     const p = this.prompt = el('div'); p.id = 'race-prompt';
     this.title = el('div', 'race-title');
@@ -22,16 +22,33 @@ export class RaceHud {
     // Each text is written only when it changes
     const r = this.root = el('div'); r.id = 'race-hud';
     this.lapEl = el('div', 'race-lap'); this.timeEl = el('div', 'race-time'); this.speedEl = el('div', 'race-speed'); this.cpEl = el('div', 'race-cp');
-    r.append(this.lapEl, this.timeEl, this.cpEl, this.speedEl);
+    // the guide arrow (design §7.2): one SVG chevron turned to the next gate, the metres under it, a small turn marker for the
+    // gate after, and a banner (WRONG WAY, MISSED CHECKPOINT, OFF ROUTE) under that. All pure DOM; each value written only on change
+    const gd = this.guide = el('div', 'race-guide');
+    gd.innerHTML = '<div class="race-turn"></div><svg class="race-chev" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><path d="M6 46 L32 12 L58 46 L45 46 L32 29 L19 46 Z" fill="currentColor" stroke="#000" stroke-opacity=".5" stroke-width="2" stroke-linejoin="round"/></svg>';
+    this.chev = gd.querySelector('.race-chev'); this.turnEl = gd.querySelector('.race-turn');
+    this.distEl = el('div', 'race-dist'); this.bannerEl = el('div', 'race-banner');
+    gd.append(this.distEl, this.bannerEl);
+    // where the next gate is when it is off the screen: a marker on the screen's edge
+    this.edge = el('div'); this.edge.id = 'race-edge';
+    document.body.appendChild(this.edge);
+    // Reset to the last checkpoint (R / hold Y) as a button too, for touch
+    this.resetBtn = el('button', 'race-reset', 'RESET  (R)'); this.resetBtn.type = 'button';
+    this.resetBtn.addEventListener('click', () => this.onReset?.());
+    r.append(this.lapEl, this.timeEl, this.cpEl, gd, this.speedEl, this.resetBtn);
     document.body.appendChild(r);
-    this.shown = { lap: '', time: '', speed: '', cp: '' };
+    this.shown = { lap: '', time: '', speed: '', cp: '', deg: 999, dist: '', col: '', turn: '', banner: '', guide: false, ex: -999, ey: -999, edge: false };
     // the black the screen fades through when a race is entered or left (the swaps happen behind it)
     this.black = el('div'); this.black.id = 'race-fade';
     document.body.appendChild(this.black);
     this.yes.addEventListener('click', () => this.answer(true));
     this.no.addEventListener('click', () => this.answer(false));
     // Esc during a race does nothing (the pause menu is step 14): it is kept from the game's own Esc handling
-    this.leave = (e) => { if (e.code === 'Escape' && !this.finishOpen) { e.stopImmediatePropagation(); e.preventDefault(); } };
+    this.leave = (e) => {
+      if (this.finishOpen) return;
+      if (e.code === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); }
+      else if (e.code === 'KeyR') { e.stopImmediatePropagation(); e.preventDefault(); if (!e.repeat) this.onReset?.(); } // (not the radio)
+    };
     // the finish menu (design §8.4): the race time biggest, each lap under it, Restart and Exit
     const f = this.finish = el('div'); f.id = 'race-finish';
     this.fTitle = el('div', 'race-title'); this.fTime = el('div', 'race-ftime'); this.fLaps = el('div', 'race-flaps');
@@ -105,7 +122,33 @@ export class RaceHud {
   }
 
   // the readout on or off
-  showRace(on) { this.root.classList.toggle('show', on); if (!on) this.shown.lap = this.shown.time = this.shown.speed = this.shown.cp = ''; }
+  showRace(on) {
+    this.root.classList.toggle('show', on);
+    if (!on) { const s = this.shown; s.lap = s.time = s.speed = s.cp = s.dist = s.col = s.turn = s.banner = ''; s.deg = 999; this.showGuide(false); }
+  }
+
+  // the guide arrow: on while racing. `deg` is the turn from straight ahead to the next gate (+ left), `m` the metres to it,
+  // `col` a CSS colour, `turn` -1 / 0 / 1 for the bend after (left, none, right) and `banner` the banner text ('' for none)
+  showGuide(on) {
+    const s = this.shown;
+    if (on === s.guide) return;
+    s.guide = on; this.guide.classList.toggle('show', on);
+    if (!on) this.edgeAt(0, 0, false);
+  }
+  setGuide(deg, m, col, turn, banner) {
+    const s = this.shown;
+    if (Math.abs(deg - s.deg) > 1) { s.deg = deg; this.chev.style.transform = `rotate(${(-deg).toFixed(0)}deg)`; }
+    const dT = `${m} M`; if (dT !== s.dist) this.distEl.textContent = s.dist = dT;
+    if (col !== s.col) this.guide.style.color = s.col = col;
+    const tT = turn < 0 ? '◀' : turn > 0 ? '▶' : ''; if (tT !== s.turn) this.turnEl.textContent = s.turn = tT;
+    if (banner !== s.banner) { this.bannerEl.textContent = s.banner = banner; this.bannerEl.classList.toggle('show', !!banner); }
+  }
+  // the off-screen marker at a point on the screen's edge (pixels), or hidden
+  edgeAt(x, y, on) {
+    const s = this.shown;
+    if (on !== s.edge) { s.edge = on; this.edge.classList.toggle('show', on); }
+    if (on && (Math.abs(x - s.ex) > 2 || Math.abs(y - s.ey) > 2)) { s.ex = x; s.ey = y; this.edge.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`; }
+  }
 
   // lap / laps, ms on the clock, mph and checkpoint / checkpoints; each text written only if it changed
   setRace(lap, laps, ms, mph, cp, cps) {
@@ -137,6 +180,7 @@ export class RaceHud {
     this.setRacing(false);
     this.finish.remove();
     this.root.remove();
+    this.edge.remove();
     this.black.remove();
     this.prompt.remove();
   }
