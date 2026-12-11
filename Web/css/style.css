@@ -1967,3 +1967,10 @@ html:not(.flat-glass) #race-prompt::after, html:not(.flat-glass) #race-finish::a
 html.flat-glass #race-prompt, html.flat-glass #race-finish, html.flat-glass #race-select { --pa: 1; }
 @media (max-width: 640px) { #race-select { padding: 12px 22px; } #race-select .race-cards { gap: 6px; } #race-select .race-card { padding: 8px 10px; } #race-select .race-cname { font-size: 12px; } #race-select .race-bar span { width: 38px; } }
 html.flat-glass #race-prompt::after, html.flat-glass #race-finish::after, html.flat-glass #race-select::after { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Street Races: the race minimap (city-map.js drawRaceMini): a round card bottom left, the street layer turned with the car */
+#race-hud .race-minicard { position: absolute; left: 16px; bottom: 16px; width: 190px; height: 190px; border-radius: 50%; overflow: hidden; background: #0b2238;
+  box-shadow: 0 0 0 3px var(--race-cyan), 0 0 0 5px rgba(0, 20, 40, 0.9), inset 0 0 22px rgba(0, 0, 0, 0.6); }
+#race-hud .race-mini { display: block; width: 100%; height: 100%; }
+@media (max-width: 640px) { #race-hud .race-minicard { left: 8px; bottom: 8px; width: 120px; height: 120px; } #race-hud .race-reset { left: 136px; right: auto; } }
+@media (max-height: 460px) { #race-hud .race-minicard { width: 120px; height: 120px; } }

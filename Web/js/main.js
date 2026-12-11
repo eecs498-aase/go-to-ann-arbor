@@ -1254,6 +1254,7 @@ async function initApp() {
     timeId: () => document.querySelector('.time-btn.active')?.getAttribute('data-time') || 'now',
     setTime: (id, secs) => selectTime(id, secs),
     parkedClear: (lines) => parkedCars.raceClear?.(lines),
+    radar: (canvas, race) => mapSystem.addRadar(canvas, null, controllerManager, cameraSystem, race), // races: the race minimap
     saveNow: () => savePlayerState(),
     snapshot: () => snapshot(),
     selectMode: (mode) => selectMode(mode),

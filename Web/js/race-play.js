@@ -341,6 +341,9 @@ export class RacePlay {
     // the gates, the car held on the line, and 3-2-1
     this.g = gateFrames(track);
     this.fx.buildGates(this.g, this.g.n - 1);
+    // the minimap: the track line (the start, every gate, back to the finish = start line), turned with the car
+    const pts = [{ x: track.start.x, z: track.start.z }]; for (let i = 0; i < this.g.n; i++) pts.push({ x: this.g.x[i], z: this.g.z[i] });
+    this.dropRadar = b.radar(this.hud.mini, { pts, gx: this.g.x, gz: this.g.z, finish: track.start, next: () => (this.state === 'racing' || this.state === 'grid' ? this.next : -1) });
     this.fx.showGates(-1, -1, RACE_DEV.debug);
     cm.raceHold = true;
     this.savedTime = b.timeId(); this.timeSet = false;
@@ -429,6 +432,7 @@ export class RacePlay {
     this.hud.showRace(false);
     this.hud.hideFinish();
     this.fx.clearGates();
+    this.dropRadar?.(); this.dropRadar = null;
     cm.raceHold = false;
     b.npcs(false);
     b.parkedClear(null);

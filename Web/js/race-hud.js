@@ -48,7 +48,8 @@ export class RaceHud {
     // Reset to the last checkpoint (R / hold Y) as a button too, for touch
     this.resetBtn = el('button', 'race-reset', 'RESET  (R)'); this.resetBtn.type = 'button';
     this.resetBtn.addEventListener('click', () => this.onReset?.());
-    r.append(
+    this.mini = el('canvas', 'race-mini'); this.miniWrap = el('div', 'race-minicard'); this.miniWrap.append(this.mini);
+    r.append(this.miniWrap,
       panel('rh-tl', this.lapEl, this.lastEl), tc, panel('rh-tr', this.bestEl, this.medalEl),
       panel('rh-br', el('div', 'race-spdrow', ''), this.spdBar, el('div', 'race-nosrow', ''), this.nosBar), this.slamEl, this.resetBtn);
     const sr = r.querySelector('.race-spdrow'); sr.append(this.speedEl, unit);
