@@ -26,7 +26,8 @@ export function buildTrialEffects(scene) {
   const canvas = matte(0x253d68), trim = matte(0x9b643a), gold = glow(0xffca59);
   const cloth = matte(0x1d2332), violet = matte(0x655486), stone = matte(0xa69b8b);
   const steel = glow(0xb5d8ef);
-  const warningColors = { throw: gold, heavy: glow(0xff6845), leap: glow(0xd39eff) };
+  const warningColors = { throw: gold, heavy: glow(0xff6845), leap: glow(0xd39eff),
+    bow: glow(0x5ce6d5), starFan: glow(0x84b8ff) };
 
   function mesh(geometry, material, x = 0, y = 0, z = 0) {
     geometries.add(geometry);
@@ -68,6 +69,49 @@ export function buildTrialEffects(scene) {
     staff.add(mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.085, 8), violet, 0, y, 0));
   }
 
+  // The bow faces +Z. Its two string segments are fitted to the draw hand each frame.
+  const bow = new THREE.Group();
+  const bowTip = new THREE.Vector3(0, 0.58, -0.18);
+  const limbPath = new THREE.Shape();
+  limbPath.moveTo(-0.031, -0.04);
+  limbPath.bezierCurveTo(-0.045, 0.24, -0.31, 0.44, bowTip.z, bowTip.y);
+  limbPath.bezierCurveTo(-0.22, 0.45, 0.01, 0.28, 0.03, -0.04);
+  limbPath.closePath();
+  const limbGeometry = new THREE.ExtrudeGeometry(limbPath, { depth: 0.035, bevelEnabled: false, curveSegments: 12 });
+  for (const side of [-1, 1]) {
+    const limb = mesh(limbGeometry, trim, -0.0175);
+    limb.rotation.y = -Math.PI / 2;
+    limb.scale.y = side;
+    bow.add(limb, mesh(new THREE.SphereGeometry(0.026, 8, 6), gold, 0, bowTip.y * side, bowTip.z));
+  }
+  bow.add(mesh(new THREE.CylinderGeometry(0.042, 0.039, 0.22, 8), cloth));
+  const gripRing = new THREE.TorusGeometry(0.044, 0.009, 6, 12);
+  gripRing.rotateX(Math.PI / 2);
+  for (const y of [-0.11, 0.11]) bow.add(mesh(gripRing, gold, 0, y));
+  const stringGeometry = new THREE.CylinderGeometry(0.006, 0.006, 1, 6);
+  const bowStrings = [mesh(stringGeometry, steel), mesh(stringGeometry, steel)];
+  bow.add(...bowStrings);
+  const arrow = new THREE.Group();
+  const shaft = mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.8, 6), trim);
+  shaft.rotation.x = Math.PI / 2;
+  arrow.add(shaft);
+  const tip = mesh(new THREE.ConeGeometry(0.04, 0.14, 5), steel, 0, 0, 0.46);
+  tip.rotation.x = Math.PI / 2;
+  arrow.add(tip);
+  const feather = new THREE.Shape();
+  feather.moveTo(0, -0.41);
+  feather.lineTo(0.056, -0.36);
+  feather.lineTo(0.045, -0.27);
+  feather.lineTo(0, -0.21);
+  feather.closePath();
+  const vaneGeometry = new THREE.ShapeGeometry(feather);
+  vaneGeometry.rotateX(Math.PI / 2);
+  for (let i = 0; i < 3; i++) {
+    const vane = mesh(vaneGeometry, warningColors.bow);
+    vane.rotation.z = i * Math.PI * 2 / 3;
+    arrow.add(vane);
+  }
+
   const wristband = mesh(new THREE.CylinderGeometry(0.057, 0.061, 0.08, 10), gold);
   const stoneProp = mesh(new THREE.DodecahedronGeometry(0.13), stone);
   const smokeProp = mesh(new THREE.IcosahedronGeometry(0.125, 0), violet);
@@ -79,8 +123,21 @@ export function buildTrialEffects(scene) {
     else starShape.lineTo(x, y);
   }
   starShape.closePath();
-  const starProp = mesh(new THREE.ShapeGeometry(starShape), steel);
-  const props = { stone: stoneProp, backpack: bag, star: starProp, smoke: smokeProp };
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, 0.023, 0, Math.PI * 2, true);
+  starShape.holes.push(hole);
+  const starProp = new THREE.Group();
+  starProp.add(mesh(new THREE.ExtrudeGeometry(starShape, { depth: 0.013, bevelEnabled: false, curveSegments: 8 }), steel));
+  starProp.add(mesh(new THREE.TorusGeometry(0.031, 0.007, 5, 12), warningColors.starFan));
+  const fan = new THREE.Group();
+  for (const side of [-1, 0, 1]) {
+    const star = starProp.clone();
+    star.position.set(side * 0.075, -Math.abs(side) * 0.056, Math.abs(side) * 0.025);
+    star.rotation.z = side * 0.43;
+    star.scale.setScalar(0.65);
+    fan.add(star);
+  }
+  const props = { stone: stoneProp, backpack: bag, star: starProp, smoke: smokeProp, arrow };
   const signalGeometry = new THREE.TorusGeometry(0.40, 0.024, 6, 25);
   geometries.add(signalGeometry);
   const puffGeometry = new THREE.IcosahedronGeometry(1, 2);
@@ -90,6 +147,12 @@ export function buildTrialEffects(scene) {
   materials.add(fogMaterial);
   const rotation = new THREE.Quaternion();
   const offset = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  const forward = new THREE.Vector3(0, 0, 1);
+  const drawHand = new THREE.Vector3();
+  const nock = new THREE.Vector3();
+  const endpoint = new THREE.Vector3();
+  const direction = new THREE.Vector3();
   let time = 0;
 
   function addFighter(npc, role) {
@@ -104,11 +167,18 @@ export function buildTrialEffects(scene) {
       : role === 'athlete' ? wristband.clone() : role === 'thrower' ? stoneProp.clone() : null;
     const specialty = npc.fighter.type.specialty;
     const weapon = role === 'ninja' ? ({
-      sword, karambit, staff, smoke: smokeProp, shuriken: starProp
+      sword, karambit, staff, archer: bow, smoke: smokeProp, shuriken: fan
     }[specialty] ?? sword).clone() : null;
     if (gear) group.add(gear);
     if (weapon) { weapon.name = specialty ?? 'sword'; group.add(weapon); }
-    kits.set(npc, { role, group, gear, weapon, warning });
+    const heldArrow = specialty === 'archer' ? arrow.clone() : null;
+    const strings = heldArrow ? weapon.children.slice(-2) : null;
+    if (heldArrow) {
+      heldArrow.name = 'NockedArrow';
+      heldArrow.visible = false;
+      group.add(heldArrow);
+    }
+    kits.set(npc, { role, group, gear, weapon, warning, heldArrow, strings });
     root.add(group);
   }
 
@@ -154,6 +224,34 @@ export function buildTrialEffects(scene) {
     for (const entry of smoke) removeSmoke(entry);
   }
 
+  function poseBow(rig, state, kit, pose) {
+    const { weapon, heldArrow, strings } = kit;
+    const drawing = pose?.trialAction === 'bow';
+    rig.handAt(0, weapon.position);
+    weapon.rotation.set(0, state.heading, -0.64 * (1 - (drawing ? pose.amount : 0)), 'YXZ');
+    weapon.scale.setScalar(rig.s);
+    nock.set(0, 0, bowTip.z);
+    heldArrow.visible = drawing && !pose.released;
+    if (heldArrow.visible) {
+      rig.handAt(1, drawHand);
+      nock.copy(drawHand).sub(weapon.position).applyQuaternion(rotation.copy(weapon.quaternion).invert()).divideScalar(rig.s);
+      nock.z = Math.min(nock.z, bowTip.z);
+      drawHand.copy(nock).multiplyScalar(rig.s).applyQuaternion(weapon.quaternion).add(weapon.position);
+      direction.copy(weapon.position).sub(drawHand).normalize();
+      heldArrow.position.copy(drawHand).addScaledVector(direction, 0.41 * rig.s);
+      heldArrow.quaternion.setFromUnitVectors(forward, direction);
+      heldArrow.scale.setScalar(rig.s);
+    }
+    for (let i = 0; i < strings.length; i++) {
+      endpoint.copy(bowTip);
+      if (i === 1) endpoint.y *= -1;
+      direction.copy(endpoint).sub(nock);
+      strings[i].scale.y = direction.length();
+      strings[i].position.copy(endpoint).lerp(nock, 0.5);
+      strings[i].quaternion.setFromUnitVectors(up, direction.normalize());
+    }
+  }
+
   function update(dt) {
     time += dt;
     for (const [npc, kit] of kits) {
@@ -175,11 +273,15 @@ export function buildTrialEffects(scene) {
         : role !== 'thrower' || (state.action?.key === 'stone' && !state.action.landed);
       if (role === 'ninja') {
         rig.boneTransform(PERSON_BONES.HEAD, gear.position, gear.quaternion);
-        rig.handAt(1, weapon.position);
-        rig.boneTransform(PERSON_BONES.FOREARM_R, offset, rotation);
-        weapon.quaternion.copy(rotation);
-        weapon.rotateX(Math.PI * 0.55);
-        weapon.scale.setScalar(rig.s);
+        if (kit.heldArrow) poseBow(rig, state, kit, npc.ragdoll ? null : pose);
+        else {
+          rig.handAt(1, weapon.position);
+          rig.boneTransform(PERSON_BONES.FOREARM_R, offset, rotation);
+          weapon.quaternion.copy(rotation);
+          weapon.rotateX(Math.PI * 0.55);
+          if (pose?.trialAction === 'starFan') weapon.rotateZ((pose.swing - 0.5) * (pose.beat === 1 ? -1.6 : 1.6));
+          weapon.scale.setScalar(rig.s);
+        }
       } else if (role === 'student' && pose?.trialAction !== 'throw' && pose?.trialAction !== 'slash') {
         rig.boneTransform(PERSON_BONES.CHEST, gear.position, gear.quaternion);
         gear.position.add(offset.set(0, 0.13, -0.213).multiplyScalar(rig.s).applyQuaternion(gear.quaternion));
@@ -192,7 +294,9 @@ export function buildTrialEffects(scene) {
     }
     for (const [shot, model] of projectiles) {
       model.position.set(shot.x, shot.y, shot.z);
-      model.rotation.set(shot.age * 8, Math.atan2(shot.vx, shot.vz), shot.age * (shot.kind === 'star' ? 29 : 6));
+      const yaw = Math.atan2(shot.vx, shot.vz);
+      if (shot.kind === 'arrow') model.rotation.set(-Math.atan2(shot.vy, Math.hypot(shot.vx, shot.vz)), yaw, 0, 'YXZ');
+      else model.rotation.set(shot.age * 8, yaw, shot.age * (shot.kind === 'star' ? 29 : 6));
     }
     for (const entry of smoke) {
       const { cloud, material, radius } = entry;

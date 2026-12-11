@@ -1,15 +1,16 @@
 const moves = {
   jab: { kind: 'punch', damage: 13, reach: 1.63, windup: 0.18, duration: 0.4, knockback: 0.65 },
+  ninjaJab: { kind: 'punch', damage: 7, reach: 1.63, windup: 0.18, duration: 0.4, knockback: 0.4 },
   cross: { kind: 'punch', damage: 18, reach: 1.75, windup: 0.21, duration: 0.46 },
   kick: { kind: 'kick', damage: 23, reach: 2.12, windup: 0.27, duration: 0.58 },
   bag: { pose: 'slash', damage: 30, reach: 2.53, windup: 0.42, duration: 0.80, minFacing: 0.34, knockDown: true, quickFall: true },
   smash: { pose: 'smash', damage: 35, reach: 3.05, windup: 0.75, duration: 1.38,
     minFacing: 0.32, knockback: 1.45, knockDown: true, height: 1.3 },
-  leap: { kind: 'kick', style: 'flying', damage: 21, reach: 1.63, windup: 0.50, duration: 0.70, height: 1.05 },
-  rebound: { kind: 'kick', style: 'flying', damage: 25, reach: 1.75, windup: 0.39, duration: 0.57, height: 1.12 },
+  leap: { kind: 'kick', style: 'flying', damage: 21, forceDown: true, reach: 1.63, windup: 0.50, duration: 0.70, height: 1.05 },
+  rebound: { kind: 'kick', style: 'flying', damage: 25, forceDown: true, reach: 1.75, windup: 0.39, duration: 0.57, height: 1.12 },
   vault: { pose: 'slash', damage: 29, reach: 1.8, windup: 0.33, duration: 0.58, height: 1.12 },
   feint: { pose: 'slash', reach: 0, windup: 0.27, duration: 0.45, rush: 9.5 },
-  karambit: { pose: 'slash', damage: 41, reach: 1.83, windup: 0.35, duration: 0.60, rush: 12 },
+  karambit: { pose: 'slash', damage: 52, reach: 1.83, windup: 0.35, duration: 0.60, rush: 12 },
   swordSmash: { pose: 'smash', damage: 36, reach: 3.08, windup: 0.55, duration: 0.96, knockback: 1.22 },
   swordLeap: { pose: 'smash', damage: 38, reach: 2.45, windup: 0.51, duration: 0.72, height: 1.3 },
   staffTrip: { pose: 'slash', damage: 21, reach: 2.32, windup: 0.39, duration: 0.72,
@@ -17,18 +18,22 @@ const moves = {
   staffSwing: { pose: 'slash', damage: 35, reach: 3.1, windup: 0.64, duration: 0.98, knockback: 1.65 },
   stone: { pose: 'throw', projectile: 'stone', windup: 0.54, duration: 0.87 },
   backpack: { pose: 'throw', projectile: 'backpack', windup: 0.65, duration: 1.02 },
-  star: { pose: 'throw', projectile: 'star', windup: 0.37, duration: 0.64 },
+  star: { projectile: 'star', windup: 0.37, duration: 1.05 },
+  arrow: { projectile: 'arrow', windup: 1.5, duration: 1.8 },
   smoke: { pose: 'throw', projectile: 'smoke', windup: 0.46, duration: 0.75 }
 };
 const projectiles = {
   stone: { speed: 15, gravity: 10, radius: 0.12, damage: 26, knockback: 0.62 },
   backpack: { speed: 13, gravity: 12, radius: 0.24, damage: 34, knockback: 0.82 },
   star: { speed: 21, gravity: 2, radius: 0.09, damage: 23, knockback: 0.54 },
-  smoke: { speed: 12, gravity: 14, radius: 0.12 }
+  smoke: { speed: 12, gravity: 14, radius: 0.12 },
+  arrow: { speed: 48, gravity: 2, radius: 0.09, damage: 48, knockback: 0.9 }
 };
 const TAU = Math.PI * 2;
 const SMOKE_RADIUS = 5.3;
 const SMOKE_BLIND_TIME = 2.25;
+const STAR_VOLLEYS = 3;
+const STAR_INTERVAL = 0.22;
 const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
 const bearing = (x, z, target) => Math.atan2(target.x - x, target.z - z);
 
@@ -81,12 +86,12 @@ export function createTrialCombat({ traffic, opponents, down, moveNpc, npcStrike
     const available = ninjas.filter(turnReady).map((npc) => ({ npc, distance: Math.hypot(a.x - npc.x, a.z - npc.z) }))
       .filter(({ npc, distance }) => distance <= 15 && visible(npc, a)).sort((first, second) => first.distance - second.distance);
     const specialty = (npc) => npc.fighter.type.specialty;
-    const melee = (npc) => specialty(npc) !== 'shuriken' && specialty(npc) !== 'smoke';
+    const melee = (npc) => specialty(npc) !== 'shuriken' && specialty(npc) !== 'smoke' && specialty(npc) !== 'archer';
 
     // One attacker closes in while one throws. Everyone else holds a place in the rotating ring.
     if (!team.melee && time >= team.nextMelee) {
       const preferred = ['karambit', 'sword', 'staff'][team.meleeTurns % 3];
-      const candidates = available.filter(({ npc }) => melee(npc) || !team.members.some(melee));
+      const candidates = available.filter(({ npc }) => melee(npc));
       candidates.sort((first, second) => (specialty(first.npc) !== preferred) - (specialty(second.npc) !== preferred));
       for (const { npc, distance } of candidates) {
         if (npc === team.ranged || distance > 11.5) continue;
@@ -113,11 +118,13 @@ export function createTrialCombat({ traffic, opponents, down, moveNpc, npcStrike
       const ranged = available.filter(({ npc, distance }) => distance >= 3.8 && npc !== team.melee && npc !== team.partner && !melee(npc));
       const canSmoke = time >= team.nextSmoke;
       const smokeThrower = canSmoke ? ranged.find(({ npc }) => specialty(npc) === 'smoke') : null;
-      const entry = smokeThrower ?? ranged.find(({ npc }) => specialty(npc) === 'shuriken');
+      const shooters = ranged.filter(({ npc }) => ['shuriken', 'archer'].includes(specialty(npc)));
+      const entry = smokeThrower ?? shooters[(team.rangedTurns ?? 0) % shooters.length];
       if (entry && (team.members.length > 1 || !team.melee)) {
         team.ranged = entry.npc;
         const smoke = specialty(entry.npc) === 'smoke';
-        begin(entry.npc, a, smoke ? 'smoke' : 'star');
+        team.rangedTurns = (team.rangedTurns ?? 0) + 1;
+        begin(entry.npc, a, smoke ? 'smoke' : specialty(entry.npc) === 'archer' ? 'arrow' : 'star');
         if (smoke) team.nextSmoke = time + 6.5;
         team.nextRanged = time + 2.0;
       }
@@ -311,7 +318,15 @@ export function createTrialCombat({ traffic, opponents, down, moveNpc, npcStrike
       }
     }
     s.y = traffic.combatGround(npc, npc.x, npc.z);
-    if (!action.landed && progress >= 1 && action.key !== 'feint') {
+    // A shuriken attack fires three spaced volleys; interruption cancels the remaining throws.
+    if (action.key === 'star') {
+      action.volleys ??= 0;
+      while (action.volleys < STAR_VOLLEYS && action.elapsed >= move.windup + action.volleys * STAR_INTERVAL) {
+        launch(npc, action, 'star');
+        action.volleys++;
+      }
+      action.landed = action.volleys === STAR_VOLLEYS;
+    } else if (!action.landed && progress >= 1 && action.key !== 'feint') {
       if (move.projectile) {
         action.landed = true;
         launch(npc, action, move.projectile);
@@ -337,6 +352,23 @@ export function createTrialCombat({ traffic, opponents, down, moveNpc, npcStrike
       return;
     }
     const amount = progress < 1 ? Math.max(0.12, progress) : (move.duration - action.elapsed) / (move.duration - move.windup);
+    if (action.key === 'arrow') {
+      const recovery = clamp((action.elapsed - move.windup) / (move.duration - move.windup), 0, 1);
+      const raise = clamp(progress * 4, 0, 1) * (1 - recovery);
+      const draw = clamp((progress - 0.18) / 0.82, 0, 1);
+      npc.rig.combatPose = { trialAction: 'bow', amount: raise, draw, release: recovery, released: action.landed,
+        warning: action.landed ? null : 'bow' };
+      return;
+    }
+    if (action.key === 'star') {
+      const firstRelease = action.elapsed - move.windup;
+      const beat = clamp(Math.floor((firstRelease + 0.12) / STAR_INTERVAL), 0, STAR_VOLLEYS - 1);
+      const swing = clamp((firstRelease - beat * STAR_INTERVAL + 0.08) / 0.15, 0, 1);
+      const recover = clamp((firstRelease - (STAR_VOLLEYS - 1) * STAR_INTERVAL - 0.07) / 0.17, 0, 1);
+      npc.rig.combatPose = { trialAction: 'starFan', amount: clamp(progress * 2.5, 0, 1) * (1 - recover),
+        swing, beat, warning: action.landed ? null : 'starFan' };
+      return;
+    }
     npc.rig.combatPose = { kind: move.kind, style: move.style, trialAction: move.pose, amount,
       swing: clamp((progress - 0.7) / 0.55, 0, 1), warning: progress < 1 && (move.projectile ? 'throw'
         : action.key === 'vault' || leap ? 'leap' : move.pose === 'smash' || move.rush || action.key === 'staffSwing' ? 'heavy' : null) };
@@ -344,14 +376,24 @@ export function createTrialCombat({ traffic, opponents, down, moveNpc, npcStrike
 
   function ninjaStep(npc, a, distance, dt) {
     const s = npc.combat;
+    const { specialty } = npc.fighter.type;
     const stride = npc.fighter.type.speed * dt;
     if (npc === squad.partner && squad.melee?.combat?.action?.key === 'vault') {
       npc.rig.combatPose = { trialAction: 'brace', amount: 1, warning: 'leap' };
       return;
     }
+    if (distance <= 1.52 && turnReady(npc) && visible(npc, a)) {
+      begin(npc, a, 'ninjaJab');
+      return;
+    }
+    // A lone smoke ninja advances when it has no squad left to cover.
+    if (specialty === 'smoke' && squad.members.length === 1) {
+      if (distance > 1.4) travel(npc, a.x - npc.x, a.z - npc.z, Math.min(stride, distance - 1.4), dt);
+      return;
+    }
     if (npc === squad.melee && time >= (s.retreatUntil ?? 0)) {
-      const { specialty } = npc.fighter.type;
       const canReach = visible(npc, a);
+      if (!turnReady(npc)) return;
       if (canReach && specialty === 'karambit' && distance <= 4.75) {
         s.rushes = (s.rushes ?? 0) + 1;
         const feint = !s.didFeint && (playerCharging() || s.rushes % 3 === 1);
@@ -368,8 +410,7 @@ export function createTrialCombat({ traffic, opponents, down, moveNpc, npcStrike
       } else if (canReach && specialty === 'staff' && distance <= 5.25) {
         if (distance < 2.25) travel(npc, npc.x - a.x, npc.z - a.z, stride, dt);
         else begin(npc, a, 'staffTrip');
-      } else if (canReach && distance <= 1.52) begin(npc, a, 'jab');
-      else travel(npc, a.x - npc.x, a.z - npc.z, stride * 1.22, dt);
+      } else travel(npc, a.x - npc.x, a.z - npc.z, stride * 1.22, dt);
       return;
     }
     const slot = squad.members.indexOf(npc);

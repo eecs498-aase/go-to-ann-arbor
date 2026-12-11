@@ -15,36 +15,45 @@ const athlete = { role: 'athlete', hp: 91, power: 1.03, speed: 6.25, attackInter
 const ninja = { role: 'ninja', hp: 106, power: 1.14, speed: 7.15, attackInterval: 1.25 };
 
 const waves = [
-  { name: 'The Scrappers', drops: [[0, 'health'], [2, 'strength']], fighters: [
+  { name: 'The Scrappers', drops: [[0, 'health']], fighters: [
     { hp: 26, power: 0.48, skill: 0.12, speed: 4.7, attackInterval: 1.75, kickChance: 0.12 },
     { hp: 28, power: 0.55, skill: 0.22, speed: 4.0, attackInterval: 1.65, kickChance: 0.72 },
     { hp: 32, power: 0.52, skill: 0.58, speed: 3.6, attackInterval: 1.85, kickChance: 0.24 },
     { hp: 34, power: 0.61, skill: 0.12, speed: 3.7, attackInterval: 1.75, kickChance: 0.08 },
     { hp: 38, power: 0.50, skill: 0.31, speed: 4.4, attackInterval: 1.50, kickChance: 0.44 }
   ] },
-  { name: 'The Counterpunchers', drops: [[0, 'health'], [2, 'strength']], fighters: [
+  { name: 'The Counterpunchers', drops: [[0, 'health']], fighters: [
+    { hp: 48, power: 0.76, skill: 0.56, speed: 4.7, attackInterval: 1.45, kickChance: 0.22 },
+    { hp: 54, power: 0.81, skill: 0.26, speed: 5.4, attackInterval: 1.28, kickChance: 0.34 },
+    { hp: 57, power: 0.88, skill: 0.38, speed: 4.3, attackInterval: 1.56, kickChance: 0.77 },
+    { hp: 64, power: 0.84, skill: 0.71, speed: 4.0, attackInterval: 1.56, kickChance: 0.15 },
     { hp: 48, power: 0.76, skill: 0.56, speed: 4.7, attackInterval: 1.45, kickChance: 0.22 },
     { hp: 54, power: 0.81, skill: 0.26, speed: 5.4, attackInterval: 1.28, kickChance: 0.34 },
     { hp: 57, power: 0.88, skill: 0.38, speed: 4.3, attackInterval: 1.56, kickChance: 0.77 },
     { hp: 64, power: 0.84, skill: 0.71, speed: 4.0, attackInterval: 1.56, kickChance: 0.15 }
   ] },
-  { name: 'The Stone Skirmishers', drops: [[0, 'health'], [3, 'strength']], fighters: [
-    thrower, runner, runner, { ...thrower, hp: 64 }, { ...runner, hp: 44 }
+  { name: 'The Stone Skirmishers', drops: [[0, 'health']], fighters: [
+    thrower, runner, runner, { ...thrower, hp: 64 }, { ...runner, hp: 44 }, thrower, runner, runner, { ...thrower, hp: 64 }
   ] },
   { name: 'The Diag Guardians', drops: [[0, 'health'], [1, 'health']], fighters: [
     student, { hp: 110, power: 1.10, skill: 0.65, speed: 5.4, attackInterval: 1.2, kickChance: 0.70, tackle: true },
-    { ...student, hp: 70 }, { hp: 125, power: 1.19, skill: 0.50, speed: 4.9, attackInterval: 1.2, kickChance: 0.30, tackle: true }
+    { ...student, hp: 70 }, { hp: 125, power: 1.19, skill: 0.50, speed: 4.9, attackInterval: 1.2, kickChance: 0.30, tackle: true },
+    student, { ...student, hp: 70 },
+    { hp: 110, power: 1.10, skill: 0.65, speed: 5.4, attackInterval: 1.2, kickChance: 0.70, tackle: true },
+    { hp: 125, power: 1.19, skill: 0.50, speed: 4.9, attackInterval: 1.2, kickChance: 0.30, tackle: true }
   ] },
-  { name: 'The Colossus and His Crew', drops: [[1, 'health'], [2, 'strength']], fighters: [
+  { name: 'The Colossus and His Crew', drops: [[1, 'health']], fighters: [
     { role: 'giant', hp: 225, power: 1.14, speed: 3.55, attackInterval: 2.1,
       radius: 0.45, knockbackTaken: 0.12 },
+    { ...runner, hp: 46 }, { ...thrower, hp: 68 }, { ...runner, hp: 48 }, { ...thrower, hp: 72 },
     { ...runner, hp: 46 }, { ...thrower, hp: 68 }, { ...runner, hp: 48 }, { ...thrower, hp: 72 }
   ] },
-  { name: 'The Varsity', drops: [[0, 'health'], [1, 'health'], [4, 'strength']], fighters: [
+  { name: 'The Varsity', drops: [[0, 'health'], [1, 'health']], fighters: [
     athlete, { ...student, hp: 83, power: 1.04 }, { ...athlete, hp: 96, speed: 6.6 },
-    { ...student, hp: 88, power: 1.07 }, { ...athlete, hp: 104, power: 1.13 }
+    { ...student, hp: 88, power: 1.07 }, { ...athlete, hp: 104, power: 1.13 },
+    athlete, { ...student, hp: 83, power: 1.04 }, { ...athlete, hp: 96, speed: 6.6 }, { ...student, hp: 88, power: 1.07 }
   ] },
-  { name: 'The Nine Shadows', drops: [[0, 'health'], [3, 'strength'], [5, 'health'], [7, 'health']], fighters: [
+  { name: 'The Eleven Shadows', drops: [[0, 'health'], [5, 'health'], [7, 'health']], fighters: [
     { ...ninja, specialty: 'karambit', hp: 116, speed: 7.9 },
     { ...ninja, specialty: 'shuriken' },
     { ...ninja, specialty: 'sword', hp: 128 },
@@ -53,7 +62,8 @@ const waves = [
     { ...ninja, specialty: 'karambit', hp: 120, speed: 8.0 },
     { ...ninja, specialty: 'sword', hp: 132 },
     { ...ninja, specialty: 'shuriken' },
-    { ...ninja, specialty: 'staff', hp: 122 }
+    { ...ninja, specialty: 'staff', hp: 122 },
+    { ...ninja, specialty: 'archer' }, { ...ninja, specialty: 'archer' }
   ] }
 ];
 
@@ -185,7 +195,7 @@ export function createShrineTrial({ at, player, combat, findGround, spawnClear, 
       const type = wave.fighters[i];
       const npc = combat.addTrialOpponent({ x, z, heading: Math.atan2(p.x - x, p.z - z),
         seed: 381.7 + index * 13.21 + i * 7.14, role: type.role ?? (type.tackle ? 'guardian' : null),
-        specialty: type.specialty }, { ...type, hp: type.role === 'ninja' ? type.hp : Math.round(type.hp * 1.3), regen: 0 });
+        specialty: type.specialty }, { ...type, hp: Math.round((type.role === 'ninja' ? type.hp : Math.round(type.hp * 1.3)) * 1.5), regen: 0 });
       spawned.add(npc);
       return npc;
     });
@@ -237,7 +247,7 @@ export function createShrineTrial({ at, player, combat, findGround, spawnClear, 
         if (!combat.useTrialPotion(kind)) continue;
         pickup.removeFromParent();
         pickups.delete(pickup);
-        notice(kind === 'health' ? 'Health restored' : 'Strength increased', 1.6);
+        notice('Health restored', 1.6);
       }
     }
     if (index < 0) return;

@@ -2986,7 +2986,6 @@ async function initApp() {
   const combatWeaponHint = document.getElementById('combat-weapon-hint');
   const combatWeaponChoice = document.getElementById('combat-weapon-choice');
   const combatPotionHint = document.getElementById('combat-potion-hint');
-  const combatStrength = document.getElementById('combat-strength');
   const shrinePrompt = document.getElementById('diag-shrine-prompt');
   const combatCharge = document.getElementById('combat-charge');
   const combatChargeLabel = combatCharge.querySelector('span');
@@ -3044,7 +3043,7 @@ async function initApp() {
       combatRating.classList.remove('flash');
       combatDamage.classList.remove('flash');
     },
-    onHud({ hp, max, opponents, pending, knockout, chargeKind, charge, strengthLeft }) {
+    onHud({ hp, max, opponents, pending, knockout, chargeKind, charge }) {
       const tint = knockout ? 0 : Math.max(0, 1 - hp / (max * 0.3)) * 0.32;
       if (tint !== lowHealthOpacity) {
         lowHealthOpacity = tint;
@@ -3053,11 +3052,6 @@ async function initApp() {
       if (combatKnockout.hidden === knockout) combatKnockout.hidden = !knockout;
       const trialStatus = shrineTrial?.status ?? '';
       combatTrial.hidden = !trialStatus;
-      combatStrength.hidden = strengthLeft <= 0;
-      if (strengthLeft > 0) {
-        const text = `Strength boost · ${Math.ceil(strengthLeft)}s`;
-        if (combatStrength.textContent !== text) combatStrength.textContent = text;
-      }
       const weapon = shrineTrial?.weapon ?? null;
       combatWeaponChoice.hidden = !shrineTrial?.canChooseWeapon;
       combatPotionHint.hidden = !combatWeaponChoice.hidden;

@@ -2459,6 +2459,9 @@ class PersonRig {
     const trialAction = combat?.trialAction;
     const actionWeight = trialAction ? combat.amount : 0;
     const brace = trialAction === 'brace' ? actionWeight : 0;
+    const bow = trialAction === 'bow';
+    const starFan = trialAction === 'starFan';
+    const fanSide = starFan && combat.beat === 1 ? -1 : 1;
     const g = this.gait;
     const run = this.run;
     const sprint = this.sprint;
@@ -2474,6 +2477,16 @@ class PersonRig {
     if (tackle || brace) {
       _qPelvis.multiply(qX(_q, 0.18 * tackle + 0.42 * brace));
       _pelvis.y -= (0.18 * tackle + 0.34 * brace) * s;
+    }
+    if (bow) {
+      _qPelvis.multiply(qY(_q, -0.23 * actionWeight));
+      _pelvis.y -= 0.06 * actionWeight * s;
+    } else if (starFan) {
+      const snap = Math.sin(combat.swing * Math.PI) * actionWeight;
+      _qPelvis.multiply(qX(_q, 0.16 * snap));
+      _pelvis.y -= (0.09 * actionWeight + 0.07 * snap) * s;
+      _pelvis.x += cosY * fanSide * 0.06 * snap * s;
+      _pelvis.z -= sinY * fanSide * 0.06 * snap * s;
     }
     if (buckle) {
       _pelvis.y -= 0.26 * buckle * s * (1 - 0.55 * airB);
@@ -2556,6 +2569,8 @@ class PersonRig {
     const swingAngle = stickSwing ? (2 * stickProgress - 1) * combat.arc : 0;
     const windupTwist = stickSwing && !slam ? swingAngle * 0.30 * stickAmount
       : roundhouse ? (combat.swing * 1.32 - 0.77) * combat.amount
+        : bow ? -0.48 * actionWeight
+        : starFan ? fanSide * lerp(-0.36, 0.32, combat.swing) * actionWeight
         : trialAction === 'slash' || trialAction === 'throw' ? (combat.swing - 0.45) * actionWeight : 0;
     _qChest.copy(_qPelvis)
       .multiply(qY(_q, -1.75 * this.pelvisYaw + windupTwist))
@@ -2621,6 +2636,16 @@ class PersonRig {
           _target.lerp(_v.set(side * 0.22, lerp(0.62, -0.33, combat.swing), lerp(-0.14, 0.65, combat.swing)), actionWeight);
         } else if (brace) {
           _target.lerp(_v.set(side * 0.31, -0.52, 0.37), brace);
+        } else if (bow) {
+          if (i === 0) _v.set(0.32, 0.25, 0.56);
+          else _v.set(lerp(0.15, -0.22, combat.draw) - 0.16 * combat.release,
+            lerp(0.14, 0.31, combat.draw), lerp(0.44, 0.09, combat.draw) - 0.20 * combat.release);
+          _target.lerp(_v, actionWeight);
+        } else if (starFan) {
+          if (i === 0) _v.set(0.24, 0.09 + 0.15 * Math.sin(combat.swing * Math.PI), 0.24);
+          else _v.set(fanSide * lerp(-0.34, 0.38, combat.swing),
+            0.13 + 0.26 * Math.sin(combat.swing * Math.PI), lerp(0.15, 0.59, combat.swing));
+          _target.lerp(_v, actionWeight);
         } else if (i === 1 && trialAction === 'slash') {
           _target.lerp(_v.set(lerp(-0.46, 0.40, combat.swing), 0.18, 0.42 + 0.2 * Math.sin(combat.swing * Math.PI)), actionWeight);
         } else if (i === 1 && trialAction === 'throw') {
@@ -2635,7 +2660,9 @@ class PersonRig {
           _target.lerp(_v, combat.amount);
         }
         _target.multiplyScalar(s).applyQuaternion(_qChest).add(_chest);
-        _pole.set(side * 0.65, -1, -0.35).applyQuaternion(_qChest);
+        if (bow && i === 1) _pole.set(-0.9, 0.34, -0.72);
+        else _pole.set(side * 0.65, -1, -0.35);
+        _pole.applyQuaternion(_qChest);
         _front.set(0, 0, 1).applyQuaternion(_qChest);
         this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target,
           UPPER_ARM * s, (FOREARM + 0.055) * s, _pole, _front, side * ARM_BIND_ABDUCTION);

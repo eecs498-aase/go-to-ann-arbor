@@ -12,7 +12,7 @@ export function buildTrialPotions(scene) {
   const stopperShape = new THREE.CylinderGeometry(0.095, 0.083, 0.09, 8);
   const ringShape = new THREE.TorusGeometry(0.33, 0.025, 5, 20);
   const stopperMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xe2bf8b, roughness: 0.8 });
-  const colors = { health: 0xff6a7b, strength: 0xad80ff };
+  const colors = { health: 0xff6a7b };
   const bottleMaterials = {};
   const ringMaterials = {};
   for (const [kind, color] of Object.entries(colors)) {
@@ -24,7 +24,7 @@ export function buildTrialPotions(scene) {
     root,
     add(kind, x, y, z) {
       const pickup = new THREE.Group();
-      pickup.name = kind === 'health' ? 'DiagHealthPotion' : 'DiagStrengthPotion';
+      pickup.name = 'DiagHealthPotion';
       pickup.position.set(x, y, z);
       const bottle = new THREE.Group();
       const stopper = new THREE.Mesh(stopperShape, stopperMaterial);

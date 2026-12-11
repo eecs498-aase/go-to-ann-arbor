@@ -19,8 +19,6 @@ const CHARGE_HIT_PENALTY = 0.15;
 const MAX_HIT_POWER = 2.8;
 const BOOM_SPEED = SPRINT_SPEED * 0.9;
 const TRIAL_HEAL = 35;
-const TRIAL_STRENGTH = 1.35;
-const TRIAL_STRENGTH_DURATION = 20;
 const TACKLE_WINDUP = 0.52;
 const TACKLE_SPEED = 14;
 const TACKLE_DURATION = 1.05;
@@ -141,7 +139,7 @@ export function createCombat({ player, canFight, canBeHit, traffic, onHit, onPla
     downPhase: () => person.fallen?.getUp ?? null,
     playerCharging: () => !!held && chargeLevel(held.time) > 0.25,
     effects: trialEffects });
-  let time = 0, lastExchange = 0, hp = PLAYER_HP, knockoutUntil = 0, strengthUntil = 0;
+  let time = 0, lastExchange = 0, hp = PLAYER_HP, knockoutUntil = 0;
   let attack = null, held = null, playerBuckle = null, blocking = false;
 
   const stateFor = (npc) => {
@@ -218,7 +216,7 @@ export function createCombat({ player, canFight, canBeHit, traffic, onHit, onPla
     const strafe = person.strafeSpeed || 0;
     return { x, y, z, heading: person.heading, jumping: person.jumping && person.manualJump,
       vx: sin * person.speed + cos * strafe, vz: cos * person.speed - sin * strafe,
-      blocking: blocking && !attack, power: time < strengthUntil ? TRIAL_STRENGTH : 1 };
+      blocking: blocking && !attack, power: 1 };
   }
 
   function findPed(a, reach, strike) {
@@ -257,7 +255,6 @@ export function createCombat({ player, canFight, canBeHit, traffic, onHit, onPla
   function setTrialWeapon(weapon) {
     if ((person.rig.trialWeapon ?? null) === weapon) return;
     person.rig.trialWeapon = weapon;
-    if (!weapon) strengthUntil = 0;
     person.rig.combatPose = null;
     person.combatHop = false;
     attack = null;
@@ -266,13 +263,8 @@ export function createCombat({ player, canFight, canBeHit, traffic, onHit, onPla
 
   function useTrialPotion(kind) {
     if (knockoutUntil) return false;
-    if (kind === 'strength') {
-      if (!person.rig.trialWeapon) return false;
-      strengthUntil = time + TRIAL_STRENGTH_DURATION;
-    } else {
-      if (hp === PLAYER_HP) return false;
-      hp = Math.min(PLAYER_HP, hp + TRIAL_HEAL);
-    }
+    if (kind !== 'health' || hp === PLAYER_HP) return false;
+    hp = Math.min(PLAYER_HP, hp + TRIAL_HEAL);
     return true;
   }
 
@@ -330,7 +322,7 @@ export function createCombat({ player, canFight, canBeHit, traffic, onHit, onPla
     const { stickMode: mode, charge } = strike;
     const slam = mode === 'slam';
     const origin = slam ? { ...a, vx: 0, vz: 0 } : a;
-    const impact = slam ? move : { ...move, minFacing: Math.cos(weaponArc(mode, charge)),
+    const impact = slam ? { ...move, damage: move.damage * 0.5 } : { ...move, damage: move.damage * 0.5, minFacing: Math.cos(weaponArc(mode, charge)),
       knockback: mode === 'staff' ? 0.7 + charge * 1.15 : 1 + charge * 0.6,
       knockDown: mode === 'swing' && charge >= 0.65 };
     let rating = 0;
@@ -673,7 +665,7 @@ export function createCombat({ player, canFight, canBeHit, traffic, onHit, onPla
     else person.rig.combatPose = attackPose(attack, blocking);
     person.combatBlocking = blocking && !attack;
     onHud({ hp, max: PLAYER_HP, opponents, pending: pending.size, knockout: !!knockoutUntil,
-      chargeKind: charging ? (held.weapon ?? held.kind) : null, charge, strengthLeft: Math.max(0, strengthUntil - time) });
+      chargeKind: charging ? (held.weapon ?? held.kind) : null, charge });
   }
 
   function reset() {
@@ -688,7 +680,6 @@ export function createCombat({ player, canFight, canBeHit, traffic, onHit, onPla
     for (const npc of returning) traffic.releaseCombatVehicle(npc.combatVehicle);
     returning.clear();
     hp = PLAYER_HP;
-    strengthUntil = 0;
     knockoutUntil = 0;
     attack = null;
     playerBuckle = null;
