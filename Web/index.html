@@ -146,6 +146,33 @@
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
     <div id="hud-location" class="location" aria-live="off"></div>
+    <section id="game-day-hud" class="panel game-day-hud" aria-label="Michigan Game Day tailgate quest">
+      <div class="game-day-heading"><strong>Michigan Game Day</strong><span id="game-day-count" aria-live="polite">0/3</span></div>
+      <div id="game-day-phase" class="game-day-phase">Checking Ann Arbor time…</div>
+      <div id="game-day-scoreboard" class="game-day-scoreboard" aria-live="polite" hidden><strong id="game-day-score-status">LIVE</strong><span id="game-day-score">MICHIGAN 0 · OHIO STATE 0</span></div>
+      <div id="game-day-play" class="game-day-play" hidden></div>
+      <ol class="game-day-stops">
+        <li data-game-day-stop="pioneer"><span class="game-day-check">1</span>Pioneer High School</li>
+        <li data-game-day-stop="golf"><span class="game-day-check">2</span>U-M Golf Course</li>
+        <li data-game-day-stop="burns"><span class="game-day-check">3</span>Burns Park</li>
+      </ol>
+      <p id="game-day-next" class="game-day-next"></p>
+      <label class="game-day-preview">Game Day Preview
+        <select id="game-day-preview" aria-label="Game Day Preview phase">
+          <option value="auto">Auto · Ann Arbor time</option>
+          <option value="all">ALL · 24/7 testing</option>
+          <option value="pregame">Pregame</option>
+          <option value="live">Live game</option>
+          <option value="final">Final</option>
+        </select>
+      </label>
+      <button id="game-day-reset" class="game-day-reset" type="button" aria-expanded="false" aria-controls="game-day-reset-confirm" hidden>Reset Quest</button>
+      <div id="game-day-reset-confirm" class="game-day-confirm" role="group" aria-label="Confirm Reset Quest" hidden>
+        <p>Clear Game Day visits and car unlock?</p>
+        <button id="game-day-reset-yes" type="button">Clear visits &amp; unlock</button>
+        <button id="game-day-reset-cancel" type="button">Cancel</button>
+      </div>
+    </section>
   </header>
 
   <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->
