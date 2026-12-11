@@ -23,9 +23,11 @@ import { GUN, HYDRA, WEAPON_ORDER, WEAPON_READY, WEAPON_NAMES, armLoadout, DEFAU
 //   and explodes where it first meets one (explosions.js). Animals are never hit (APP.md's rule). Nothing hit is
 //   harmed (design.md 1, 6.2).
 // - Landing and sitting still for a few seconds rearms the loadout.
+// - The fire-control radar (apache-radar.js, P2) runs while the weapons are up; its picture is the helmet display's.
 //
 // Keys (design.md 7): Tab the next weapon, K fire (held for the gun; a mouse click also fires, told apart from a
-// drag that orbits the camera), ] and [ the burst or salvo, P the laser designator on and off (for the Hellfire K, P3).
+// drag that orbits the camera), ] and [ the burst or salvo, P the laser designator on and off (for the Hellfire K, P3),
+// U the radar's mode (GTM, ATM, off), Z the radar's next target.
 
 const LOW = TIER.name === 'phone' || TIER.name === 'slow' || XBOX;
 const MAX_ROUNDS = LOW ? 60 : 200;
@@ -41,8 +43,10 @@ const gauss = () => { let s = 0; for (let i = 0; i < 4; i++) s += random(); retu
 
 // `cm`: the player's controllers (controllers.js), `traffic`: traffic.js's system, `explosions`: explosions.js,
 // `audio`: audio-system.js, `canvas`: the city's canvas (for clicks), `notice(text, s)`, `camera()`: the camera aimed
-// with, or null when the view isn't one that follows the helicopter, `enabled()`: whether the weapons are up now
-function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, notice = () => {}, camera = () => null, enabled = () => true }) {
+// with, or null when the view isn't one that follows the helicopter, `enabled()`: whether the weapons are up now,
+// `radar`: apache-radar.js's, run while they are
+function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, notice = () => {}, camera = () => null, enabled = () => true,
+  radar = null }) {
   for (const old of scene.children.filter((c) => c.name === 'ApacheWeapons')) {
     scene.remove(old);
     old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
@@ -114,6 +118,18 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
         if (!e.repeat) {
           state.laser = !state.laser;
           log(`[apache] laser designator ${state.laser ? 'on' : 'off'}`);
+        }
+        break;
+      case 'KeyU':
+        if (!e.repeat && radar) {
+          const mode = radar.cycleMode();
+          notice(mode === 'off' ? 'Radar off' : mode === 'gtm' ? 'Radar: ground targets (GTM)' : 'Radar: air targets (ATM)', 1.5);
+        }
+        break;
+      case 'KeyZ':
+        if (!e.repeat && radar) {
+          const t = radar.next();
+          if (t) log(`[apache] radar target ${t.n}: ${radar.CLASSES[t.cls].name.toLowerCase()} at ${Math.round(t.range)} m`);
         }
         break;
     }
@@ -535,6 +551,7 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
     cm.weaponsUp = state.armed; // (the chase view frames the gunsight past the rotor: cameras.js)
     if (!state.armed) { triggerHeld = false; triggerPressed = false; clickShots = 0; burstLeft = 0; salvoLeft = 0; }
     if (state.armed && !was) log(`[apache] weapons up: ${state.loadout.name} loadout, ${ammo('gun')} rounds, ${ammo('hydra')} rockets`);
+    radar?.update(dt, h, state.armed);
     const any = rounds.some((r) => r.live);
     if (!state.armed && !any) { tracers.count = rockets.count = 0; return; }
 
@@ -583,7 +600,8 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
       }
 
       // rearmed after a few seconds still on the ground
-      const onFloor = h.position.y - cm.helicopterFloor(h, h.position.y, false) < 0.15 && Math.abs(h.speed) < 0.5;
+      state.agl = h.position.y - cm.helicopterFloor(h, h.position.y, false);
+      const onFloor = state.agl < 0.15 && Math.abs(h.speed) < 0.5;
       state.stillFor = onFloor ? state.stillFor + dt : 0;
       if (state.stillFor > REARM_STILL && state.loadout.stations.some((s) => s.left < s.full)) {
         state.loadout = armLoadout(state.loadout.key);
@@ -604,7 +622,10 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
       quantity: w === 'gun' ? GUN.bursts[state.burst] : w === 'hydra' ? HYDRA.salvos[state.salvo] : 1,
       los: state.los, gunLimit: w === 'gun' && state.gunLimit, rocketAz: state.rocketAz, rocketOk: state.rocketOk,
       rocketAzLimit: HYDRA.az, laser: state.laser, loadout: state.loadout.name,
-      firing: burstLeft > 0 || salvoLeft > 0
+      firing: burstLeft > 0 || salvoLeft > 0,
+      // the flight (for the helmet display's speed, heights, heading, horizon and velocity vector) and the radar's picture
+      heli: cm.entities.helicopter, agl: state.agl ?? 0,
+      radar: radar?.readout() ?? null
     };
   }
 

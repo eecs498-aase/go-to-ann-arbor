@@ -40,6 +40,21 @@ const HYDRA = {
   life: 16
 };
 
+// The Longbow's fire-control radar (design.md 5.1, P2): where its radome sits on top of the mast, the sector the
+// ground mode scans, how far it sees and how long a scan takes
+const RADOME = [0, 4.45, 0]; // (on the Apache's mast, P5)
+const FCR = {
+  gtmSector: 90 * DEG, // the ground mode's sector, centred on the nose
+  gtmScan: 2.4, // s for one sweep across it
+  atmScan: 3.6, // s for the air mode's turn all the way round
+  reach: 8000, // m
+  stillReach: 3000, // m: stationary vehicles (parked cars) are only picked out this near
+  moving: 1.2, // m/s: faster than this a ground target is "moving"
+  candidates: 96, // the most targets weighed in one scan, nearest first (32 on the low tiers)
+  shown: 16, // the priority list's length
+  drop: 2 // scans a track lasts without being seen again
+};
+
 // What each store is: the weapon it holds, how many, and (for P3 on) what each missile is
 const STORES = {
   M230: { weapon: 'gun', count: GUN.rounds, name: 'M230 30 mm' },
@@ -88,4 +103,4 @@ function armLoadout(name = DEFAULT_LOADOUT) {
   return { name: L.name, key: LOADOUTS[name] ? name : DEFAULT_LOADOUT, stations };
 }
 
-export { GUN, HYDRA, STORES, HARDPOINTS, LOADOUTS, DEFAULT_LOADOUT, WEAPON_ORDER, WEAPON_READY, WEAPON_NAMES, armLoadout };
+export { GUN, HYDRA, RADOME, FCR, STORES, HARDPOINTS, LOADOUTS, DEFAULT_LOADOUT, WEAPON_ORDER, WEAPON_READY, WEAPON_NAMES, armLoadout };

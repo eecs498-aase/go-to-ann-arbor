@@ -120,6 +120,7 @@ import { buildFarCity } from './far-city.js';
 import { createFarArterials } from './far-traffic.js';
 import { createExplosions } from './explosions.js';
 import { createApacheWeapons } from './apache-weapons.js';
+import { createApacheRadar } from './apache-radar.js';
 import { createApacheHud } from './apache-hud.js';
 
 // the code and its data in (index.html says so on the loading screen when they don't come)
@@ -1257,13 +1258,15 @@ async function initApp() {
   const audioSystem = new CityAudioSystem({ controllerManager, trafficSystem, highwayTraffic, streetDetails }, {
     onStateChange: updateSoundButton
   });
-  // The Apache's weapons, their explosions and its helmet display (design.md P1: apache-weapons.js, explosions.js,
-  // apache-hud.js), on the first player's helicopter in a view that follows it, one view only (no split screen yet)
+  // The Apache's weapons, their explosions, its fire-control radar and its helmet display (design.md P1, P2:
+  // apache-weapons.js, explosions.js, apache-radar.js, apache-hud.js), on the first player's helicopter in a view that
+  // follows it, one view only (no split screen yet)
   const explosions = createExplosions(scene, { waterSplash, wallDebris, audio: audioSystem, listener: () => audioSystem.listener });
+  const apacheRadar = createApacheRadar({ cm: controllerManager, traffic: trafficSystem, parkedCars, planes: () => planesPart.made?.planes ?? null });
   const apacheWeapons = createApacheWeapons({ scene, cm: controllerManager, traffic: trafficSystem, explosions, audio: audioSystem,
     canvas: renderer.domElement, notice: (t, secs) => showNotice(t, secs),
     camera: () => (['chase', 'action', 'pov'].includes(cameraSystem.activePresetId) ? cameraSystem.camera : null),
-    enabled: () => !split.drawn && !mapSystem.isFullMapOpen });
+    enabled: () => !split.drawn && !mapSystem.isFullMapOpen, radar: apacheRadar });
   const apacheHud = createApacheHud();
   // a cone, drum or barricade the player runs into: a knock, a bang (road-work.js)
   roadWork.onHit = (it, speed, who) => {
@@ -3576,7 +3579,7 @@ async function initApp() {
     // the Apache's weapons aim along the view just set, then their rounds and explosions move on (design.md P1)
     apacheWeapons.update(dt);
     explosions.update(dt, cameraSystem.camera);
-    apacheHud.draw(apacheWeapons.readout(), !document.body.classList.contains('hud-minimized'));
+    apacheHud.draw(apacheWeapons.readout(), !document.body.classList.contains('hud-minimized'), cameraSystem.camera);
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);

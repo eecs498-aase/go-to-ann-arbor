@@ -1,6 +1,6 @@
 # AH-64D Apache Longbow — Design Document
 
-> Status: **approved; P1 built** (10 Dec 2026: gun, Hydra, explosions, minimal IHADSS on the existing helicopter). P2 onward to come.
+> Status: **approved; P1 and P2 built.** P1 (10 Dec 2026): gun, Hydra, explosions, minimal IHADSS. P2 (11 Dec): the FCR's scans, classes, priority list, mast-top line of sight, target symbols and a radar scope on the IHADSS, with its flight symbology. P3 (guided missiles) is not built; P4 to P6 to come.
 > Scope: replace the player's helicopter with an AH-64D Apache Longbow, carrying real-world weapons, the Longbow fire-control radar, flares, and explosion effects.
 
 ---
