@@ -151,6 +151,8 @@
   <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->
   <div class="hud hud-top-right">
     <div id="hud-toolbar" class="panel toolbar">
+      <button class="tool-btn" type="button" popovertarget="campus-hunt-panel">Campus Scavenger Hunt</button>
+      <button class="tool-btn" type="button" popovertarget="travel-options">Travel options</button>
       <div class="time-switch" role="group" aria-label="Atmosphere &amp; time of day">
         <button id="time-now" class="time-btn active" data-time="now" type="button" title="Now in Ann Arbor">
           <svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg><span class="seg-label">Now</span>
@@ -193,6 +195,26 @@
       </button>
     </div>
   </div>
+
+  <div id="travel-options" class="popover" popover aria-label="Transportation options">
+    <label class="pop-item"><input id="switch-here" type="checkbox" checked> Switch transportation here</label>
+    <p class="pop-sub">Bring the selected vehicle to you. Turn off to use the usual travel behavior.</p>
+  </div>
+  <section id="campus-hunt-panel" class="popover" popover aria-label="Campus Scavenger Hunt">
+    <h2>Campus Scavenger Hunt</h2>
+    <p id="hunt-status" role="status" aria-live="polite">Discover Michigan traditions. This draft has two stops. Explore by any mode, then collect each stamp on foot.</p>
+    <p id="hunt-clue"></p>
+    <ol id="hunt-hints"></ol>
+    <p id="hunt-stamps"></p>
+    <div class="hunt-actions">
+      <button id="hunt-start" type="button">Start hunt</button>
+      <button id="hunt-hint" type="button" hidden>Reveal next hint</button>
+      <button id="hunt-marker" type="button" hidden>Show destination on map</button>
+      <button id="hunt-collect" type="button" hidden disabled>Collect stamp</button>
+      <button id="hunt-restart" type="button" hidden>Restart hunt</button>
+    </div>
+    <p id="hunt-proximity"></p>
+  </section>
 
   <!-- Reset: everything back where a first play starts -->
   <div id="reset-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Reset game">

@@ -1829,3 +1829,16 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* Quest and transportation choices use native popovers on every screen size. */
+#campus-hunt-panel, #travel-options {
+  position: fixed; inset: auto; top: 80px; left: 12px;
+  width: min(380px, calc(100vw - 24px)); box-sizing: border-box;
+  max-height: calc(100dvh - 100px); overflow: auto; padding: 16px;
+}
+#campus-hunt-panel h2 { font-size: 18px; margin: 0 0 12px; }
+#campus-hunt-panel p, #campus-hunt-panel li { line-height: 1.5; }
+.hunt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.hunt-actions button { min-height: 44px; padding: 8px 12px; cursor: pointer; }
+.hunt-actions button:disabled { cursor: default; opacity: .5; }
+#travel-options input { margin-right: 8px; }

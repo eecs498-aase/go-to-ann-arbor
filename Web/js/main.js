@@ -43,6 +43,7 @@ import { gpuOnly, releaseUploaded, useRenderer } from './gpu-only.js';
 import { multiRange, setMultiRangeRenderer } from './multi-range.js';
 import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
+import { CampusHunt } from './campus-hunt.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
@@ -1872,6 +1873,13 @@ async function initApp() {
     // out of a car on the move or the helicopter in the air: on foot as F does it (thrown out, or a jump); into
     // something else, what was left goes on without them rather than stopping dead where it was
     const was = cm.activeMode, left = cm.getActiveEntity();
+    if (mode !== 'person' && document.getElementById('switch-here').checked) {
+      const { x, z } = left.position;
+      const heading = left.heading;
+      selectMode(mode);
+      cm.teleportActiveTo(x, z, heading, null, { exact: true });
+      return;
+    }
     const jump = was !== 'person' ? cm.exitJump() : null;
     if (jump && mode === 'person') { getInOrOut(); return; }
     const here = left.position, there = cm.entities[mode].position;
@@ -3059,6 +3067,7 @@ async function initApp() {
   });
 
   // Initialize the UI and chase camera around the restored player, or the default taxi on a first visit.
+  const campusHunt = new CampusHunt(controllerManager, mapSystem);
   selectMode(controllerManager.activeMode);
   // The HUD names what the player is holding, and changes as soon as they pick up something else.
   onInput((on) => {
@@ -3515,6 +3524,7 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    campusHunt.update();
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
