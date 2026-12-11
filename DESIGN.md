@@ -26,7 +26,7 @@ Each stop has three hints, revealed individually: a stronger thematic clue, an a
 
 ## Transportation addition
 
-Add a **Switch transportation here** toggle near the mode controls, enabled by default. When enabled, a user-initiated switch to a vehicle places that vehicle at the player's current location, preserves their heading, and resets movement so it starts stationary. Use the vehicle's normal resting height at that location. When disabled, preserve the existing behavior of switching to the selected vehicle at its existing location. Apply the preference consistently to mode buttons and keyboard/controller shortcuts. Returning to walking retains existing dismount behavior; automatic mode changes, such as being knocked off a bike, retain their existing behavior. No additional spawn-clearance, road-access, or terrain-suitability checks are required.
+Add a **Switch transportation here** toggle near the mode controls, enabled by default. When enabled, a user-initiated switch to a vehicle places that vehicle at the player's current location, preserves their heading, and resets movement so it starts stationary. Use the vehicle's normal resting height at that location. When disabled, preserve the existing travel behavior: take a nearby vehicle, or use the mode's designated starting viewpoint when it is distant. Apply the preference consistently to mode buttons and keyboard/controller shortcuts. Returning to walking retains existing dismount behavior; automatic mode changes, such as being knocked off a bike, retain their existing behavior. No additional spawn-clearance, road-access, or terrain-suitability checks are required.
 
 ## Implementation and scope
 
