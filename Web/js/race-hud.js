@@ -6,7 +6,8 @@ export const clock = (cs) => { const m = Math.floor(cs / 6000), s = Math.floor(c
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 export class RaceHud {
-  constructor({ onYes, onNo, onRestart, onExit, onReset }) {
+  constructor({ onYes, onNo, onRestart, onExit, onReset, onPick, onConfirm }) {
+    this.onPick = onPick; this.onConfirm = onConfirm;
     this.onYes = onYes; this.onNo = onNo; this.onRestart = onRestart; this.onExit = onExit; this.onReset = onReset;
     this.open = false;
     const p = this.prompt = el('div'); p.id = 'race-prompt';
@@ -45,7 +46,7 @@ export class RaceHud {
     this.no.addEventListener('click', () => this.answer(false));
     // Esc during a race does nothing (the pause menu is step 14): it is kept from the game's own Esc handling
     this.leave = (e) => {
-      if (this.finishOpen) return;
+      if (this.finishOpen || this.selectOpen) return; // (those menus take their own keys)
       if (e.code === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); }
       else if (e.code === 'KeyR') { e.stopImmediatePropagation(); e.preventDefault(); if (!e.repeat) this.onReset?.(); } // (not the radio)
     };
@@ -67,6 +68,29 @@ export class RaceHud {
       if (!e.repeat) this.choose(restart);
     };
     this.finishOpen = false;
+    // car select (design §4.2): the track, three car cards with their bars, the time of day, Start and Back
+    const sl = this.select = el('div'); sl.id = 'race-select';
+    this.sTitle = el('div', 'race-title'); this.sInfo = el('div', 'race-sinfo');
+    this.cardRow = el('div', 'race-cards'); this.timeRow = el('div', 'race-times');
+    const srow = el('div', 'race-row');
+    this.startBtn = el('button', 'race-yes', 'START  (Enter / A)'); this.startBtn.type = 'button';
+    this.backBtn = el('button', 'race-no', 'BACK  (Esc / B)'); this.backBtn.type = 'button';
+    srow.append(this.startBtn, this.backBtn);
+    this.sHint = el('div', 'race-shint', '◀ ▶  car      ▲ ▼  time of day');
+    sl.append(this.sTitle, this.sInfo, this.cardRow, this.timeRow, this.sHint, srow);
+    document.body.appendChild(sl);
+    this.startBtn.addEventListener('click', () => this.onConfirm?.(true));
+    this.backBtn.addEventListener('click', () => this.onConfirm?.(false));
+    this.selectOpen = false; this.cards = []; this.timeBtns = [];
+    this.sKeys = (e) => {
+      const c = e.code;
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'Enter', 'NumpadEnter', 'Escape'].includes(c)) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      if (e.repeat) return;
+      if (c === 'Enter' || c === 'NumpadEnter') this.onConfirm?.(true);
+      else if (c === 'Escape') this.onConfirm?.(false);
+      else this.onPick?.(c === 'ArrowLeft' || c === 'KeyA' ? 'car-' : c === 'ArrowRight' || c === 'KeyD' ? 'car+' : c === 'ArrowUp' || c === 'KeyW' ? 'time-' : 'time+');
+    };
     this.keys = (e) => {
       if (e.code !== 'Enter' && e.code !== 'NumpadEnter' && e.code !== 'Escape') return;
       e.stopImmediatePropagation(); e.preventDefault();
@@ -94,6 +118,36 @@ export class RaceHud {
     if (!this.open) return;
     this.hidePrompt();
     (yes ? this.onYes : this.onNo)?.();
+  }
+
+  // car select: `cars` [{ name, role, bars: [speed, grip, accel] 0..1 }], `times` [name]; the chosen ones marked
+  showSelect(track, laps, km, cars, times) {
+    if (this.selectOpen) return;
+    this.selectOpen = true;
+    this.sTitle.textContent = `${track.name.toUpperCase()}  ·  ${laps} ${laps === 1 ? 'LAP' : 'LAPS'}`;
+    this.sInfo.textContent = `${km.toFixed(1)} KM A LAP`;
+    this.cards = cars.map((c, i) => {
+      const b = el('button', 'race-card'); b.type = 'button';
+      b.append(el('div', 'race-cname', c.name.toUpperCase()), el('div', 'race-crole', c.role));
+      ['SPEED', 'GRIP', 'ACCEL'].forEach((n, k) => { const r = el('div', 'race-bar'); const f = el('i'); f.style.width = `${Math.round(c.bars[k] * 100)}%`; r.append(el('span', null, n), f); b.append(r); });
+      b.addEventListener('click', () => this.onPick?.(`car${i}`));
+      return b;
+    });
+    this.cardRow.replaceChildren(...this.cards);
+    this.timeBtns = times.map((t, i) => { const b = el('button', 'race-time-btn', t.toUpperCase()); b.type = 'button'; b.addEventListener('click', () => this.onPick?.(`time${i}`)); return b; });
+    this.timeRow.replaceChildren(...this.timeBtns);
+    this.select.classList.add('show');
+    window.addEventListener('keydown', this.sKeys, true);
+  }
+  markSelect(car, time) {
+    this.cards.forEach((c, i) => c.classList.toggle('sel', i === car));
+    this.timeBtns.forEach((b, i) => b.classList.toggle('sel', i === time));
+  }
+  hideSelect() {
+    if (!this.selectOpen) return;
+    this.selectOpen = false;
+    this.select.classList.remove('show');
+    window.removeEventListener('keydown', this.sKeys, true);
   }
 
   // the finish menu: the track, the race time, each lap
@@ -177,6 +231,8 @@ export class RaceHud {
   dispose() {
     this.hidePrompt();
     this.hideFinish();
+    this.hideSelect();
+    this.select.remove();
     this.setRacing(false);
     this.finish.remove();
     this.root.remove();

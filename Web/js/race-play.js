@@ -7,12 +7,16 @@ import { RACE_TRACKS, gateFrames, crossesGate } from './race-tracks.js';
 import { RaceFx } from './race-fx.js';
 import { RaceHud } from './race-hud.js';
 import { groundHeight } from './terrain.js';
-import { log, BUTTON } from '../lamp-game.js';
+import { CAR_HANDLING } from './controllers.js';
+import { log, save, load, BUTTON } from '../lamp-game.js';
 
 // the race car's paint: electric cyan, not the player's own maize (a race car left saved as theirs would be seen at once)
 const RACE_PAINT = 0x19d9ff;
 const FADE = 0.5; // s: to black and back, round the swaps
 
+// the three race cars (design §6) and the times of day to race in ('current' leaves the free-roam time as it is)
+const CARS = [{ kind: 'sports', name: 'Sports car', role: 'All-rounder' }, { kind: 'supercar', name: 'Supercar', role: 'Top speed' }, { kind: 'roadster', name: 'Roadster', role: 'Cornering' }];
+const TIMES = [{ id: 'current', name: 'Current' }, { id: 'midday', name: 'Day' }, { id: 'golden', name: 'Golden hour' }, { id: 'twilight', name: 'Dusk' }, { id: 'midnight', name: 'Night' }];
 const PENALTY = 2000; // ms added by a reset to the last checkpoint (design §13)
 const WRONG = 2.094, WRONG_FOR = 1.5; // rad (120°) and s: heading this far off the way to the next gate for this long is WRONG WAY
 const OFF = 80, OFF_FOR = 5; // m from the track's line and s: then a reset is offered
@@ -43,7 +47,9 @@ export class RacePlay {
     this.state = 'idle';
     this.fx = new RaceFx(scene, this.tracks);
     if (RACE_DEV.author) import('./race-author.js').then((m) => { this.author = m.startAuthor(cm); }); // (dev only)
-    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit(), onReset: () => this.reset() });
+    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit(), onReset: () => this.reset(), onPick: (w) => this.pick(w), onConfirm: (go) => (go ? this.confirm() : this.exit()) });
+    this.carIdx = 0; this.timeIdx = 0; this.savedTime = null; this.timeSet = false; this.orbit = 0; this.camHook = null;
+    this.cameraSystem = cameraSystem;
     this.saved = null; // free roam as it was when the race began (enter, leave)
     this.frozen = null; // the game's snapshot() from then: what a close mid-race saves, so the race car is never kept as theirs
     this.track = null; // the race on
@@ -121,9 +127,10 @@ export class RacePlay {
 
   // Exit: fade out, put free roam back, fade in at the circle
   exit() {
-    if (this.state !== 'grid' && this.state !== 'racing' && this.state !== 'finished') return;
+    if (this.state !== 'select' && this.state !== 'grid' && this.state !== 'racing' && this.state !== 'finished') return;
     log(`[race] exit ${this.track?.id}`);
     this.hud.hideFinish();
+    this.hud.hideSelect(); this.orbitOff();
     this.state = 'leaving';
     this.t = 0;
     this.hud.fade(true);
@@ -133,12 +140,13 @@ export class RacePlay {
   inRace(dt, pad) {
     this.t += dt;
     if (this.state === 'entering') {
-      if (this.t >= FADE + 0.05) { this.setup(); this.state = 'grid'; this.t = 0; this.hud.fade(false); this.onChange?.(); }
+      if (this.t >= FADE + 0.05) { this.setup(); this.state = 'select'; this.t = 0; this.hud.fade(false); this.openSelect(); this.onChange?.(); }
     } else if (this.state === 'leaving') {
       if (this.t >= FADE + 0.05) { this.restore(); this.state = 'ending'; this.t = 0; this.hud.fade(false); }
     } else if (this.state === 'ending') {
       if (this.t >= FADE) { this.state = 'idle'; this.t = 0; this.track = null; this.frozen = null; this.onChange?.(); }
     } else {
+      if (this.state === 'select') { if (pad) this.selectPad(pad); return; }
       if (this.state === 'grid') this.countdown(dt);
       else if (this.state === 'racing') { this.drive(dt); this.guide(dt, pad); }
       this.hud.showGuide(this.state === 'racing');
@@ -325,8 +333,6 @@ export class RacePlay {
     document.body.classList.add('racing');
     // (the car they are in, or the one they left: the sports car, race paint, on the line, whatever it was)
     if (cm.activeMode !== 'car') b.selectMode('car');
-    cm.restyleCar({ kind: 'sports', hex: RACE_PAINT, style: 0, nos: true });
-    car.leftEmpty = false;
     b.teleport(track.start.x, track.start.z, track.start.heading);
     car.speed = 0;
     this.hud.setRacing(true);
@@ -335,6 +341,76 @@ export class RacePlay {
     this.fx.buildGates(this.g, this.g.n - 1);
     this.fx.showGates(-1, -1, RACE_DEV.debug);
     cm.raceHold = true;
+    this.savedTime = b.timeId(); this.timeSet = false;
+    // (the car and time they chose here last, per track)
+    const mem = load('race')?.picks?.[track.id];
+    this.carIdx = Math.max(0, CARS.findIndex((c) => c.kind === mem?.car)); this.timeIdx = Math.max(0, TIMES.findIndex((t) => t.id === mem?.time));
+    this.restyle();
+    this.applyTime();
+  }
+
+  // the car on the line is the chosen one, in race paint, where the last one stood
+  restyle() {
+    const car = this.cm.entities.car;
+    this.cm.restyleCar({ kind: CARS[this.carIdx].kind, hex: RACE_PAINT, style: 0, nos: true });
+    car.leftEmpty = false; car.speed = 0;
+  }
+  applyTime() {
+    const t = TIMES[this.timeIdx];
+    if (t.id === 'current') { if (this.timeSet) { this.bridge.setTime(this.savedTime, 0.6); this.timeSet = false; } return; }
+    this.bridge.setTime(t.id, 0.6); this.timeSet = true;
+  }
+
+  // car select: three cards (bars from CAR_HANDLING, each against the best of the three) and the times, over the car on the
+  // line, which the camera slowly circles
+  openSelect() {
+    const best = (k) => Math.max(...CARS.map((c) => CAR_HANDLING[c.kind][k]));
+    const cars = CARS.map((c) => ({ name: c.name, role: c.role, bars: ['speed', 'grip', 'acceleration'].map((k) => CAR_HANDLING[c.kind][k] / best(k)) }));
+    const g = this.g, tr = this.track; let km = 0, px = tr.start.x, pz = tr.start.z;
+    for (let i = 0; i < g.n; i++) { km += Math.hypot(g.x[i] - px, g.z[i] - pz); px = g.x[i]; pz = g.z[i]; }
+    this.hud.showSelect(tr, this.lapsOf(tr), km / 1000, cars, TIMES.map((t) => t.name));
+    this.hud.markSelect(this.carIdx, this.timeIdx);
+    this.orbit = this.cm.entities.car.heading + 2.4;
+    this.camHook = this.camHook || ((dt, pos, look) => {
+      if (this.state !== 'select') return false;
+      const c = this.cm.entities.car.position;
+      this.orbit += dt * 0.35;
+      pos.set(c.x + Math.sin(this.orbit) * 6.5, c.y + 2.6, c.z + Math.cos(this.orbit) * 6.5);
+      look.set(c.x, c.y - 0.9, c.z); // (a little below the car, so it stands above the panel)
+      return 4;
+    });
+    this.cameraSystem.override = this.camHook;
+  }
+  orbitOff() {
+    if (this.camHook && this.cameraSystem.override === this.camHook) { this.cameraSystem.override = null; this.cameraSystem.followEntity = null; }
+  }
+  // a card or a time chosen: 'car-' 'car+' 'time-' 'time+' (keys) or 'car<i>' 'time<i>' (clicks)
+  pick(w) {
+    if (this.state !== 'select') return;
+    const wrapN = (i, n) => (i + n) % n;
+    let car = this.carIdx, time = this.timeIdx;
+    if (w === 'car-') car = wrapN(car - 1, CARS.length); else if (w === 'car+') car = wrapN(car + 1, CARS.length);
+    else if (w === 'time-') time = wrapN(time - 1, TIMES.length); else if (w === 'time+') time = wrapN(time + 1, TIMES.length);
+    else if (w.startsWith('car')) car = +w.slice(3); else if (w.startsWith('time')) time = +w.slice(4);
+    if (car !== this.carIdx) { this.carIdx = car; this.restyle(); }
+    if (time !== this.timeIdx) { this.timeIdx = time; this.applyTime(); }
+    this.hud.markSelect(this.carIdx, this.timeIdx);
+  }
+  selectPad(pad) {
+    const p = pad.pressed;
+    if (p & BUTTON.LEFT) this.pick('car-'); else if (p & BUTTON.RIGHT) this.pick('car+');
+    else if (p & BUTTON.UP) this.pick('time-'); else if (p & BUTTON.DOWN) this.pick('time+');
+    else if (p & BUTTON.A) this.confirm(); else if (p & BUTTON.B) this.exit();
+  }
+  // Start: the choices kept for this track, the camera back behind the car, the grid
+  confirm() {
+    if (this.state !== 'select') return;
+    const mem = load('race') || {};
+    (mem.picks ||= {})[this.track.id] = { car: CARS[this.carIdx].kind, time: TIMES[this.timeIdx].id };
+    save('race', mem);
+    this.hud.hideSelect(); this.orbitOff();
+    this.bridge.cameraReset('chase');
+    this.state = 'grid'; this.t = 0;
     this.count = 3.99; this.shownCount = -1;
     this.hud.showRace(true);
     this.readout(true);
@@ -346,6 +422,7 @@ export class RacePlay {
     if (!s) return;
     this.saved = null;
     document.body.classList.remove('racing');
+    this.hud.hideSelect();
     this.hud.setRacing(false);
     this.hud.showRace(false);
     this.hud.hideFinish();
@@ -353,6 +430,8 @@ export class RacePlay {
     cm.raceHold = false;
     b.npcs(false);
     b.parkedClear(null);
+    this.orbitOff();
+    if (this.timeSet) { b.setTime(this.savedTime, 0); this.timeSet = false; }
     // the car they had (a taken one or their own) in place of the race car, wherever it stood
     if (cm.activeMode !== 'car') b.selectMode('car');
     cm.restyleCar(s.look);

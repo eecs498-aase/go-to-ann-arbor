@@ -1251,6 +1251,8 @@ async function initApp() {
       railways.suspend?.(on);
       for (const g of [highwayTraffic.group, arterialTraffic.group, scootersPart.group, riverPeoplePart.group, animalsPart.group, planesPart.group]) if (g) g.visible = !on;
     },
+    timeId: () => document.querySelector('.time-btn.active')?.getAttribute('data-time') || 'now',
+    setTime: (id, secs) => selectTime(id, secs),
     parkedClear: (lines) => parkedCars.raceClear?.(lines),
     saveNow: () => savePlayerState(),
     snapshot: () => snapshot(),
