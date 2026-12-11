@@ -59,7 +59,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:33Z",
+        "processed_at": "2026-12-11T18:08:20Z",
         "raw_sha256": "11a40903c0b026df24af0b41485c1b121a93e38db3e3566c4e6244b0c6580ce5",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -193,7 +193,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:34Z",
+        "processed_at": "2026-12-11T18:08:21Z",
         "raw_sha256": "881d0253f42cf1c1cdf3e62f49f0624350deb694344569eb21e82b0b666c5bb0",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -326,7 +326,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:35Z",
+        "processed_at": "2026-12-11T18:08:22Z",
         "raw_sha256": "0d2fa970165f15173afeb42bedc06a4ed8955a6deb205456014f2def88eb586c",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -460,7 +460,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:36Z",
+        "processed_at": "2026-12-11T18:08:23Z",
         "raw_sha256": "a15d20e0a9c514d1d9abdabce262f2ac7fce895962bab73fa43a37cbde5aceb7",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -594,7 +594,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:37Z",
+        "processed_at": "2026-12-11T18:08:24Z",
         "raw_sha256": "c146a4762360af1fda2c4321e23facd3c891008071e1fee54efa4099e0848197",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -728,7 +728,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:38Z",
+        "processed_at": "2026-12-11T18:08:25Z",
         "raw_sha256": "d5e9c34eff64a2db44da1d12f0da4241dc47beaada655e6a61c46c107130e37d",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -862,7 +862,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:39Z",
+        "processed_at": "2026-12-11T18:08:25Z",
         "raw_sha256": "eaa67f3dfd480cffab609647b3dc2a857e32900d3950141e35f49d33c379f964",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -996,7 +996,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:39Z",
+        "processed_at": "2026-12-11T18:08:26Z",
         "raw_sha256": "f7b44e9e139124c0cfeb36becd84aadb2336b4fdacd806796d24194e5ac52bc9",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -1130,7 +1130,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:42Z",
+        "processed_at": "2026-12-11T18:08:30Z",
         "raw_sha256": "3397de2b20d3ffb271a4b4209f28e4a3f906cd81025bab85c9703e066a91c04a",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -1264,7 +1264,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:42Z",
+        "processed_at": "2026-12-11T18:08:30Z",
         "raw_sha256": "33b5d3f765d5d589e6e7dd03318b4e1c51e0a0cd7a6efcfb064518c78b88bf68",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -1398,7 +1398,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:42Z",
+        "processed_at": "2026-12-11T18:08:30Z",
         "raw_sha256": "301059e77d91e6e4ef54cac21822ab76ef61a061b69771fcc93d7ad43eaac6c4",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -1532,7 +1532,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:43Z",
+        "processed_at": "2026-12-11T18:08:30Z",
         "raw_sha256": "3ed2fa6fedfaf29b10cceb27d63ace3e35a4d5964b89ae06ff73c32ec7e5573b",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -1666,7 +1666,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:43Z",
+        "processed_at": "2026-12-11T18:08:31Z",
         "raw_sha256": "399059c6a2cbd3ca83e05117b8ed423c39f0b0d35ea8793e678dc7c70a91ff55",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -1800,7 +1800,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:43Z",
+        "processed_at": "2026-12-11T18:08:31Z",
         "raw_sha256": "66843f485f6e313ffbd7bb5bfcfbb515ef9e367638ff94902698253452311dda",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -1934,7 +1934,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:43Z",
+        "processed_at": "2026-12-11T18:08:31Z",
         "raw_sha256": "0559feb5e0b320e14a36aa713abc210b5a9a8ebe3eb546830cfdd52f7088da41",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -2075,7 +2075,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:43Z",
+        "processed_at": "2026-12-11T18:08:31Z",
         "raw_sha256": "acf5b87bcd66bf343e7f596febe05cd7b10bc622562a7503dcc5d35e2c5c679d",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -2216,7 +2216,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:43Z",
+        "processed_at": "2026-12-11T18:08:31Z",
         "raw_sha256": "a4d0bbdafb9411c40917e22023902142960aee46655cca91cf52302379e2f815",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -2357,7 +2357,7 @@
         "warnings": []
       },
       "processing": {
-        "processed_at": "2026-12-11T11:58:44Z",
+        "processed_at": "2026-12-11T18:08:31Z",
         "raw_sha256": "7a66151f5ddadbab2b345d04e93c57e18eb089888d3a7e16de42f7a30ca96005",
         "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
         "steps": [
@@ -2435,7 +2435,123 @@
         "mode": "RGBA"
       },
       "content_credentials": "Every image returned by gemini-nano-banana-3 carries a SynthID watermark and C2PA content credentials (per Google's docs, Dec 2026); no attribution is required. The shipped file is a processed derivative of the raw output (raw sha256 above): re-encoding does not carry the raw file's embedded C2PA manifest, and the SynthID pixel watermark was not verified after resizing."
+    },
+    "key-art": {
+      "id": "key-art",
+      "generation": {
+        "model": "gemini-nano-banana-3",
+        "model_version": "gemini-nano-banana-3",
+        "response_id": "oQUca-_yMKO-39IPz6zdgAg",
+        "sdk": {
+          "package": "google-genai",
+          "version": "3.9.0"
+        },
+        "http_options": {
+          "api_version": "v1beta",
+          "timeout": 300000
+        },
+        "request_config": {
+          "response_modalities": [
+            "TEXT",
+            "IMAGE"
+          ],
+          "image_config": {
+            "aspect_ratio": "16:9",
+            "image_size": "2K"
+          },
+          "manifest_background": "OPAQUE",
+          "note": "background field omitted for OPAQUE (model default)"
+        },
+        "prompt": "Cinematic key art poster for an original midnight street-race video game event. Low camera angle down a narrow brick-paved market street at night, warm amber string lights criss-crossing overhead between old red-brick two- and three-storey buildings with lit shop windows (a generic small Midwestern college-town market district, no recognisable real storefronts). Three sleek, unbranded modern sports cars race toward the camera side by side, headlights blazing, long amber and electric-cyan light trails streaking behind them, a few sparks off the road. In the middle of the street just ahead of the cars, a woman starter in a practical amber-and-black race jacket and jeans, seen from behind, both arms raised high holding two small black-and-white checkered flags. Spectators line both sidewalks behind amber-and-black barriers, some holding up phone lights, a red road flare glowing with rising smoke. Across the top, the title text exactly \"KERRYTOWN NIGHT RUN\" in a heavy bold condensed sans-serif, lantern amber (#FFB21E) with a subtle glow, and beneath it smaller text exactly \"MARKET TO THE RAILS\" in white. Colour palette: deep night blues and blacks, lantern amber, accents of electric cyan (#5FE6FF). Painterly-cinematic game key art, dramatic contrast, motion and depth, crisp readable title, no other text. Original artwork made for a video game: do not depict, imitate or reference any real brand, business, logo, trademark, mascot, product or real person. No watermark, no signature, no photo mockup, no extra text beyond what is specified above.",
+        "references": [],
+        "generated_at": "2026-12-11T14:16:21Z",
+        "attempts": 1,
+        "raw": {
+          "file": "Assets/Tools/night-run-assets/raw/key-art.jpg",
+          "sha256": "f2c5e6dbd57c0fc0ea3734c8033e6e54a49f738016dad5dc41fd6cd8dbf0fe0d",
+          "bytes": 3338872,
+          "mime_type": "image/jpeg",
+          "width": null,
+          "height": null,
+          "has_alpha": null,
+          "c2pa_manifest_chunk_found": null
+        },
+        "response": {
+          "images_in_response": 1,
+          "thought_parts_skipped": 0,
+          "text_parts": []
+        },
+        "usage": {
+          "prompt_token_count": 340,
+          "candidates_token_count": 1680,
+          "thoughts_token_count": 1980,
+          "total_token_count": 4000
+        },
+        "estimated_cost_usd": "0.0504",
+        "warnings": []
+      },
+      "processing": {
+        "processed_at": "2026-12-11T18:08:32Z",
+        "raw_sha256": "f2c5e6dbd57c0fc0ea3734c8033e6e54a49f738016dad5dc41fd6cd8dbf0fe0d",
+        "tool": "Assets/Tools/night-run-assets/nightrun_assets.py process",
+        "steps": [
+          {
+            "step": "load",
+            "file": "Assets/Tools/night-run-assets/raw/key-art.jpg",
+            "format": "JPEG",
+            "mode": "RGB",
+            "size": [
+              2720,
+              1530
+            ],
+            "sha256": "f2c5e6dbd57c0fc0ea3734c8033e6e54a49f738016dad5dc41fd6cd8dbf0fe0d"
+          },
+          {
+            "step": "convert",
+            "to": "RGB",
+            "from": "RGB"
+          },
+          {
+            "step": "crop_to_aspect",
+            "box": [
+              0,
+              0,
+              2720,
+              1530
+            ],
+            "aspect": "1600:900",
+            "anchor": "center"
+          },
+          {
+            "step": "resize",
+            "size": [
+              1600,
+              900
+            ],
+            "filter": "LANCZOS"
+          },
+          {
+            "step": "save",
+            "format": "JPEG",
+            "quality": 86,
+            "progressive": true,
+            "mode": "RGB",
+            "metadata": "none copied from raw (C2PA manifest, ICC and text chunks are not carried over)"
+          }
+        ],
+        "tile_check": null,
+        "warnings": []
+      },
+      "shipped": {
+        "file": "Web/assets/night-run/key-art.jpg",
+        "sha256": "24cf2e92e60b92104adb2af80d80e8ea305939cd12c4d537fab2fcfbf15fcb52",
+        "bytes": 399211,
+        "width": 1600,
+        "height": 900,
+        "mode": "RGB"
+      },
+      "content_credentials": "Every image returned by gemini-nano-banana-3 carries a SynthID watermark and C2PA content credentials (per Google's docs, Dec 2026); no attribution is required. The shipped file is a processed derivative of the raw output (raw sha256 above): re-encoding does not carry the raw file's embedded C2PA manifest, and the SynthID pixel watermark was not verified after resizing."
     }
   },
-  "updated_at": "2026-12-11T11:58:44Z"
+  "updated_at": "2026-12-11T18:08:32Z"
 }

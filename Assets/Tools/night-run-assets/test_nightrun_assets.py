@@ -189,8 +189,8 @@ print("THIRD_PARTY_MODULES=" + repr(bad))
                            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("THIRD_PARTY_MODULES=[]", r.stdout)
-        self.assertIn("requests this run:        18", r.stdout)
-        self.assertIn("total: $0.6384 USD", r.stdout)       # 16 x 0.0336 + 2 x 0.0504
+        self.assertIn("requests this run:        19", r.stdout)  # the whole manifest: the 18 selected and the key art
+        self.assertIn("total: $0.6888 USD", r.stdout)       # 16 x 0.0336 + 3 x 0.0504
         self.assertIn("requests this run:        1", r.stdout)
         self.assertIn("total: $0.0504 USD", r.stdout)
         self.assertIn("https://aistudio.google.com/docs/pricing", r.stdout)
@@ -200,7 +200,8 @@ print("THIRD_PARTY_MODULES=" + repr(bad))
 
     def test_manifest_has_all_assets(self):
         ids = [a["id"] for a in self.manifest["assets"]]
-        self.assertEqual(len(ids), 18)
+        self.assertEqual(len(ids), 19)
+        self.assertEqual([a["id"] for a in na.select_assets(self.manifest, None, "race")], ["key-art"])
         self.assertEqual([a["id"] for a in na.select_assets(self.manifest, None, "representative")], ["logo-board"])
         self.assertEqual(len(na.select_assets(self.manifest, None, "selected")), 18)
         for a in self.manifest["assets"]:
@@ -369,7 +370,7 @@ class TestProcessAndProvenance(Base):
         self.assertIn("seam MAD", out)
         pv = self.prov_json()
         st = self.state_json()["assets"]
-        for a in self.manifest["assets"]:
+        for a in na.select_assets(self.manifest, None, "selected"):
             f = self.out / Path(a["out"]).name
             with Image.open(f) as im:
                 self.assertEqual(list(im.size), a["target"], a["id"])
@@ -418,7 +419,7 @@ class TestProcessAndProvenance(Base):
     def test_process_skips_assets_without_raw(self):
         rc, out, err, _ = self.run_cli("process")
         self.assertEqual(rc, 0)
-        self.assertIn("Processed 0, skipped 18", out)
+        self.assertIn("Processed 0, skipped 19", out)
         self.assertFalse(self.out.exists() and any(self.out.glob("*.png")))
 
 

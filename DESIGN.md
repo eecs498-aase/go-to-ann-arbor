@@ -4,6 +4,105 @@
 for road rules during a run. Slice 1 is in draft PR #28; the gate-drawing fix after it is uncommitted. **Slice 2 (the
 ghost) is built and waiting for the owner's review,** uncommitted. Slice 3 is not started.
 
+## Event v4: a street race (2026-12-11; the owner: "AAA, surpass the base game, rivals, a starter, crowds")
+
+The time trial becomes a race. The Events menu has three entries:
+- **Night Run · Race:** you against five rivals.
+- **Night Run · Time Attack:** you against your ghost.
+- **Sprint · Time Attack.**
+
+Three modules were built in parallel by subagents, each to a written spec and each with its own Node tests. They
+were integrated and driven in real Chrome.
+
+**Rivals** (`night-run-ai.js`, pure; `night-run-rivals.js`, three.js):
+- **Drivers:** five fictional drivers (Vera Solano, Dante Rourke, Nyx Calloway, Kai Brennick, Mila Haverford) in
+  the game's own lofted car bodies (supercar, muscle, gt, coupe, roadster). Each has an original livery with race
+  numbers and stripes, neon underglow, brake and head lamps from the material state, nitrous flames, tyre smoke,
+  contact sparks, a name tag with a position chip, and a synthesized engine with Doppler.
+- **Simulation:**
+  - a racing line (smoothed, out-in-out within each street's width);
+  - a vehicle model from the controllers' specs (power falloff, drag, braking, a friction circle, bicycle-model yaw,
+    slip, nitrous);
+  - AI driving to curvature-based speed and braking points, with skill, aggression and seeded mistakes;
+  - slipstream, overtaking on an alternative line, and recovery when boxed in;
+  - oriented-box contact with impulse exchange between rivals and against the player's car (`pushCar`);
+  - mild rubber-banding.
+- **Tests:** 10. Solo laps are 61.0–62.4 s through the race's own gate rules; top speed on the Main Line 64–69 m/s;
+  corners 14–16 m/s. A full field never overlaps; the slipstream measurably helps; results are deterministic.
+- **Cost:** about 0.03 ms a frame and 36 draws.
+- **Grid:** you start in slot 2 (row 2, right lane). Each race draws a fresh seed, which shuffles the rest.
+- **Difficulty** (`pace: 1.1, chase: 1`, measured in Node against an even-paced phantom player). The field as first
+  tuned (61–62 s solo) let a gold-pace lap (56 s) win by 6.5 s, so the race was over at the first corner. Two
+  changes:
+  - `pace` scales every rival's power and grip.
+  - `chase` gives the cars behind a leading player up to 7% more pace.
+  Result: a 56 s lap now beats the best rival (57.7–58.7 s) by one to two seconds, and a 66 s lap finishes mid-field.
+  The original rubber band (help for those far behind the leader) stays.
+
+**The starter and the crowd** (`night-run-crowd.js`, `night-run-crowd-plan.js`):
+- **The starter:** a woman in an amber and black event jacket, on the game's own skinned rig (`PersonRig`). She
+  holds two fluttering checkered flags. Her authored poses: a flag up on 3, both up on 2, a pump on 1, the sweep at
+  GO, then side-on waving the field through. She dodges any car whose path will pass within 2 m of her and holds the
+  centre gap until the whole field has passed.
+- **The crowd:** 117 spectators on real sidewalks at the start and finish, the market and the Depot, at least 7 m
+  from the racing line. They clap, punch the air, wave and hop as cars pass; a quarter hold phone lights up, and
+  ten red flares burn and smoke.
+- **Cost:** 7 draws; about 0.35 ms a frame at the start; distance-based update rates. 14 tests.
+
+**Soundtrack and crowd audio** (`night-run-audio.js`):
+- an original 132 BPM drum-and-bass track in five sample-aligned 8-bar layers, its intensity driven by speed,
+  nitrous and the last section;
+- a riser whose impact lands on GO;
+- finish and new-best stingers, a crowd ambience loop and cheers (panned to where the crowd stands);
+- at most 8 voices; built in idle time after load (about 350 ms in total), never during a race. 20 tests.
+
+**Integration and presentation (night-run.js):**
+- **Race HUD:** your position big at the left, a live leaderboard with time gaps, "POSITION GAINED / LOST" banners,
+  and a finish card that becomes a podium filling in as the rivals cross the line.
+- **Countdown cinematic:** a race's first countdown is shot low from the line over the starter's shoulder, looking
+  back at the grid, then cuts to behind your car at "1". A swoop over the field was tried first and went through
+  the finish gantry.
+- **Key art:** the event's generated key art plays as a title card as the reveal starts.
+- **Night race grade** (`post-processing.js` LOOKS.race): bloom 0.30 → 0.55 with the threshold 1.15 → 0.92;
+  contrast 1.12; saturation 1.2; teal shadows; vignette 0.3. It blends in after the night sky.
+- **Streets "just rained" on** (wetness 0.62 → 0.86, visual only), so the lights stand in the reflections.
+- **Race camera stage** (`cameras.js` `raceFeel`): the view keeps opening past the game's everyday 67 mph cap, up to
+  about 150 mph, the nitrous kicks harder, and the road hums.
+- **Trails and underglow:** one-draw tail-light trails behind every car at speed, and amber underglow on your car.
+- **Fixes:** the chevron arrows point the right way (corners had the mirror flag backwards); ROAD CLOSED signs read
+  the right way round from both sides; a launch near the grid sets the car exactly on its slot (the teleport had been
+  avoiding the player's own driver).
+
+**Browser race (session 4), real Chrome, RTX 5060, autopilot at real pace.** You started 5th and finished **3rd of
+6** in 1:09.43:
+- positions through the lap: 5th → 4th at the Huron corner → 3rd on the Main Line → 4th braking for the Depot →
+  back to 3rd → two swaps on the climb;
+- podium: Vera Solano 1:01.40, Dante Rourke 1:05.38, You 1:09.43, Nyx Calloway 1:09.65 (0.22 s behind), Kai
+  Brennick 1:10.56, Mila Haverford 1:11.39. It filled in live as they crossed;
+- 0 traffic pops; course cleanup on exit; Time Attack hides the rivals and brings the ghost back;
+- the rivals add 36 draws and 0.02M triangles, the dressing 32 draws, out of 764 in view;
+- frame times in this WSL Chrome: countdown with the full field and crowd, 116 ms median; Time Attack, 100 ms; the
+  grid at night with no event, 350 ms median (this session ran slower overall). The event isn't the bottleneck here.
+
+**Browser races (sessions 5–8), after the fixes above:**
+- **Results** (the autopilot laps at about bronze pace):
+  - session 5: 5th in 1:10.86;
+  - session 7: 4th in 1:08.77, behind Mila Haverford's 1:00.14;
+  - session 8: 4th in 1:09.29, with Dante Rourke winning in 1:00.72.
+- **Grid:** the car sits exactly on its slot (120.0, −576.1). The board shows grid order (you 3rd or 4th) through
+  the countdown and the launch.
+- **Cleanup:** the course closes with 0 traffic on it and fully reopens on exit. Time Attack hides the rivals and
+  brings the ghost back.
+- **Frame times:** the countdown with the full field, crowd and starter runs at a median 83 ms; an empty grid at
+  night ran at 83–150 ms in the same sessions.
+- **Stall in session 6:** the page froze for 2 h 14 min mid-lap and then carried on. A Node stress test (30 seeds,
+  a player stopped sideways where it froze, 150 s each) found the slowest rival step was 3.5 ms. The rivals don't
+  hang, so the cause was the host or GPU (the kernel log has D3D12 `dxgkio_escape` errors).
+- **Rare three.js error:** the existing `_precompilationState` error appeared in 2 of these 5 sessions, always
+  before the event's own warm-up starts.
+
+---
+
 ## Event v3: "Kerrytown Night Run: Market to the Rails" (2026-12-11, owner gave full creative direction)
 
 **Direction.** An after-hours, closed-course street race that leaves from the Kerrytown market at midnight. It dives

@@ -1256,11 +1256,16 @@ async function initApp() {
     soundOn: () => audioSystem.enabled, traffic: trafficSystem, parked: parkedCars, roadWork, mapSystem: null,
     // the sky for the race: night, and back to the player's own after (selectTime, the toolbar's buttons with it)
     setTime: (id, secs) => selectTime(id, secs), timeNow: () => lightingSystem.activePresetId,
+    // the race's own grade over the night (post-processing.js LOOKS.race), and the sky's own look back after
+    grade: (race, secs) => colorGrade.applyPreset(race ? 'race' : lightingSystem.lookId, race ? null : lightingSystem.lookBlend, secs),
+    // what a race brings out for the first time (the rivals' cars), its shaders made in the background
+    warm: (meshes) => compileLater([meshes], { detached: true, what: 'the Night Run rivals' }),
     place: (x, z, heading) => { runPlacing = true; try { return teleportTo(x, z, heading); } finally { runPlacing = false; } },
     onChange: () => renderControlHints(controllerManager.activeMode) });
   // (found by the map's search under its menu name, at its grid; its button starts it rather than going there)
   TELEPORT_LOCATIONS.nightrun = { x: NIGHT_RUN_COURSE.grid.x, z: NIGHT_RUN_COURSE.grid.z, heading: NIGHT_RUN_COURSE.grid.heading };
   TELEPORT_LOCATIONS['nightrun-sprint'] = { ...TELEPORT_LOCATIONS.nightrun };
+  TELEPORT_LOCATIONS['nightrun-attack'] = { ...TELEPORT_LOCATIONS.nightrun };
   // the window's shape (stage.js): the camera as wide as the drawing, set again on each resize
   let stage = stageSize();
   cameraSystem.onResize(stage.w, stage.h, FILLS);
@@ -2972,7 +2977,7 @@ async function initApp() {
   // Kerrytown Night Run from the Teleport menu: into the car (the player's own sports car: whatever plain car they had is
   // left as Reset leaves it), then the run puts it on the grid and counts down. Not with two players, on a bus, or in
   // something that has its own way of being left (a train, a work machine, a special vehicle, a semi, a trailer)
-  function launchNightRun(id = 'full') {
+  function launchNightRun(id = 'full', mode = 'race') {
     const cm = controllerManager, car = cm.entities.car;
     if (split.on) { showNotice('Kerrytown Night Run is for one player', 3); return; }
     if (cm.entities.person.onBus) { showNotice('Get off the bus first', 2.5); return; }
@@ -2983,7 +2988,7 @@ async function initApp() {
     if (cm.activeMode !== 'car') travelBy('car');
     if (cm.activeMode !== 'car') return;
     if (cm.carLook.kind !== RUN_CAR.kind || cm.carLook.hex !== RUN_CAR.hex) { cm.restyleCar({ ...RUN_CAR }); log('[nightrun] into the sports car'); }
-    nightRun.launch(id);
+    nightRun.launch(id, mode);
   }
 
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
@@ -2997,7 +3002,9 @@ async function initApp() {
   teleportButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       const key = btn.getAttribute('data-teleport');
-      if (key === 'nightrun' || key === 'nightrun-sprint') { closePopovers(); launchNightRun(key === 'nightrun' ? 'full' : 'sprint'); return; }
+      // (the event's three: the race with rivals, the time attack against the ghost, the sprint)
+      const event = { nightrun: ['full', 'race'], 'nightrun-attack': ['full', 'attack'], 'nightrun-sprint': ['sprint', 'attack'] }[key];
+      if (event) { closePopovers(); launchNightRun(...event); return; }
       const loc = TELEPORT_LOCATIONS[key];
       if (loc) {
         // a place to arrive at on foot (the Cube, to push it)

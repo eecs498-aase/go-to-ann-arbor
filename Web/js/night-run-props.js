@@ -16,6 +16,7 @@
 // Its pictures are drawn here on canvases at first; the ones made offline for it (Assets/Tools/night-run-assets, listed
 // in assets/night-run/PROVENANCE.json) take their place as they load.
 import * as THREE from 'three/webgpu';
+import { attribute, vec3 } from 'three/tsl';
 import { asset, log } from '../lamp-game.js';
 import { corners, lapPoint, distToLine } from './night-run-course.js';
 
@@ -186,8 +187,8 @@ export class RaceDressing {
     const pic = (id, o = {}) => basic({ map: this.pics.get(id), transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, ...o });
     this.mats = {
       truss: basic({ color: 0x1c1c20 }), trussAmber: basic({ color: 0xffb21e }),
-      logo: pic('logo-board'), finish: pic('finish-banner'), chevron: pic('chevron'), closed: pic('closed-sign'),
-      wrap: basic({ map: this.pics.get('barrier-wrap') }), barricade: basic({ color: 0xf4f4f4 }), stripes: basic({ color: 0xff7a12 }),
+      logo: pic('logo-board'), finish: pic('finish-banner'), chevron: pic('chevron'), closed: pic('closed-sign', { side: THREE.FrontSide }),
+      wrap: basic({ map: this.pics.get('barrier-wrap') }), barricade: basic({ color: 0xb9b9b9 }), stripes: basic({ color: 0xff7a12 }),
       lamp: basic({ color: 0x3a2a08 }), lampOn: basic({ color: 0xffb21e }),
       red: basic({ color: 0x2a0606 }), redOn: basic({ color: 0xff2a1c }), greenOn: basic({ color: 0x2bff6a }),
       bulb: basic({ color: 0xffd49a }), wire: basic({ color: 0x111111 }),
@@ -358,7 +359,9 @@ export class RaceDressing {
       // chevrons on posts behind the wall, facing back up the street, arrows the way the lap turns (+ left: mirrored)
       for (let i = 0; i < 3; i++) {
         const o = (i - 1) * 2.6, x = cx + sx * o + fx * 0.9, z = cz + sz * o + fz * 0.9;
-        this.queueBoard(this.mats.chevron, x, this.ground(x, z) + 1.85, z, c.before + Math.PI, c.turn > 0 ? 1.6 : -1.6, 1.6);
+        // (the board faces back up the street, its +x to the driver's right: the picture's arrows point right, so a
+        // left turn (+) mirrors it)
+        this.queueBoard(this.mats.chevron, x, this.ground(x, z) + 1.85, z, c.before + Math.PI, c.turn > 0 ? -1.6 : 1.6, 1.6);
       }
     }
   }
@@ -391,7 +394,10 @@ export class RaceDressing {
       this.loose.push(it);
       if (i === 0 || i === n - 1) this.lamps.push({ item: it, oy: 1.42 });
     }
-    this.queueBoard(this.mats.closed, bx - fx * 0.3, this.ground(bx, bz) + 2.05, bz - fz * 0.3, b.heading + Math.PI, 2.3, 1.53);
+    // (two boards back to back, one-sided, so it reads the right way round from the course and from the street)
+    const gy = this.ground(bx, bz) + 2.05;
+    this.queueBoard(this.mats.closed, bx - fx * 0.32, gy, bz - fz * 0.32, b.heading + Math.PI, 2.3, 1.53);
+    this.queueBoard(this.mats.closed, bx - fx * 0.28, gy, bz - fz * 0.28, b.heading, 2.3, 1.53);
   }
 
   // string lights over N Fifth from Kerrytown past the market: wires across every 18 m, bulbs and their glow
@@ -588,7 +594,87 @@ export class RaceDressing {
     this.built.updateMatrixWorld(true);
   }
 
-  show(on) { this.group.visible = !!on; }
+  // Tail-light trails: two red ribbons behind every car going fast (the player's and the rivals'), fading along their
+  // length; one dynamic mesh for all of them. `cars`: [{ x, y, z, heading, speed, id }]
+  buildTrails() {
+    const T = this.trailN = 22, MAX = 14; // points per trail, trails at most (7 cars)
+    this.trails = new Map();
+    const g = new THREE.BufferGeometry();
+    this.trailPos = new Float32Array(MAX * T * 2 * 3);
+    this.trailAlpha = new Float32Array(MAX * T * 2);
+    const idx = [];
+    for (let t = 0; t < MAX; t++) for (let i = 0; i < T - 1; i++) {
+      const a = (t * T + i) * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(this.trailPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('alpha', new THREE.BufferAttribute(this.trailAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(idx);
+    this.trailGeo = g;
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    mat.colorNode = vec3(1.0, 0.08, 0.05).mul(attribute('alpha', 'float')).mul(1.6);
+    this.mats.trail = mat;
+    const m = new THREE.Mesh(g, mat);
+    m.name = 'tail-light trails'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 4;
+    this.group.add(m);
+    this.trailMesh = m;
+    this.trailMax = MAX;
+  }
+  updateTrails(cars, camera) {
+    if (!this.trailMesh) this.buildTrails();
+    const T = this.trailN, pos = this.trailPos, al = this.trailAlpha;
+    let slot = 0;
+    for (const c of cars) {
+      for (const side of [-1, 1]) {
+        if (slot >= this.trailMax) break;
+        const key = `${c.id}:${side}`;
+        let tr = this.trails.get(key);
+        if (!tr) { tr = { pts: [], fade: 0 }; this.trails.set(key, tr); }
+        const sn = Math.sin(c.heading), cs = Math.cos(c.heading), back = c.back ?? 2.25, half = c.lamp ?? 0.68;
+        const x = c.x - sn * back + cs * half * side, z = c.z - cs * back - sn * half * side, y = (c.y ?? 0) + 0.78;
+        tr.pts.unshift(x, y, z);
+        if (tr.pts.length > T * 3) tr.pts.length = T * 3;
+        tr.fade += ((Math.max(0, Math.min(1, ((c.speed || 0) - 18) / 22))) - tr.fade) * 0.15;
+        // a ribbon facing the camera along the points
+        const n = tr.pts.length / 3;
+        for (let i = 0; i < T; i++) {
+          const j = Math.min(i, n - 1) * 3;
+          const px = tr.pts[j], py = tr.pts[j + 1], pz = tr.pts[j + 2];
+          const k = Math.min(i + 1, n - 1) * 3, dx = tr.pts[k] - px, dz = tr.pts[k + 2] - pz, l = Math.hypot(dx, dz) || 1;
+          const w = 0.09 * (1 - i / T), ox = -dz / l * w, oz = dx / l * w;
+          const v = (slot * T + i) * 2;
+          pos.set([px + ox, py, pz + oz], v * 3); pos.set([px - ox, py, pz - oz], v * 3 + 3);
+          const a = tr.fade * (1 - i / (T - 1)) ** 1.6;
+          al[v] = al[v + 1] = a;
+        }
+        slot++;
+      }
+    }
+    for (let v = slot * T * 2; v < this.trailMax * T * 2; v++) al[v] = 0;
+    this.trailGeo.attributes.position.needsUpdate = true;
+    this.trailGeo.attributes.alpha.needsUpdate = true;
+    void camera;
+  }
+
+  // The player's car's underglow: lantern amber on the road under it, as the rivals carry their own colours
+  updateUnderglow(car) {
+    if (!this.glowCar) {
+      const m = new THREE.MeshBasicNodeMaterial({ map: this.pics.get('fx-glow'), color: 0xffb21e, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+      m.polygonOffset = true; m.polygonOffsetFactor = -6;
+      this.mats.underglow = m;
+      this.glowCar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m);
+      this.glowCar.name = 'player underglow'; this.glowCar.matrixAutoUpdate = false; this.glowCar.frustumCulled = false; this.glowCar.renderOrder = 2;
+      this.group.add(this.glowCar);
+    }
+    const g = this.glowCar, p = car.position;
+    g.position.set(p.x, this.ground(p.x, p.z) + 0.07, p.z);
+    g.rotation.set(0, car.heading, 0);
+    g.scale.set(3.6, 1, 6.4);
+    g.updateMatrix(); g.updateMatrixWorld(true);
+    this.mats.underglow.opacity = 0.75 + 0.15 * Math.sin(this.t * 3.1);
+  }
+
+  show(on) { this.group.visible = !!on; if (!on) this.trails?.clear(); }
 
   dispose() {
     this.clear();

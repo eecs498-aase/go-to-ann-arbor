@@ -17,7 +17,8 @@
   "prompt_suffix": "Original artwork made for a video game: do not depict, imitate or reference any real brand, business, logo, trademark, mascot, product or real person. No watermark, no signature, no photo mockup, no extra text beyond what is specified above.",
   "sets": {
     "representative": {"description": "One asset, to check the look and the pipeline before paying for the batch."},
-    "selected": {"description": "Every asset the event ships."}
+    "selected": {"description": "Every asset the event ships."},
+    "race": {"description": "Race-mode presentation: the event's key art (title card)."}
   },
   "assets": [
     {
@@ -256,6 +257,19 @@
       "target": [1024, 256],
       "tile": null,
       "sets": ["selected"],
+      "references": []
+    },
+    {
+      "id": "key-art",
+      "purpose": "Event title card: shown full screen for a moment as a race is launched, before the flyover reveal; the Events menu's look.",
+      "prompt": "Cinematic key art poster for an original midnight street-race video game event. Low camera angle down a narrow brick-paved market street at night, warm amber string lights criss-crossing overhead between old red-brick two- and three-storey buildings with lit shop windows (a generic small Midwestern college-town market district, no recognisable real storefronts). Three sleek, unbranded modern sports cars race toward the camera side by side, headlights blazing, long amber and electric-cyan light trails streaking behind them, a few sparks off the road. In the middle of the street just ahead of the cars, a woman starter in a practical amber-and-black race jacket and jeans, seen from behind, both arms raised high holding two small black-and-white checkered flags. Spectators line both sidewalks behind amber-and-black barriers, some holding up phone lights, a red road flare glowing with rising smoke. Across the top, the title text exactly \"KERRYTOWN NIGHT RUN\" in a heavy bold condensed sans-serif, lantern amber (#FFB21E) with a subtle glow, and beneath it smaller text exactly \"MARKET TO THE RAILS\" in white. Colour palette: deep night blues and blacks, lantern amber, accents of electric cyan (#5FE6FF). Painterly-cinematic game key art, dramatic contrast, motion and depth, crisp readable title, no other text.",
+      "aspect": "16:9",
+      "size": "2K",
+      "background": "OPAQUE",
+      "out": "Web/assets/night-run/key-art.jpg",
+      "target": [1600, 900],
+      "tile": null,
+      "sets": ["race"],
       "references": []
     }
   ]

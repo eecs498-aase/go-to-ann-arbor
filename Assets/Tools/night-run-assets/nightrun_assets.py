@@ -828,10 +828,16 @@ def process_one(asset: dict, raw_path: Path, out_path: Path) -> tuple[dict, list
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_name(out_path.name + ".tmp")
-    im.save(tmp, format="PNG", optimize=True)
+    if out_path.suffix.lower() in (".jpg", ".jpeg") and not transparent:
+        # an opaque picture (the key art): JPEG, a tenth of the PNG's size for a full-screen painting
+        im.convert("RGB").save(tmp, format="JPEG", quality=86, optimize=True, progressive=True)
+        save = {"step": "save", "format": "JPEG", "quality": 86, "progressive": True, "mode": "RGB"}
+    else:
+        im.save(tmp, format="PNG", optimize=True)
+        save = {"step": "save", "format": "PNG", "optimize": True, "mode": im.mode}
     os.replace(tmp, out_path)
-    steps.append({"step": "save", "format": "PNG", "optimize": True, "mode": im.mode,
-                  "metadata": "none copied from raw (C2PA manifest, ICC and text chunks are not carried over)"})
+    save["metadata"] = "none copied from raw (C2PA manifest, ICC and text chunks are not carried over)"
+    steps.append(save)
     with Image.open(out_path) as chk:
         shipped = {"file": show_path(out_path), "sha256": sha256_file(out_path), "bytes": out_path.stat().st_size,
                    "width": chk.width, "height": chk.height, "mode": chk.mode}

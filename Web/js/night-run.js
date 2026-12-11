@@ -21,6 +21,10 @@ import {
 import { groundHeight as groundAt } from './terrain.js';
 import { BODY_SPECS, buildCarGeometry } from './cars.js';
 import { RaceDressing } from './night-run-props.js';
+import { cityUniforms } from './tsl-materials.js';
+import { RaceAudio } from './night-run-audio.js';
+import { RaceCrowd } from './night-run-crowd.js';
+import { RivalField } from './night-run-rivals.js';
 
 // the car the run is driven in: the player's own (controllers.js OWN_CAR)
 export const RUN_CAR = { kind: 'sports', hex: 0xffcb05, style: 0, nos: true };
@@ -83,8 +87,8 @@ export class NightRun {
   // the run); `traffic`: its setEventRun (the run's driving off the police's record) and closeCourse; `parked`:
   // parked-cars.js (keepClear); `roadWork`: road-work.js (suspend); `setTime(id, seconds)` / `timeNow()`: the sky's
   // preset (main.js selectTime), night for the race and back after
-  constructor({ scene, cm, cameraSystem, notice, soundOn, onChange, place, traffic, parked, roadWork, mapSystem, setTime, timeNow }) {
-    Object.assign(this, { scene, cm, cameraSystem, notice, soundOn, onChange, place, traffic, parked, roadWork, mapSystem, setTime, timeNow });
+  constructor({ scene, cm, cameraSystem, notice, soundOn, onChange, place, traffic, parked, roadWork, mapSystem, setTime, timeNow, grade, warm }) {
+    Object.assign(this, { scene, cm, cameraSystem, notice, soundOn, onChange, place, traffic, parked, roadWork, mapSystem, setTime, timeNow, grade, warm });
     this.on = null; // the run in play (begin)
     this.course = NIGHT_RUN;
     this.clock = 0; // s, for the pulses and the split's time up
@@ -107,7 +111,24 @@ export class NightRun {
       void: sound.tone({ wave: 'saw', from: 220, to: 110, hold: 0.25, release: 0.15, volume: 0.45, name: 'night run void' })
     };
     this.build();
+    // the race's soundtrack, riser, stingers and crowd (night-run-audio.js): made in code, a piece at a time in the
+    // browser's idle moments some seconds after the city's up, so nothing is made during a race
+    this.audio = new RaceAudio({ soundOn, sound });
+    this.audioReady = false;
+    const idle = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 3000 }) : (f) => setTimeout(f, 200);
+    const step = () => { if (this.disposed) return; this.audioReady = this.audio.prepareStep(); if (!this.audioReady) idle(step); else log('[nightrun] the race music is ready'); };
+    this.audioTimer = setTimeout(() => idle(step), 25000);
     this.dressing = new RaceDressing({ scene, cm });
+    // the race's five rivals (night-run-rivals.js over night-run-ai.js): on the grid with the player in race mode
+    this.rivals = new RivalField({ scene, cm, cameraSystem, soundOn });
+    // the starter in the middle of Kingsley and the crowds along the course (night-run-crowd.js); their cheers go to
+    // the race's sound, panned by where they are from the camera
+    this.crowd = new RaceCrowd({ scene, ground: (x, z) => cm.getGroundHeight(x, z, 'car'), footGround: (x, z) => cm.getGroundHeight(x, z, 'person') });
+    this.crowd.onCheer = (k, x, z) => {
+      const cam = this.cameraSystem.camera, dx = x - cam.position.x, dz = z - cam.position.z;
+      _v.set(dx, 0, dz).applyQuaternion(cam.quaternion.clone().invert());
+      this.audio.cheer(Math.min(1, k), Math.max(-0.8, Math.min(0.8, _v.x / Math.max(20, Math.hypot(dx, dz)))));
+    };
     this.dressing.onHit = (it, speed) => { if (this.soundOn() && speed > 3) sound.play(this.sounds.knock, { volume: Math.min(0.8, 0.25 + speed * 0.015), pitch: 0.85 + Math.random() * 0.3 }); };
   }
 
@@ -166,6 +187,9 @@ export class NightRun {
     this.card = el('nightrun-card');
     this.tag = el('nightrun-tag', '<span></span><svg width="18" height="12" viewBox="0 0 18 12"><path d="M1 1h16L9 11z" fill="currentColor"/></svg>');
     this.rush = el('nightrun-rush');
+    // the event's title card, once, as a race is first launched (the key art made offline; nothing if it isn't there)
+    this.titleCard = el('nightrun-titlecard', '<img alt="" src="assets/night-run/key-art.jpg">');
+    this.titleCard.querySelector('img').onerror = () => this.titleCard.remove();
     this.labels = [];
   }
 
@@ -199,7 +223,7 @@ export class NightRun {
     const m = this.mats;
     return [m.postNext, m.postLater, m.postFinish, m.postFlash].map((mat) => new THREE.Mesh(this.postGeo.clone(), mat))
       .concat([m.bandNext, m.bandLater, m.bandFinish].map((mat) => new THREE.Mesh(this.bandGeo.clone(), mat)))
-      .concat([new THREE.Mesh(this.ghostGeo(RUN_CAR.kind).clone(), m.ghost)], this.dressing.toPrepare());
+      .concat([new THREE.Mesh(this.ghostGeo(RUN_CAR.kind).clone(), m.ghost)], this.dressing.toPrepare(), this.crowd.toPrepare());
   }
 
   get active() { return !!this.on; }
@@ -220,10 +244,13 @@ export class NightRun {
   }
 
   // From the Teleport menu (main.js has the player in the sports car by now): `id` 'full' or 'sprint'
-  launch(id = 'full') {
+  // `mode`: 'race' (the rivals on the grid with you) or 'attack' (you and your ghost)
+  launch(id = 'full', mode = 'race') {
     const course = COURSES[id] || NIGHT_RUN;
-    const changed = course !== this.course || !this.on;
+    mode = mode === 'race' && course.id === 'full' ? 'race' : 'attack';
+    const changed = course !== this.course || mode !== this.mode || !this.on;
     this.course = course;
+    this.mode = mode;
     this.begin('launch', changed);
   }
   // Y: from the grid again, whatever the run was doing
@@ -244,10 +271,19 @@ export class NightRun {
     // the course cleared first, so nothing parked on the grid pushes the car off it as it's put there
     this.traffic?.setEventRun?.(true);
     const shut = this.shutCourse(course);
+    // (the music, if the idle moments haven't made it yet: here, behind the reveal or the teleport, not in the race)
+    this.ensureAudio();
     this.place(G.x, G.z, G.heading);
     const car = cm.entities.car;
-    // (a first placing can land a few metres off, clear of where the car itself stood: once more puts it on the grid)
-    if (Math.hypot(car.position.x - G.x, car.position.z - G.z) > 1) this.place(G.x, G.z, G.heading);
+    // (the teleport keeps clear of the player's own driver, who stands where the car was: launched from near the grid
+    // it lands a few metres off; the course is clear, so the car is set on its slot exactly)
+    if (Math.hypot(car.position.x - G.x, car.position.z - G.z) > 0.5) {
+      car.position.set(G.x, cm.getGroundHeight(G.x, G.z, 'car'), G.z);
+      car.heading = G.heading;
+      cm.stopCar(car);
+      car.mesh.position.copy(car.position);
+      car.mesh.rotation.y = G.heading;
+    }
     // held where the teleport put it (clear of anything parked on the grid, controllers.js findTeleportPosition)
     const pin = { x: car.position.x, y: car.position.y, z: car.position.z, h: car.heading };
     // the player's own best, and the lap the ghost drives: their own, or with none of their own (or one with no
@@ -259,7 +295,9 @@ export class NightRun {
     this.revealed.add(course.id);
     this.on = { run: createRun(course), course, pin, own, best, record: !!best && best === record, was: null, newBest: false,
       goFor: 0, shown: '', gapShown: '', gt: 0, prog: best?.track ? trackProgress(best.track, course) : null, split: null,
-      finishGap: null, reveal, routeAt: -1, bannerFor: 0 };
+      finishGap: null, reveal, routeAt: -1, bannerFor: 0,
+      // a race's first countdown is shot from the line, over the starter's shoulder, back at the grid
+      introCam: this.mode === 'race' && why === 'launch' };
     if (best?.track) this.ghost.geometry = this.ghostGeo(best.car?.kind);
     if (fresh || !this.gates.length) this.buildGates(course);
     this.layOut();
@@ -270,11 +308,39 @@ export class NightRun {
     if (fresh || !this.dressing.built) this.dressing.build(course, shut?.barricades || [], course.gates);
     this.dressing.reset();
     this.dressing.show(true);
+    if (fresh || this.crowdCourse !== course.id) { this.crowd.build(course); this.crowdCourse = course.id; }
+    // the rivals: on the grid around the player (slot 2: the second row, the right lane) in a race, gone otherwise;
+    // their shaders made in the background while the reveal or the countdown runs
+    if (this.mode === 'race') {
+      // (pace 1.1 and the chase: a gold-pace lap beats the best of them by a second or two, a bronze one is mid-field;
+      // measured in Node against an even-paced phantom, DESIGN.md)
+      // a fresh draw for the grid and the drivers' mistakes every race
+      const first = !this.rivalsBuilt;
+      this.rivals.build(course, 2, { pace: 1.1, chase: 1 });
+      this.rivalsBuilt = true;
+      if (first) this.warm?.(this.rivals.toPrepare());
+      this.rivals.place();
+      this.rivals.show(true);
+    } else this.rivals.show(false);
+    this.on.mode = this.mode;
+    this.on.pos = 0;
+    this.on.boardAt = -1;
+    this.crowd.show(true);
+    this.crowdPhase = null;
     if (this.mapSystem) this.mapSystem.course = course.lap;
+    // the race's camera: the view keeps opening at speed past the everyday cap (cameras.js raceFeel)
+    this.cameraSystem.raceFeel = 1;
+    // the streets just rained on: the night's damp roads wetter, so the lights stand in them (looks only: the grip is
+    // the weather's, road-feel.js); back as they were after
+    this.wetBefore ??= cityUniforms.uRoadWetness.value;
     // the night comes down for the race (and the sky goes back as it was after)
     const now = this.timeNow?.();
     if (now && now !== 'midnight') { this.timeBefore ??= now; this.setTime?.('midnight', reveal ? 3 : 1.2); }
+    // and the race's grade over it (after the sky's, which sets its own)
+    this.grade?.(true, reveal ? 3 : 1.2);
+    this.graded = true;
     if (reveal) {
+      if (this.titleCard.isConnected) { this.titleCard.classList.remove('show'); void this.titleCard.offsetWidth; this.titleCard.classList.add('show'); }
       this.cameraHook ??= (dt, pos, look) => this.revealCamera(dt, pos, look);
       this.cameraSystem.override = this.cameraHook;
       this.showLabels(course);
@@ -347,6 +413,9 @@ export class NightRun {
     this.traffic?.setEventRun?.(false);
     this.openCourse();
     this.dressing.show(false);
+    this.crowd.setPhase('idle');
+    this.crowd.show(false);
+    this.rivals.show(false);
     this.group.visible = false;
     this.ghost.visible = false;
     this.hud.classList.remove('show');
@@ -354,11 +423,16 @@ export class NightRun {
     this.banner.classList.remove('show');
     this.rush.style.opacity = '0';
     this.tag.style.display = 'none';
+    this.posEl?.classList.remove('show'); this.boardEl?.classList.remove('show');
     this.hideLabels();
-    if (this.cameraSystem.override === this.cameraHook) { this.cameraSystem.override = null; this.cameraSystem.followEntity = null; }
+    if (this.cameraSystem.override === this.cameraHook || this.cameraSystem.override === this.introHook) { this.cameraSystem.override = null; this.cameraSystem.followEntity = null; }
     if (this.mapSystem) { this.mapSystem.course = null; if (this.mapSystem.waypoint?.nightRun) this.mapSystem.waypoint = null; }
+    this.cameraSystem.raceFeel = 0;
+    if (this.wetBefore !== undefined && this.wetBefore !== null) { cityUniforms.uRoadWetness.value = this.wetBefore; this.wetBefore = null; }
     if (this.timeBefore) { this.setTime?.(this.timeBefore, 2); this.timeBefore = null; }
+    if (this.graded) { this.grade?.(false, 2); this.graded = false; }
     if (words) this.notice(words, 3);
+    this.audio.stop(0.8);
     this.laidAt = -Infinity;
     log(`[nightrun] ended${reason ? ` (${reason})` : ''}`);
     this.onChange?.();
@@ -367,6 +441,7 @@ export class NightRun {
   // After the controllers' step (main.js frame): the run's rules on where the car is now
   update(dt) {
     this.clock += dt;
+    this.audio.update(dt);
     const o = this.on;
     // the last parked cars back once the car is well away from where the race ended (or another one starts)
     if (this.parkedLater && (o || Math.hypot(this.cm.entities.car.position.x - this.parkedLater.x, this.cm.entities.car.position.z - this.parkedLater.z) > 60)) {
@@ -388,9 +463,15 @@ export class NightRun {
       }
       this.drawLabels();
       this.draw(dt);
+      if (o.mode === 'race') this.stepRivals(dt, car);
+      this.updateCrowd(dt, [{ id: 'you', x: car.position.x, z: car.position.z, speed: 0, heading: car.heading }]);
       return;
     }
     if (o.run.phase === 'countdown' && inCar) this.hold(car, o.pin);
+    if (o.run.phase === 'countdown' && o.introCam && this.cameraSystem.override !== this.introHook) {
+      this.introHook ??= (dt2, pos, look) => this.introCamera(dt2, pos, look);
+      this.cameraSystem.override = this.introHook;
+    }
     const events = stepRun(o.run, { dt, x: car.position.x, y: car.position.y, z: car.position.z, heading: car.heading,
       inCar, wrecked: !!car.tumble }, course);
     for (const e of events) {
@@ -399,6 +480,8 @@ export class NightRun {
     }
     // the race's soft things in the car's way: they fly, it loses some speed to each
     if (inCar && o.run.phase !== 'countdown') car.speed *= this.dressing.strike(car);
+    // the rivals: their step, their contacts with the player's car (pushed apart, the speed traded)
+    if (o.mode === 'race') this.stepRivals(dt, car);
     o.goFor = Math.max(0, o.goFor - dt);
     o.bannerFor = Math.max(0, o.bannerFor - dt);
     if (!o.bannerFor) this.banner.classList.remove('show');
@@ -412,7 +495,95 @@ export class NightRun {
     this.rush.style.opacity = String(phase === 'running' ? Math.min(1, Math.max(0, (sp - RUSH_FROM) / (RUSH_FULL - RUSH_FROM))) * (nos ? 1 : 0.75) : 0);
     this.rush.classList.toggle('nos', !!nos);
     if (phase === 'running' && (o.routeAt < 0 || this.clock - o.routeAt > 0.5)) this.route();
+    // the music's drive: from the speed, the nitrous and how far into the lap (the last section hardest)
+    if (phase === 'running') {
+      const lapShare = o.run.s / course.lapLength;
+      this.audio.setIntensity(Math.min(1, 0.35 + 0.4 * Math.min(1, sp / 55) + (nos ? 0.2 : 0) + (lapShare > 0.78 ? 0.15 : 0)));
+      // the crowd where it stands: the start and finish, the market, the Depot's corner
+      let near = 0;
+      for (const [x, z] of [[130, -578], [208, -500], [100, -1050]]) near = Math.max(near, 1 - Math.hypot(car.position.x - x, car.position.z - z) / 140);
+      this.audio.crowd(near > 0, Math.max(0, near));
+    } else if (phase === 'countdown') this.audio.crowd(true, 0.9);
+    // (wetter streets once the night is in: the sky's own preset sets the wetness as it blends)
+    if (this.wetBefore !== null && this.wetBefore !== undefined) cityUniforms.uRoadWetness.value += (0.86 - cityUniforms.uRoadWetness.value) * Math.min(1, dt * 1.5);
+    // tail-light trails behind every car going fast (the rivals add theirs)
+    const trailCars = this.trailCars ||= [{ id: 'you' }];
+    trailCars.length = 1;
+    Object.assign(trailCars[0], { x: car.position.x, y: car.position.y, z: car.position.z, heading: car.heading, speed: Math.abs(car.speed || 0) });
+    if (o.mode === 'race') this.rivals.trailCars(trailCars);
+    this.dressing.updateTrails(trailCars, this.cameraSystem.camera);
+    this.dressing.updateUnderglow(car);
+    this.updateCrowd(dt, trailCars);
     this.draw(dt);
+  }
+
+  // the rivals' step: held on the grid until GO, then racing; contacts push the player's car
+  stepRivals(dt, car) {
+    const o = this.on;
+    const { contacts } = this.rivals.update(dt, car, o.run.s);
+    if (contacts?.length) {
+      this.rivals.pushCar(car, contacts);
+      const hard = contacts.reduce((m, c) => Math.max(m, Math.abs(c.impulse || 0)), 0);
+      if (hard > 2) { this.cm.jolt = Math.max(this.cm.jolt || 0, Math.min(1, hard / 12)); if (this.soundOn()) sound.play(this.sounds.knock, { volume: Math.min(0.9, 0.3 + hard * 0.05), pitch: 0.6 }); }
+    }
+    this.drawRace();
+  }
+
+  // The field's order. Before GO (and until the cars are past the line) it's the grid's, front to back: progress is
+  // measured from the line, and the cars behind it (the player's row 2) all read 0
+  order(run) {
+    const list = this.rivals.standings(run.s, run.phase === 'finished' ? run.time : null);
+    if (run.phase === 'countdown' || this.clock - (this.on.goAt ?? -99) < 2) {
+      const along = (e) => { const p = e.you ? this.cm.entities.car.position : e.rival; const h = this.on.course.grid.heading; return p.x * Math.sin(h) + p.z * Math.cos(h); };
+      list.sort((a, b) => along(b) - along(a));
+      list.forEach((e, k) => { e.pos = k + 1; });
+    }
+    return list;
+  }
+
+  // The race's order: the position big at the left, the field under it (gaps to the player), a position won or lost
+  // popped; on the finish card the field's order as they cross the line
+  drawRace() {
+    const o = this.on, run = o.run;
+    const list = this.order(run);
+    const me = list.findIndex((e) => e.you);
+    const pos = me + 1;
+    this.posEl ||= Object.assign(document.body.appendChild(document.createElement('div')), { className: 'nightrun-pos' });
+    this.boardEl ||= Object.assign(document.body.appendChild(document.createElement('ol')), { className: 'nightrun-board' });
+    // (not over the reveal's flyover: the race's order comes in with the grid)
+    this.posEl.classList.toggle('show', !(o.reveal > 0)); this.boardEl.classList.toggle('show', !(o.reveal > 0));
+    if (pos !== o.pos) {
+      if (o.pos && run.phase === 'running') {
+        const won = pos < o.pos;
+        this.showBanner(won ? 'Position gained' : 'Position lost', `P${pos}`, null);
+        if (won && this.soundOn()) sound.play(this.sounds.gate, { volume: 0.5, pitch: 1.25 });
+      }
+      o.pos = pos;
+      const th = pos === 1 ? 'st' : pos === 2 ? 'nd' : pos === 3 ? 'rd' : 'th';
+      this.posEl.innerHTML = `${pos}<sup>${th}</sup><small> / ${list.length}</small>`;
+      this.posEl.classList.remove('pop'); void this.posEl.offsetWidth; this.posEl.classList.add('pop');
+    }
+    if (this.clock - o.boardAt < 0.25) return;
+    o.boardAt = this.clock;
+    const mine = list[me], speed = Math.max(12, Math.abs(this.cm.entities.car.speed || 0));
+    this.boardEl.innerHTML = list.map((e, i) => {
+      const gap = e.you || run.phase === 'countdown' ? '' : e.finished ? formatTime(e.time) : mine?.finished ? 'racing' : `${e.s > mine.s ? '+' : '\u2212'}${(Math.abs(e.s - mine.s) / speed).toFixed(1)}s`;
+      return `<li class="${e.you ? 'you' : ''}${e.finished ? ' done' : ''}"><b>${i + 1}</b><span>${e.you ? 'You' : e.name}</span><i>${e.you && e.finished ? formatTime(e.time) : gap}</i></li>`;
+    }).join('');
+    // the finish card's order, kept up as the rest come in
+    if (run.phase === 'finished' && this.card.classList.contains('show')) {
+      const ol = this.card.querySelector('.nr-podium');
+      if (ol) ol.innerHTML = list.map((e, i) => `<li class="${e.you ? 'you' : ''}"><span>${i + 1}. ${e.you ? 'You' : e.name}</span><b>${e.finished ? formatTime(e.time) : '…'}</b><i></i></li>`).join('');
+    }
+  }
+
+  // the starter and the crowd: their phase from the run's, and every car near them
+  updateCrowd(dt, cars) {
+    const o = this.on, run = o.run;
+    const phase = o.reveal > 0 ? 'reveal' : run.phase === 'countdown' ? 'countdown' : run.phase === 'running' ? (o.goFor > 0.3 ? 'go' : 'running') : run.phase === 'finished' ? 'finished' : 'running';
+    const key = phase === 'countdown' ? `countdown${run.count}` : phase;
+    if (key !== this.crowdPhase) { this.crowdPhase = key; this.crowd.setPhase(phase, { count: run.count }); }
+    this.crowd.update(dt, cars, this.cameraSystem.camera);
   }
 
   // the car on the grid, still, through the countdown (revving the engine is theirs)
@@ -422,6 +593,30 @@ export class NightRun {
     this.cm.stopCar(car);
     car.mesh.position.copy(car.position);
     car.mesh.rotation.y = pin.h;
+  }
+
+  // The countdown from the line: low, just past the starter, looking back at the cars on the grid over her shoulder
+  // as she counts them down; at "1" a swoop back to behind the player's car for the launch
+  introCamera(dt, pos, look) {
+    const o = this.on;
+    if (!o || o.run.phase !== 'countdown' || !o.introCam) { if (o) o.introCam = false; return false; }
+    const t = 3 - o.run.cd;
+    const car = this.cm.entities.car.position, h = o.pin.h, fx = Math.sin(h), fz = Math.cos(h);
+    // at "1" a hard cut to behind the player's car (a swoop back over the field went through the finish gantry), held a
+    // moment so the chase camera takes over from there
+    if (t >= 2) {
+      if (t > 2.15) { o.introCam = false; this.cameraSystem.followEntity = null; return false; }
+      pos.set(car.x - fx * 7.5, car.y + 2.6, car.z - fz * 7.5);
+      look.set(car.x + fx * 12, car.y + 1, car.z + fz * 12);
+      return 1000;
+    }
+    const b = this.crowd.brain, f = o.course.finish, sx = b?.x ?? f.x + 3, sz = b?.z ?? f.z;
+    const g = this.cm.getGroundHeight(sx, sz, 'car');
+    // in front of her (down the road), a little to the side, at about eye height; a slow push in
+    const push = Math.min(1, t / 2);
+    pos.set(sx + fx * (6.5 - push * 1.8) - fz * 1.6, g + 1.55 - push * 0.2, sz + fz * (6.5 - push * 1.8) + fx * 1.6);
+    look.set(car.x - fx * 4, car.y + 1.1, car.z - fz * 4);
+    return t < 0.05 ? 1000 : 10;
   }
 
   // The reveal's camera: high over the middle of the course, turning slowly, the lap glowing on the streets; then
@@ -482,8 +677,12 @@ export class NightRun {
     const play = (s, volume = 0.8, pitch = 1) => { if (this.soundOn()) sound.play(this.sounds[s], { volume, pitch }); };
     const gate = (i) => (i < course.gates.length ? course.gates[i] : course.finish);
     switch (e.type) {
-      case 'count': play('count'); break;
-      case 'go': play('go'); o.goFor = 1.2; log('[nightrun] go'); break;
+      case 'count':
+        play('count');
+        // (the riser lands its impact on GO)
+        if (e.n === 3) { this.ensureAudio(); this.audio.countdown(run.cd); }
+        break;
+      case 'go': play('go'); o.goFor = 1.2; o.goAt = this.clock; this.audio.go(); this.audio.cheer(1, 0); if (o.mode === 'race') this.rivals.go(); log('[nightrun] go'); break;
       case 'gate': {
         // the split against the best's, the chime a step up ahead of it and down behind
         const d = o.best ? splitGap(o.best, e.i, e.t) : null;
@@ -516,6 +715,8 @@ export class NightRun {
         if (record) { this.keepBest(course, record); o.newBest = true; o.was = was; }
         o.medal = medalFor(course, e.t);
         play(o.newBest ? 'best' : 'finish');
+        this.audio.finish(o.newBest);
+        this.audio.cheer(1, 0);
         this.dressing.celebrate(o.newBest);
         this.showCard();
         log(`[nightrun] finish ${formatTime(e.t)} on ${course.name} (gates ${run.splits.map(formatTime).join(' ')})${o.medal ? ` · ${o.medal}` : ''}${o.newBest ? ` · new best${was ? `, was ${formatTime(was.t)}` : ''}, ghost ${run.track.length / 4} poses` : ` · best ${formatTime(was.t)} kept`}${o.finishGap !== null ? ` · ${formatGap(o.finishGap)} on ${o.record ? 'the course record' : 'the ghost'}${o.beatRecord ? ', beaten' : ''}` : ''}`);
@@ -524,6 +725,7 @@ export class NightRun {
       }
       case 'void':
         play('void', 0.6);
+        this.audio.stop(1.2);
         log(`[nightrun] void: ${e.reason} at ${formatTime(run.t)}${o.own ? `, best ${formatTime(o.own.t)} kept` : ''}`);
         this.route();
         break;
@@ -555,10 +757,18 @@ export class NightRun {
     };
     const medal = o.medal ? `<div class="medal ${o.medal}">${MEDAL[o.medal]}</div>` : `<div class="medal none">Bronze at ${formatTime(course.medals.bronze)}</div>`;
     const next = o.medal === 'gold' || !o.medal ? '' : `<p>${o.medal === 'bronze' ? 'Silver' : 'Gold'} at ${formatTime(o.medal === 'bronze' ? course.medals.silver : course.medals.gold)}</p>`;
-    const head = o.newBest ? (o.was ? 'New best' : 'First lap on the board') : 'Finish';
+    let head = o.newBest ? (o.was ? 'New best' : 'First lap on the board') : 'Finish';
+    // a race: the place first, and the field's order (filled in as they come in: drawRace)
+    let podium = '';
+    if (o.mode === 'race') {
+      const list = this.order(run), place = list.findIndex((e) => e.you) + 1;
+      head = place === 1 ? 'You win' : `${place}${place === 2 ? 'nd' : place === 3 ? 'rd' : 'th'} of ${list.length}`;
+      podium = `<ol class="nr-podium">${list.map((e, i) => `<li class="${e.you ? 'you' : ''}"><span>${i + 1}. ${e.you ? 'You' : e.name}</span><b>${e.finished ? formatTime(e.time) : '…'}</b><i></i></li>`).join('')}</ol>`;
+      log(`[nightrun] race over: ${head} in ${formatTime(run.time)}`);
+    }
     const against = ref ? `against ${o.record ? 'the course record' : 'your best'} ${formatTime(ref.t)}` : 'your ghost is set: race it with Y';
     this.card.innerHTML = `<div class="nr-card-top"><small>${course.name}</small><h2>${head}</h2><div class="nr-time">${formatTime(run.time)}</div>${medal}${next}<p class="nr-against">${against}</p></div>
-      <ol>${course.gates.map((g, i) => row(g.name, run.splits[i], i)).join('')}${row('Finish', run.time, course.gates.length)}</ol>
+      ${podium || `<ol>${course.gates.map((g, i) => row(g.name, run.splits[i], i)).join('')}${row('Finish', run.time, course.gates.length)}</ol>`}
       <div class="nr-keys"><span><kbd>Y</kbd> Race again</span><span><kbd>F</kbd> Exit</span></div>`;
     this.card.classList.add('show');
   }
@@ -614,7 +824,8 @@ export class NightRun {
   // car (two bodies in one place read as neither), coming in as they part
   drawGhost() {
     const o = this.on, gh = this.ghost;
-    const view = o.run.phase === 'void' || o.reveal > 0 ? null : ghostView(o.best, o.gt, this.ghostView);
+    // (in a race the rivals are who's raced: no ghost)
+    const view = o.run.phase === 'void' || o.reveal > 0 || o.mode === 'race' ? null : ghostView(o.best, o.gt, this.ghostView);
     const car = this.cm.entities.car.position;
     const opacity = view?.show ? GHOST_OPACITY * view.opacity * ghostNearFade(Math.hypot(view.x - car.x, view.z - car.z)) : 0;
     if (opacity < 0.01) { gh.visible = false; return; }
@@ -645,7 +856,8 @@ export class NightRun {
   drawGap() {
     const o = this.on, run = o.run;
     let d = null, word = '', size = 'live';
-    if (run.phase === 'finished' && o.finishGap !== null) { d = o.finishGap; size = 'split'; }
+    if (o.mode === 'race') { /* (the race's own order is at the left: no chip against a ghost) */ }
+    else if (run.phase === 'finished' && o.finishGap !== null) { d = o.finishGap; size = 'split'; }
     else if (run.phase === 'running' && o.split && this.clock < o.split.until) { d = o.split.d; size = 'split'; word = o.split.label; }
     else if (run.phase === 'running') d = liveGap(run, o.prog);
     const kind = d === null ? 'none' : side(d);
@@ -673,7 +885,8 @@ export class NightRun {
       info = `${course.sections.map((s) => s.name).join(' · ')}  —  any key to skip`;
     } else if (run.phase === 'countdown') {
       clock = String(Math.max(1, Math.ceil(run.cd - 1e-9)));
-      info = !o.best ? 'Get ready · Finish a clean lap to set a ghost' : !o.best.track ? `Get ready · ${best}`
+      info = o.mode === 'race' ? `Get ready · ${(this.rivals.standings?.(0) || []).length || 6} cars · Beat the field${o.own ? ` · Best ${formatTime(o.own.t)}` : ''}`
+        : !o.best ? 'Get ready · Finish a clean lap to set a ghost' : !o.best.track ? `Get ready · ${best}`
         : o.record ? `Get ready · Chase the course record, ${formatTime(o.best.t)}` : `Get ready · Chase your ${formatTime(o.best.t)}`;
     } else if (run.phase === 'running') {
       clock = o.goFor > 0.5 ? 'GO' : formatTime(run.t);
@@ -699,8 +912,17 @@ export class NightRun {
     this.elInfo.textContent = info;
   }
 
+  // (a race started before the idle moments made the music: what's left of it now)
+  ensureAudio() { while (!this.audioReady) this.audioReady = this.audio.prepareStep(); }
+
   dispose() {
+    this.disposed = true;
+    clearTimeout(this.audioTimer);
+    this.audio.dispose();
     this.quit(null);
+    this.crowd.dispose();
+    this.rivals.dispose();
+    this.posEl?.remove(); this.boardEl?.remove();
     this.group.removeFromParent();
     this.postGeo.dispose();
     this.barGeo.dispose();
