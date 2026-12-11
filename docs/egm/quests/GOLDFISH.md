@@ -784,7 +784,7 @@ Validation trace for `docs/designs/quests.md`. Reviewer reports live in sibling 
 - **readiness verdict:** NOT-READY, 5 questions. C asked about drawing a current frame before capture; capture invalidation/timeout state; completion to next-quest transition; cycle-last ID persistence; and the difference between missing `toBlob` at initialization and a per-capture failure.
 - **convergence:** A/C independently asked about initial quest draw and completion transitions. B/C independently questioned render/capture synchronization and the effect of pending capture failure. A/B/C all agreed the overall feature and its code boundaries are understandable.
 - **contract note:** reviewers were fresh and barred from `docs/egm/`, but the task messages directed them to follow role prompts from the skill rather than including the skill's full verbatim preamble and role text. This deviation is recorded; no review output was passed to another reviewer.
-- **human_review_gate:** pending
+- **human_review_gate:** passed
 - **readiness:** ready
 
 ### Round 5 disposition: post-review edits approved by user
