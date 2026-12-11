@@ -1556,7 +1556,8 @@ class CityMapSystem {
           leg.splice(end === 0 ? 1 : -2, 1);
         }
       }
-      // A parking lot can have an off-street approach beyond its last junction.
+      // Follow the clear path between the street graph and a curbside or parking lot stop.
+      if (stop.departure) points.push(...stop.departure);
       if (stop.approach && leg.length > 2 && Math.hypot(from.x - stop.x, from.z - stop.z) > 125) {
         leg.splice(-1, 0, ...stop.approach);
       }

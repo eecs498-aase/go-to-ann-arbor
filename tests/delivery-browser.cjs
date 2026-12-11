@@ -224,22 +224,22 @@ const { join } = require('node:path');
       await active(); await page.reload(); await loaded();
       assert.equal(await result.textContent(), ''); assert.match(await action.textContent(), /Start delivery/);
     });
-    if (process.env.DELIVERY_TEST_TRAVERSE === '1') await check('continuous walking deliveries and a return to the pickup', async () => {
+    if (process.env.DELIVERY_TEST_TRAVERSE === '1') await check('five continuous round trips and a new delivery cycle', async () => {
       await page.evaluate(() => window.__missionTest.resetGame());
       await page.keyboard.press('f');
       await page.waitForFunction(() => window.__missionTest.cm.activeMode === 'person');
       // Fast-forward the actual walking controller using fixed simulation steps between browser frames.
       // The game owns translation, terrain, and collisions. Only steering and forward input are supplied.
-      const walk = async stop => {
+      const walk = async (stop, screenshot) => {
         await page.locator('[data-delivery="find"]').click();
         const route = await page.evaluate(() => window.__missionTest.map.deliveryRoute.slice(1));
         assert.deepEqual(route.at(-1), { x: stop.x, z: stop.z });
-        if (stop === pickup) {
+        if (screenshot) {
           await page.waitForTimeout(500);
-          const leg = route[0].x < 0 ? 'spawn' : 'return';
-          await page.screenshot({ path: join(output, leg + '-route.png') });
+          await page.screenshot({ path: join(output, screenshot + '-route.png') });
         }
-        await page.locator('#close-fullmap-btn').click();
+        await page.keyboard.press('Escape');
+        await page.locator('#delivery-panel').waitFor({ state: 'visible', timeout: 5000 });
         let next = 0;
         const deadline = Date.now() + 120000;
         while (next < route.length) {
@@ -251,7 +251,9 @@ const { join } = require('node:path');
             try {
               for (let i = 0; i < 600 && next < route.length; i++) {
                 const target = route[next], dx = target.x - e.position.x, dz = target.z - e.position.z;
-                if (Math.hypot(dx, dz) < 4) { next++; continue; }
+                // Stop in the travel lane within the 12 m zone, without walking into curbside parking.
+                const tolerance = next === route.length - 1 ? 9 : 1.5;
+                if (Math.hypot(dx, dz) < tolerance) { next++; continue; }
                 e.heading = Math.atan2(dx, dz); cm.updatePerson(dt);
               }
             } finally { cm.resetInput(); }
@@ -269,10 +271,9 @@ const { join } = require('node:path');
         });
         assert.equal(await action.isEnabled(), true, 'Stopped at ' + stop.name);
       };
-      await walk(pickup);
+      await walk(pickup, 'spawn');
       console.log('Reached pickup from the starting car on Main Street');
       for (const [i, stop] of destinations.entries()) {
-        if (i > 1) await place(pickup.x, pickup.z, 'person');
         await action.click(); assert.equal(await objective.textContent(), 'Deliver to ' + stop.name);
         await walk(stop);
         if (i === 0) {
@@ -284,8 +285,11 @@ const { join } = require('node:path');
         assert.ok((await result.textContent()).includes('Delivered to ' + stop.name));
         console.log('Completed continuous trip to', stop.name);
         await action.click();
-        if (i === 0) await walk(pickup);
+        await walk(pickup, 'return-' + stop.id);
+        console.log('Returned to pickup from', stop.name);
       }
+      await page.keyboard.press('p');
+      assert.equal(await objective.textContent(), 'Deliver to ' + library.name);
     });
     await check('disposing the feature removes its panel and world marker', async () => {
       await page.evaluate(() => window.__missionTest.delivery.dispose());

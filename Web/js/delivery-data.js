@@ -17,6 +17,8 @@ export const DELIVERY_DESTINATIONS = Object.freeze([
   }),
   Object.freeze({
     id: 'rackham', name: 'Rackham Building', x: 839, z: -86, radius: 12,
+    // Stay on Washington until alongside the handoff, clear of the parking lane.
+    approach: [{ x: 845, z: -79 }],
     order: 'A study group is sharing a veggie pizza.',
     directions: 'Meet the group on East Washington Street by Rackham’s south entrance.'
   }),
@@ -28,24 +30,36 @@ export const DELIVERY_DESTINATIONS = Object.freeze([
   Object.freeze({
     id: 'gallup-park', name: 'Gallup Park', x: 3868, z: 281, radius: 12,
     // The street graph ends on Fuller. Follow the clearing between the trees into the lot.
-    approach: [{ x: 3889, z: 211 }, { x: 3880, z: 229 }, { x: 3870, z: 257 }],
+    approach: [
+      { x: 3897, z: 177 }, { x: 3889, z: 211 }, { x: 3880, z: 229 },
+      { x: 3888, z: 243 }, { x: 3870, z: 257 }
+    ],
     order: 'A picnic group is waiting for a margherita pizza.',
     directions: 'Take Geddes east and cross the river at Huron Parkway. Meet at the entrance to the lot west of the canoe livery, off Fuller Road.'
   })
 ]);
 
-// Use the existing street graph between these intersections. Packard and the block
-// east of Church on South University have roadworks across the usual GPS path.
+// Route through Church and Observatory to avoid the South University roadworks
+// on the way to Geddes and Huron Parkway in either direction.
+const gallupVia = [
+  { x: 1136, z: 245 }, { x: 1433, z: 238 },
+  { x: 1838, z: 422 }, { x: 4090, z: 229 }
+];
+
 export function deliveryStops(from, target) {
-  if (target.id === DELIVERY_PICKUP.id && Math.hypot(from.x + 23, from.z - 228) < 120) {
-    return [{ x: 627.8, z: 200.8 }, target]; // William at State
+  if (target.id === DELIVERY_PICKUP.id) {
+    if (Math.hypot(from.x + 23, from.z - 228) < 120) {
+      return [{ x: 627.8, z: 200.8 }, target]; // William at State avoids the Packard closure
+    }
+    const origin = DELIVERY_DESTINATIONS.find(d => d.approach && Math.hypot(from.x - d.x, from.z - d.z) <= d.radius);
+    if (origin) {
+      const stops = origin.id === 'gallup-park' ? [...gallupVia].reverse().concat(target) : [target];
+      stops[0] = { ...stops[0], departure: [...origin.approach].reverse() };
+      return stops;
+    }
   }
   if (target.id === 'gallup-park' && Math.hypot(from.x - DELIVERY_PICKUP.x, from.z - DELIVERY_PICKUP.z) < 100) {
-    return [
-      { x: 1136, z: 245 }, { x: 1433, z: 238 }, // Church to Observatory
-      { x: 1838, z: 422 }, { x: 4090, z: 229 }, // Geddes to Huron Parkway
-      target
-    ];
+    return [...gallupVia, target];
   }
   return [target];
 }
