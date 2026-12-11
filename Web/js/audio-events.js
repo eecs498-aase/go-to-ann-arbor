@@ -775,6 +775,57 @@ function exhaustPop(ctx, seed, rowdy) {
   }, 0.7);
 }
 
+// The Apache's M230 chain gun (apache-weapons.js), one round: a hard crack at the muzzle over a deep, short thump of
+// the 30 mm's blast, the chain's mechanism a faint rattle after it
+function gunShot(ctx, seed) {
+  const random = randomSource(seed);
+  const rate = ctx.sampleRate, lo = 1 - Math.exp(-TAU * 180 / rate), mid = 1 - Math.exp(-TAU * 1400 / rate);
+  const thump = 62 + random() * 10;
+  let a = 0, b = 0;
+  return makeBuffer(ctx, 0.26, (t) => {
+    const noise = random() * 2 - 1;
+    a += (noise - a) * lo; b += (noise - b) * mid;
+    const crack = (1 - Math.exp(-t * 12000)) * Math.exp(-t * 140);
+    const blast = Math.sin(TAU * thump * t * (1 - t * 0.8)) * Math.exp(-t * 22) * (1 - Math.exp(-t * 900));
+    const rattle = t > 0.05 ? (b - a) * Math.exp(-(t - 0.05) * 60) * 0.25 : 0;
+    return crack * (noise * 0.55 + b * 0.8) + a * Math.exp(-t * 18) * 2.2 + blast * 0.9 + rattle;
+  }, 0.75);
+}
+
+// A Hydra rocket (or a missile) leaving its tube: the motor's roar lighting with a bang, a broad rushing noise falling
+// away over a second as it goes downrange, crackling as it burns
+function rocketMotor(ctx, seed) {
+  const random = randomSource(seed);
+  const rate = ctx.sampleRate, lo = 1 - Math.exp(-TAU * 260 / rate), hi = 1 - Math.exp(-TAU * 3200 / rate);
+  let a = 0, b = 0;
+  return makeBuffer(ctx, 1.5, (t) => {
+    const noise = random() * 2 - 1;
+    a += (noise - a) * lo; b += (noise - b) * hi;
+    const ignite = (1 - Math.exp(-t * 4000)) * Math.exp(-t * 45);
+    const roar = Math.min(1, t / 0.025) * Math.exp(-t * 2.4);
+    const crackle = random() < 0.012 ? (random() * 2 - 1) * 2.5 : 0;
+    return ignite * (noise + a * 2) + (b - a * 0.4) * roar * 1.2 + crackle * roar * 0.5 + a * roar * 0.8;
+  }, 0.7);
+}
+
+// An explosion: the blast's crack, then a deep rolling rumble that dies away, with debris and the fireball's crackle in
+// it. `long` (s): how long the rumble rolls on, short for a 30 mm round's burst and long for a missile's
+function explosionBoom(ctx, seed, long) {
+  const random = randomSource(seed);
+  const rate = ctx.sampleRate, deep = 1 - Math.exp(-TAU * 70 / rate), lo = 1 - Math.exp(-TAU * 240 / rate), hi = 1 - Math.exp(-TAU * 2600 / rate);
+  let d = 0, a = 0, b = 0;
+  const rolls = Array.from({ length: 5 }, () => ({ t: 0.08 + random() * long * 0.5, g: 0.3 + random() * 0.5 }));
+  return makeBuffer(ctx, long + 0.2, (t) => {
+    const noise = random() * 2 - 1;
+    d += (noise - d) * deep; a += (noise - a) * lo; b += (noise - b) * hi;
+    const crack = (1 - Math.exp(-t * 9000)) * Math.exp(-t * 55);
+    let rumble = (1 - Math.exp(-t * 60)) * Math.exp(-t * 3.2 / long);
+    for (const r of rolls) if (t > r.t) rumble += Math.exp(-(t - r.t) * 6 / long) * r.g * (1 - Math.exp(-(t - r.t) * 40));
+    const crackle = random() < 0.02 ? (random() * 2 - 1) * Math.exp(-t * 2.5 / long) : 0;
+    return crack * (noise * 0.9 + b) + d * rumble * 7 + a * rumble * 1.6 + crackle * 0.6;
+  }, 0.85);
+}
+
 function lazy(target, key, build) {
   Object.defineProperty(target, key, {
     configurable: true, enumerable: true,
@@ -823,6 +874,10 @@ export function createEventResources(ctx, resources) {
   lazy(out, 'arc', () => [arcPop(ctx, 2501), arcPop(ctx, 2502), arcPop(ctx, 2503)]);
   lazy(out, 'vent', () => ventHiss(ctx, 2601));
   lazy(out, 'fence', () => [fenceCrack(ctx, 2701), fenceCrack(ctx, 2702)]);
+  lazy(out, 'gun', () => [gunShot(ctx, 3201), gunShot(ctx, 3202), gunShot(ctx, 3203)]);
+  lazy(out, 'rocket', () => [rocketMotor(ctx, 3301), rocketMotor(ctx, 3302)]);
+  lazy(out, 'booms', () => ({ small: [explosionBoom(ctx, 3401, 0.55), explosionBoom(ctx, 3402, 0.55)],
+    large: [explosionBoom(ctx, 3411, 2.6), explosionBoom(ctx, 3412, 2.6)] }));
   const animals = {
     chatter: () => [chatter(ctx, 1301), chatter(ctx, 1302)],
     quack: () => [quack(ctx, 1401), quack(ctx, 1402)],
@@ -851,7 +906,7 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const intensity = clamp(finite(options.intensity, 1));
   const levels = { pop: 0.5, footstep: 0.22, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.22, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
-    coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5 };
+    coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, gun: 0.55, rocket: 0.5, boom: 0.9 };
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
   const gain = ctx.createGain();
   gain.gain.value = intensity * levels[kind];
@@ -990,6 +1045,17 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     play(set[Math.floor(random() * set.length)], start, (intensity < 0.5 ? 0.7 : 1) * (0.92 + random() * 0.16));
   } else if (kind === 'backup') {
     play(resources.backup, start, 1);
+  } else if (kind === 'gun') {
+    const set = resources.gun;
+    play(set[Math.floor(random() * set.length)], start, 0.94 + random() * 0.1);
+  } else if (kind === 'rocket') {
+    const set = resources.rocket;
+    play(set[Math.floor(random() * set.length)], start, 0.9 + random() * 0.2);
+  } else if (kind === 'boom') {
+    // a 30 mm round's short burst, a rocket's bigger one (the long rumble played quicker), a missile's long roll
+    const size = options.size || 'medium';
+    const set = size === 'small' ? resources.booms.small : resources.booms.large;
+    play(set[Math.floor(random() * set.length)], start, (size === 'medium' ? 1.3 : 1) * (0.92 + random() * 0.14), size === 'small' ? 0.55 : size === 'medium' ? 0.85 : 1);
   } else if (kind === 'whup' || kind === 'flick') {
     // faster over them, a harder, slightly higher slap
     const set = resources[kind];

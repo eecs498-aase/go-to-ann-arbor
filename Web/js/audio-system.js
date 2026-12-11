@@ -79,6 +79,8 @@ function fitResources(context, resources) {
 const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], scrape: [5, 110], arc: [8, 220], vent: [3, 50], fence: [3, 70] };
 // the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
 const OWN_REACH = { pop: [3, 60] };
+// the Apache's gun, rockets and what they blow up (apache-weapons.js, explosions.js): heard across town
+const WEAPON_REACH = { gun: [14, 1500], rocket: [10, 900], boom: [30, 3200] };
 const ANIMAL_REACH = { chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [1.2, 18], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28] };
 
 // Direct sound is muffled behind buildings; the shared reflection path keeps some diffuse sound around corners.
@@ -402,7 +404,7 @@ class CityAudioSystem {
     const ref0 = crash ? 4 + severity * 8 : kind === 'trainhorn' ? 60 : kind === 'horn' ? 8 : kind === 'talk' || kind === 'shout' ? 2 : 1.8;
     const range0 = crash ? 50 + severity * 110 : kind === 'trainhorn' ? 1200 : kind === 'horn' ? 140 : kind === 'talk' ? 30 : kind === 'shout' ? 55 : kind === 'footstep' ? 22 : 35;
     // the animals (animals.js): a hawk is heard across the Arb, a goose across the pond, a squirrel only near
-    const animal = ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || OWN_REACH[kind];
+    const animal = ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || OWN_REACH[kind] || WEAPON_REACH[kind];
     const ref = animal ? animal[0] : ref0, range = animal ? animal[1] : range0;
     if (Math.hypot(source.x - this.listener.x, source.y - this.listener.y, source.z - this.listener.z) > range) return false;
     if (crash || options.priority) {
@@ -541,10 +543,12 @@ class CityAudioSystem {
     bell.voice.set(0.5, now);
   }
 
-  // One sound where the player is: a paddle's splash or a car door (main.js)
-  cue(kind, at, intensity = 1) {
+  // One sound where the player is: a paddle's splash or a car door (main.js). `extra`, optional: `delay` (s) before it
+  // starts (a far explosion heard after it's seen, explosions.js) and `size` (an explosion's: 'small' | 'medium' | 'large')
+  cue(kind, at, intensity = 1, extra = null) {
     if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
-    this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: true });
+    const when = extra?.delay > 0 ? this.context.currentTime + extra.delay : undefined;
+    this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: true, when, size: extra?.size });
   }
 
   // Lamp: a cyclist on the Border to Border Trail ringing to pass (traffic.js, b2b-riders.js): the player's own bell's
