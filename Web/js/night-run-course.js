@@ -33,6 +33,7 @@ export const MAX_TIME = 180; // s: a lap not done by then is void
 export const OFF_COURSE = 30; // m off the lap's line: void at once (the Detroit St cut is ~35 m out at its middle)
 export const CLOSE_AFTER = 60; // m off the line once the lap is over: the run closes by itself
 export const JUMP = 25; // m in one step: a teleport, whatever made it
+export const WRECK_FOR = 1.5; // s thrown about (car-tumble.js) before it's a wreck: a hop off a curb is not
 export const SAMPLE = 0.1; // s between the poses kept for a ghost: 10 a second, 1.8 m apart at 40 mph
 // The replay kept with the best lap (save 'nightRunBest'): { v: COURSE_V, f: REPLAY_F, dt: SAMPLE, t, splits, car,
 // track, at }; `track` is [x, y, z, heading] flat for each SAMPLE of the race clock from GO (0, 0.1, 0.2, ...) to the
@@ -77,7 +78,7 @@ export function lineLength(line) {
 // quit from any of them; `t` is the race clock (s from GO), which only ever goes forward by the steps given it.
 export function createRun() {
   return { phase: 'countdown', cd: COUNTDOWN, count: 0, t: 0, next: 0, splits: [], time: null, reason: null,
-    last: null, launched: false, track: [], sampleAt: 0, pose: null, s: 0 };
+    last: null, launched: false, track: [], sampleAt: 0, pose: null, s: 0, tumbling: 0 };
 }
 
 const quit = (run, reason) => { run.phase = 'quit'; run.reason = reason; return [{ type: 'quit', reason }]; };
@@ -149,7 +150,8 @@ export function stepRun(run, s, course = COURSE) {
   run.last = { x: s.x, z: s.z };
   record(run, s, run.t);
   run.s = progressAt(s.x, s.z, run.s);
-  if (s.wrecked) return voidRun(run, 'wrecked', ev);
+  run.tumbling = s.wrecked ? run.tumbling + dt : 0;
+  if (run.tumbling >= WRECK_FOR) return voidRun(run, 'wrecked', ev);
   if (distToLine(course.line, s.x, s.z) > OFF_COURSE) return voidRun(run, 'off the course', ev);
   if (run.t >= MAX_TIME) return voidRun(run, 'out of time', ev);
   return ev;
@@ -200,6 +202,35 @@ export function ghostView(best, t, out = {}) {
   out.show = out.opacity > 0;
   return out;
 }
+
+// --- the closed course ------------------------------------------------------------------------------------------------
+// While a run is on, the lap's streets are shut to traffic and the cars parked along them taken away (traffic.js
+// closeCourse, parked-cars.js keepClear; put back as they were when it ends). A stretch of road is the course's if it
+// runs along the lap the whole way, its middle within COURSE_ROAD of the lap's line at every point and running its way
+// (either way: both sides of a two-way street): a cross street meeting it at a corner isn't
+export const COURSE_ROAD = 7, PARKED_CLEAR = 11; // m from the lap's line
+function lapSegmentNear(x, z) {
+  let best = { d: Infinity, ux: 0, uz: 0 };
+  for (let i = 2; i < LAP.length; i += 2) {
+    const ax = LAP[i - 2], az = LAP[i - 1], dx = LAP[i] - ax, dz = LAP[i + 1] - az, len = Math.hypot(dx, dz);
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (len * len)));
+    const d = Math.hypot(x - ax - dx * k, z - az - dz * k);
+    if (d < best.d) best = { d, ux: dx / len, uz: dz / len };
+  }
+  return best;
+}
+export function onCourseRoad(ax, az, bx, bz) {
+  const len = Math.hypot(bx - ax, bz - az);
+  if (!(len > 1)) return false;
+  const ux = (bx - ax) / len, uz = (bz - az) / len;
+  for (const k of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+    const n = lapSegmentNear(ax + (bx - ax) * k, az + (bz - az) * k);
+    if (n.d > COURSE_ROAD || Math.abs(ux * n.ux + uz * n.uz) < 0.94) return false;
+  }
+  return true;
+}
+// a parked car's spot along the course (the curbs of the lap's streets)
+export const nearCourse = (x, z) => lapSegmentNear(x, z).d <= PARKED_CLEAR;
 
 // How much of the ghost to draw with the player's car `d` m from it: none while they overlap (the grid, side by side
 // through a corner), coming in over the next few metres, whole from 5.5 m apart

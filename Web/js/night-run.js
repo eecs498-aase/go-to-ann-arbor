@@ -11,10 +11,10 @@
 // sets the minimap's route to the next gate and plays the sounds. Made in main.js as GolfPlay is; a run isn't saved
 // with the game (a reload ends it).
 import * as THREE from 'three/webgpu';
-import { hot, log, sound, save, load } from '../lamp-game.js';
+import { hot, log, sound, save, load, asset } from '../lamp-game.js';
 import {
   COURSE, createRun, stepRun, parseBest, bestAfter, formatTime, ghostView, ghostNearFade, trackProgress, liveGap, splitGap,
-  formatGap
+  formatGap, onCourseRoad, nearCourse
 } from './night-run-course.js';
 import { groundHeight as groundAt } from './terrain.js';
 import { BODY_SPECS, buildCarGeometry } from './cars.js';
@@ -64,13 +64,24 @@ const side = (d) => (d < -0.005 ? 'ahead' : d > 0.005 ? 'behind' : 'level');
 
 export class NightRun {
   // `place(x, z, heading)`: the game's own teleport for the run's car (main.js teleportTo, not taken as one leaving
-  // the run); `traffic`: its setEventRun, so the run's driving isn't put on the police's record
-  constructor({ scene, cm, cameraSystem, notice, soundOn, onChange, place, traffic, mapSystem }) {
-    Object.assign(this, { scene, cm, cameraSystem, notice, soundOn, onChange, place, traffic, mapSystem });
+  // the run); `traffic`: its setEventRun, so the run's driving isn't put on the police's record, and its closeCourse;
+  // `parked`: parked-cars.js, whose keepClear takes the cars along the lap away while a run is on
+  // `roadWork`: road-work.js, whose suspend puts a work zone on the lap away while a run is on
+  constructor({ scene, cm, cameraSystem, notice, soundOn, onChange, place, traffic, parked, roadWork, mapSystem }) {
+    Object.assign(this, { scene, cm, cameraSystem, notice, soundOn, onChange, place, traffic, parked, roadWork, mapSystem });
     this.on = null; // the run in play (begin)
     this.clock = 0; // s, for the next gate's pulse and the split's time up
     this.laidAt = -Infinity; // the clock when the gates were last set on the ground
     this.sessionBest = null; // the best kept here too, for when the browser's storage won't keep it
+    // the course record: a lap shipped with the game (data/night-run-ghost.json, the same replay a save writes), raced
+    // by anyone with no best of their own; read once, in the background, and left out if it isn't one of this layout's
+    this.record = null;
+    asset('data/night-run-ghost.json').then((bytes) => {
+      if (!bytes) return;
+      try { this.record = parseBest(JSON.parse(new TextDecoder().decode(bytes))); } catch { this.record = null; }
+      if (!this.record?.track) { this.record = null; log('[nightrun] data/night-run-ghost.json is no replay of this lap: no course record'); return; }
+      log(`[nightrun] course record ${formatTime(this.record.t)} to chase, ${this.record.track.length / 4} poses`);
+    });
     this.ghostView = {}; // (ghostView's answer, reused each frame)
     this.sounds = {
       count: sound.tone({ wave: 'square', from: 660, hold: 0.08, release: 0.06, volume: 0.5, name: 'night run 3 2 1' }),
@@ -188,8 +199,11 @@ export class NightRun {
     const car = cm.entities.car;
     // held where the teleport put it (clear of anything parked on the grid, controllers.js findTeleportPosition)
     const pin = { x: car.position.x, y: car.position.y, z: car.position.z, h: car.heading };
-    const best = this.readBest();
-    this.on = { run: createRun(), pin, best, was: null, newBest: false, goFor: 0, shown: '', gapShown: '',
+    // the player's own best, and the lap the ghost drives: their own, or with none of their own (or one with no replay)
+    // the course record
+    const own = this.readBest();
+    const best = own?.track ? own : this.record ?? own;
+    this.on = { run: createRun(), pin, own, best, record: !!best && best === this.record, was: null, newBest: false, goFor: 0, shown: '', gapShown: '',
       // the ghost's own clock (the race clock, and on past the player's finish until its own), and how far round the
       // lap the ghost was at each of its samples, for the live gap
       gt: 0, prog: best?.track ? trackProgress(best.track) : null, split: null, finishGap: null };
@@ -199,8 +213,9 @@ export class NightRun {
     this.group.visible = true;
     this.hud.classList.add('show');
     this.traffic?.setEventRun?.(true);
+    this.shutCourse();
     this.route();
-    log(`[nightrun] ${why}: on the grid at ${pin.x.toFixed(1)}, ${pin.z.toFixed(1)}${best ? `, best ${formatTime(best.t)}${best.track ? `, its ghost ${best.track.length / 4} poses` : ', no ghost for it'}` : ', no best yet'}`);
+    log(`[nightrun] ${why}: on the grid at ${pin.x.toFixed(1)}, ${pin.z.toFixed(1)}${own ? `, best ${formatTime(own.t)}` : ', no best yet'}${best?.track ? `, chasing ${this.on.record ? 'the course record' : 'its ghost'} (${formatTime(best.t)}, ${best.track.length / 4} poses)` : ', no ghost'}`);
     this.onChange?.();
   }
 
@@ -235,11 +250,30 @@ export class NightRun {
     this.group.updateMatrixWorld(true);
   }
 
+  // The closed course: the lap's streets shut to traffic and the cars on them taken off, the cars parked along its curbs
+  // taken away; again at each retry (anything that wandered back in goes), opened again as it was when the run ends
+  shutCourse() {
+    const t = this.traffic?.closeCourse?.(onCourseRoad);
+    const p = this.parked?.keepClear?.(nearCourse) ?? 0;
+    const w = this.roadWork?.suspend?.(nearCourse) ?? 0;
+    this.courseShut = true;
+    log(`[nightrun] course closed: ${t ? `${t.closed} stretches of ${t.streets.join(', ')} shut, ${t.cleared} cars taken off them` : 'no traffic to shut'}, ${p} parked cars cleared, ${w} pieces of road work put away`);
+  }
+  openCourse() {
+    if (!this.courseShut) return;
+    this.courseShut = false;
+    this.traffic?.openCourse?.();
+    const p = this.parked?.keepClear?.(null) ?? 0;
+    this.roadWork?.suspend?.(null);
+    log(`[nightrun] course opened: traffic back, ${p} parked cars back, road work back`);
+  }
+
   quit(words) {
     if (!this.on) return;
     const reason = this.on.run.reason;
     this.on = null;
     this.traffic?.setEventRun?.(false);
+    this.openCourse();
     this.group.visible = false;
     this.ghost.visible = false;
     this.hud.classList.remove('show');
@@ -302,14 +336,17 @@ export class NightRun {
         log(`[nightrun] over the line early: gate ${e.gate + 1} still to go`);
         break;
       case 'finish': {
-        const was = o.best;
-        o.finishGap = was ? splitGap(was, N, e.t) : null;
+        // against the ghost raced (the finish chip); kept if faster than the player's own best (the course record is
+        // only ever chased, never replaced: a lap of theirs, any lap, becomes their own best when they have none)
+        const was = o.own;
+        o.finishGap = o.best ? splitGap(o.best, N, e.t) : null;
+        o.beatRecord = o.record && e.t < o.best.t;
         // (a finished lap only gets here clean; slower than the best, the best and its ghost stay as they were)
         const better = !was || e.t < was.t;
         const record = better ? bestAfter(null, run, { kind: this.cm.carLook.kind, hex: this.cm.carLook.hex }) : null;
         if (record) { this.keepBest(record); o.newBest = true; o.was = was; }
         play(o.newBest ? 'best' : 'finish');
-        log(`[nightrun] finish ${formatTime(e.t)} (gates ${run.splits.map(formatTime).join(' ')})${o.newBest ? ` · new best${was ? `, was ${formatTime(was.t)}` : ''}, ghost ${run.track.length / 4} poses` : ` · best ${formatTime(was.t)} kept`}${o.finishGap !== null ? ` · ${formatGap(o.finishGap)}` : ''}`);
+        log(`[nightrun] finish ${formatTime(e.t)} (gates ${run.splits.map(formatTime).join(' ')})${o.newBest ? ` · new best${was ? `, was ${formatTime(was.t)}` : ''}, ghost ${run.track.length / 4} poses` : ` · best ${formatTime(was.t)} kept`}${o.finishGap !== null ? ` · ${formatGap(o.finishGap)} on ${o.record ? 'the course record' : 'the ghost'}${o.beatRecord ? ', beaten' : ''}` : ''}`);
         this.route();
         break;
       }
@@ -409,18 +446,20 @@ export class NightRun {
 
   drawHud() {
     this.drawGap();
-    const o = this.on, run = o.run, best = o.best ? `Best ${formatTime(o.best.t)}` : '';
+    const o = this.on, run = o.run, best = o.best ? `${o.record ? 'Record' : 'Best'} ${formatTime(o.best.t)}` : '';
     let title = COURSE.name, clock, info, kind = run.phase;
     if (run.phase === 'countdown') {
       clock = String(Math.max(1, Math.ceil(run.cd - 1e-9)));
-      info = !o.best ? 'Get ready · Finish a clean lap to set a ghost' : o.best.track ? `Get ready · Chase your ${formatTime(o.best.t)}` : `Get ready · ${best}`;
+      info = !o.best ? 'Get ready · Finish a clean lap to set a ghost' : !o.best.track ? `Get ready · ${best}`
+        : o.record ? `Get ready · Chase the course record, ${formatTime(o.best.t)}` : `Get ready · Chase your ${formatTime(o.best.t)}`;
     } else if (run.phase === 'running') {
       clock = o.goFor > 0 ? 'GO' : formatTime(run.t);
       info = [run.next < N ? `Gate ${run.next + 1} of ${N} · ${GATES[run.next].name}` : 'To the finish', best].filter(Boolean).join(' · ');
     } else if (run.phase === 'finished') {
       title = o.newBest ? 'New best' : 'Finish';
       clock = formatTime(run.time);
-      info = o.newBest ? (o.was ? `Was ${formatTime(o.was.t)} · the ghost is this lap now` : 'Your first lap on the board · race it with Y')
+      info = o.record ? (o.beatRecord ? `Course record ${formatTime(o.best.t)} beaten · your ghost now` : `Course record ${formatTime(o.best.t)} stands · Y to race your ghost`)
+        : o.newBest ? (o.was ? `Was ${formatTime(o.was.t)} · the ghost is this lap now` : 'Your first lap on the board · race it with Y')
         : `${best} stands · Y to chase it again`;
     } else {
       title = 'Void';

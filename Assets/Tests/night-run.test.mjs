@@ -226,10 +226,17 @@ test('out of the car (on foot, another vehicle) quits the run', () => {
   assert.deepEqual(stepRun(run, pose(G)), [], 'nothing after a quit');
 });
 
-test('a wreck voids the lap; so does running out of time', () => {
+test('a wreck (thrown about 1.5 s) voids the lap; a hop off a curb does not; so does running out of time', () => {
   let { run } = started();
-  stepRun(run, pose({ x: G.x + 1, z: G.z }, { wrecked: true }));
+  // a 0.3 s hop, twice, with driving between: still racing
+  for (const n of [18, 18]) {
+    for (let i = 0; i < n; i++) stepRun(run, pose({ x: G.x + 1, z: G.z }, { wrecked: true }));
+    stepRun(run, pose({ x: G.x + 1.2, z: G.z }));
+  }
+  assert.equal(run.phase, 'running');
+  for (let i = 0; i < 95 && run.phase === 'running'; i++) stepRun(run, pose({ x: G.x + 1, z: G.z }, { wrecked: true }));
   assert.equal(run.reason, 'wrecked');
+  ({ run } = started());
   ({ run } = started());
   let n = 0;
   while (run.phase === 'running' && n++ < 1e6) stepRun(run, pose({ x: G.x + 2, z: G.z }, { dt: 0.05 }));

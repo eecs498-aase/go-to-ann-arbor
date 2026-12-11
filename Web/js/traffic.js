@@ -228,6 +228,31 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   const { nodes, edges, connector, curvePoint } = network;
   // Lamp: blocks shut for road work (road-work.js): nobody turns into one or starts on one
   const closures = planClosures(edges, cityClosures);
+  // Lamp: Kerrytown Night Run's closed course (night-run.js): while a run is on, the blocks its lap runs along (`test`,
+  // night-run-course.js onCourseRoad) are shut as road work shuts one, so nobody turns into them or starts on them, and
+  // the cars on them are taken off at once (the player has just been put on the grid: nobody sees them go); buses
+  // keep their routes and a cruiser after the player stays. Opened again as they were when the run ends.
+  const eventShut = [];
+  function closeCourse(test) {
+    openCourse();
+    for (const e of edges) {
+      if (e.closed || e.sx === undefined || !test(e.sx, e.sz, e.sx + e.dx * e.len, e.sz + e.dz * e.len)) continue;
+      e.closed = true;
+      e.eventClosed = true;
+      eventShut.push(e);
+    }
+    let cleared = 0;
+    for (const v of vehicles) {
+      if (!v.edge?.eventClosed || v.conn || v.bus || v.chase || v.held || v.trap || v.reserve || v.isPolice) continue;
+      v.edge = null; v.trail = null; v.commit = null; v.speed = 0; v.pullUntil = 0;
+      cleared++;
+    }
+    return { closed: eventShut.length, cleared, streets: [...new Set(eventShut.map((e) => e.street))] };
+  }
+  function openCourse() {
+    for (const e of eventShut) { e.closed = false; delete e.eventClosed; }
+    eventShut.length = 0;
+  }
 
   // Sides of an intersection (road-network.js step 9): a grid intersection's are 0 east, 1 west, 2 south, 3 north;
   // centreline junctions number their arms from 4. Where lane i of edge e meets a crosswalk, measured along the
@@ -4317,7 +4342,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       const d = v.edge ? Math.hypot(v.x - focusX, v.z - focusZ) : Infinity;
       // (a car that somehow found its way into a closed block leaves it as soon as nobody's looking)
       // (and a bike or scooter left with no way on but a freeway's ramp goes home there, out of sight)
-      if (d <= (jump ? NEAR_RADIUS : VEHICLE_RADIUS) && !((v.edge?.closed || (v.curb && v.edge?.freeway)) && !visible(v.x, v.z, 22))) continue;
+      // (Lamp: and one that turned onto the Night Run's closed course anyway, already committed to the turn, at once)
+      if (d <= (jump ? NEAR_RADIUS : VEHICLE_RADIUS) && !(v.edge?.eventClosed && !v.conn && !v.isPolice) && !((v.edge?.closed || (v.curb && v.edge?.freeway)) && !visible(v.x, v.z, 22))) continue;
       budget--;
       // (an ambulance on its run left far behind ends it there, not brought back round the player with its siren on)
       if (v.goal === 'hospital') { v.goal = null; v.isPolice = false; v.v0 = v.baseV0 ?? v.v0; v.nextRun = clock + 300; }
@@ -4709,6 +4735,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     },
     // the clock traffic goes by, for the frame's to go on from when the game's code runs again (main.js)
     get clock() { return clock; },
+    closeCourse,
+    openCourse,
     // Lamp: a Night Run on or over (night-run.js): while it's on, the player's driving isn't watched for the road's rules
     // (watchDriving, the speed trap's radar); a crash or knocking someone down still counts
     setEventRun(on) { player.eventRun = !!on; },

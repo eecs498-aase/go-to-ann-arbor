@@ -1253,7 +1253,7 @@ async function initApp() {
   // like any teleport, but isn't taken as one leaving the run (`runPlacing`); the map is given it once it's made
   let runPlacing = false;
   const nightRun = new NightRun({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
-    soundOn: () => audioSystem.enabled, traffic: trafficSystem, mapSystem: null,
+    soundOn: () => audioSystem.enabled, traffic: trafficSystem, parked: parkedCars, roadWork, mapSystem: null,
     place: (x, z, heading) => { runPlacing = true; try { return teleportTo(x, z, heading); } finally { runPlacing = false; } },
     onChange: () => renderControlHints(controllerManager.activeMode) });
   // (found by the map's search under its menu name, at its grid; its button starts it rather than going there)
@@ -3907,11 +3907,12 @@ async function initApp() {
         if (loadingOverlay) loadingOverlay.classList.add('hidden');
         warm.compiled = true;
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
-        compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
-        // the Night Run's gates and bands, so starting one compiles nothing
-        compileLater([nightRun.toPrepare()], { detached: true, what: 'the Night Run gates' });
+        const carsReady = compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
         // and the squirrels' and the deer's skinned bodies (animals.js; none on the Xbox)
-        if (!XBOX && animalsPart.made?.toPrepare) compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
+        const animalsReady = !XBOX && animalsPart.made?.toPrepare ? compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' }) : null;
+        // the Night Run's gates, bands and ghost, so starting one compiles nothing: after those two, not alongside them
+        // (three.js keeps one compile's state at a time: a third at once was seen to find it taken, night-run.js)
+        Promise.allSettled([carsReady, animalsReady]).then(() => compileLater([nightRun.toPrepare()], { detached: true, what: 'the Night Run gates and ghost' }));
         audioSystem.ready = true;
         // Lamp: the Mac app lets the page play sound unasked, so the city is heard as it appears, not at the first key
         audioSystem.unlock();

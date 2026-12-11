@@ -297,6 +297,44 @@ the course isn't clean at speed:
   `audio-system.js` `smooth` (some emitter's position became NaN). The game's frame guard skipped that frame and
   play went on. It isn't from the run's code.
 
+**Closed course and the course record (owner's requests, 2026-12-11; pulled forward from Slice 3).**
+- **Closed course.** While a run is on, the lap's streets are shut to traffic and the parked cars along them are
+  taken away. Everything comes back exactly as it was when the run ends, by any path.
+  - Traffic: `traffic.js` `closeCourse(onCourseRoad)` sets `closed` (and `eventClosed`) on each network edge that runs
+    along the lap. Shutting reuses road work's mechanism: nobody turns into or spawns on a shut edge. Ordinary cars
+    already on one are taken off at once (the player has just been teleported, so nobody sees them go). Buses keep
+    their routes and a cruiser in a chase stays. `openCourse()` reopens exactly the edges it shut.
+  - Parked cars: `parked-cars.js` `keepClear(nearCourse)` clears cars within 11 m of the lap's line, as `take()`
+    does (gone, collider inert), including cars in cells that stream in during the run. `keepClear(null)` puts every
+    one back.
+  - It's re-applied on each retry and lifted in `quit()`.
+  - Tests: `Assets/Tests/night-run-closure.test.mjs` checks, against `GEO.roadGraph`, that only the four lap streets
+    are shut, each along its whole leg; that the cross streets stay open; and which curbs are cleared.
+  - **Browser** (a 40 mph lap; compare race 1 in Slice 2's drive):
+    - 52.85 with 6 collisions became 44.34 with 1;
+    - 14 stretches shut and 13 parked cars cleared at launch, with 0 solid along the lap at every sample;
+    - after F, 0 stretches shut and all 28 parked cars back (15 had streamed in during the lap).
+  - **Road work on the lap is put away too.** The city's closures are read live from its ArcGIS feed at every start,
+    so a work zone can land on the lap any day. On 2026-12-11 one did: N Fourth Ave from (101, −404) to (108, −572),
+    nearly the whole Fourth leg. It had "ROAD CLOSED" barricade lines across both ends, a dig with drums, a machine
+    and a dirt pile. A 40 mph lap went through six drums, tripped on a curb and voided as "Wrecked".
+    `road-work.js` `suspend(nearCourse)` now puts away everything standing along the lap while a run is on:
+    - cones, drums and barricades are hidden and not struck;
+    - machines are hidden and not solid;
+    - dirt piles are hidden and not ridden up;
+    - the dig patch and plate are hidden.
+    `suspend(null)` puts each piece back as it was, and the block stays shut to traffic throughout. Browser: 51 pieces
+    put away at launch and restored on F.
+- **Wrecked is fairer.** A run now voids only after the car has been tumbling (`car.tumble`) for 1.5 s
+  (`WRECK_FOR`), a real roll or flip. A hop off a curb, which the tumble code also produces for 0.3 s, no longer
+  voids.
+- **The course record** (`data/night-run-ghost.json`, the owner's best lap, the same replay format, read through
+  `parseBest`). Anyone with no best of their own races it: the HUD says "Chase the course record" and the info line
+  says "Record". Their first clean lap becomes their own best and their own ghost from then on, and the finish says
+  whether the record was beaten. The record itself is only shipped, never overwritten. A missing or invalid file just
+  means no record, and the log says why. Browser: a synthetic stand-in served by request interception loaded as
+  "course record 41.04", and a 44.34 lap finished "+3.31 · Course record 41.04 stands".
+
 **Slice 3 — focused event presentation.**
 - **Night.** `launch` calls the `selectTime('midnight', 2)` callback (23:00, with the thinner traffic of that hour).
   `quit` puts back the time that was set before.
