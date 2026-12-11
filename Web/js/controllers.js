@@ -37,6 +37,8 @@ import {
   MAIN_ROTOR,
   TAIL_ROTOR
 } from './helicopter.js';
+import { attachApache, fitCraft } from './apache-model.js';
+import { armLoadout } from './apache.js';
 import { PersonCrowd, PersonRig, PEDESTRIAN_DIVE_DURATION, PERSON_BONES } from './pedestrians.js';
 import { HEADLIGHTS, createVehicleHeadlight, placeVehicleHeadlight } from './vehicle-lights.js';
 import { SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepSpecial, liftAction, liftStep, reseatLift, bladeShove, specialsToPrepare } from './special-vehicles.js';
@@ -1799,13 +1801,21 @@ class ThirdPersonControllerManager {
     ]), new THREE.MeshBasicNodeMaterial({ vertexColors: true }));
     tiltPivot.add(navLights);
 
+    // 5. The AH-64D Apache (apache-model.js, design.md P5): the player's own helicopter is the Apache, the police
+    // helicopter taken (an H145, in their livery) is the parts above; fitCraft shows one or the other (airport.js dress)
+    const apache = attachApache(tiltPivot, armLoadout().stations);
+    const h145 = { parts: [heliBodyMesh, mainRotorPivot, tailRotorPivot, navLights], mainRotorPivot, tailRotorPivot, mainRotorDisc, tailRotorDisc };
+
     this.scene.add(root);
 
-    return {
+    const entity = {
       type: 'helicopter',
       label: 'Helicopter',
       mesh: root,
       tiltPivot,
+      apache,
+      h145,
+      fitCraft: (kind) => fitCraft(entity, kind),
       mainRotorPivot,
       tailRotorPivot,
       mainRotorDisc,
@@ -1821,6 +1831,8 @@ class ThirdPersonControllerManager {
       chaseDistance: 11.4,
       chaseHeight: 3.3
     };
+    fitCraft(entity, 'helicopter');
+    return entity;
   }
 
   // Every kind of car this player might take, each as a body and a wheel in its material, made one at a time for main.js
@@ -2223,8 +2235,8 @@ class ThirdPersonControllerManager {
       }
     } else {
       // (down from a train's cab onto the ballast beside it)
-      const side = v.train ? 2.3 : v.type === 'car' ? 1.75 : v.type === 'helicopter' ? 2.4 : 0.8;
-      const end = v.type === 'car' ? 3.4 : v.type === 'helicopter' ? 7.5 : 1.6;
+      const side = v.train ? 2.3 : v.type === 'car' ? 1.75 : v.type === 'helicopter' ? v.exitSide ?? 2.4 : 0.8;
+      const end = v.type === 'car' ? 3.4 : v.type === 'helicopter' ? v.exitEnd ?? 7.5 : 1.6;
       // Lamp: set down (or parked by a jump) on a building's roof, out onto that roof beside it, to walk about up there:
       // the spots beside it are all inside the building as the ground sees them (Crisler Center's roof)
       const up = v.position.y > this.getGroundHeight(v.position.x, v.position.z, 'person') + 2.5;
@@ -5488,10 +5500,12 @@ class ThirdPersonControllerManager {
     const standing = (this._heliStanding ??= new Set());
     if (keep) standing.clear();
     const sn = Math.sin(h.heading), cs = Math.cos(h.heading);
-    for (const c of this.nearColliders(x, z, 4)) {
+    // (the Apache's wheels, apache-model.js, reach further than the H145's skids)
+    const skids = h.contacts ?? HELI_SKIDS;
+    for (const c of this.nearColliders(x, z, h.contactReach ?? 4)) {
       if (isStadium(c) || c.thin || c.onHit || c.maxY < floor - 0.25) continue;
       let top = -Infinity;
-      for (const [s, f] of HELI_SKIDS) top = Math.max(top, roofHeightAt(c, x + cs * s + sn * f, z - sn * s + cs * f));
+      for (const [s, f] of skids) top = Math.max(top, roofHeightAt(c, x + cs * s + sn * f, z - sn * s + cs * f));
       // a roof it was above (or just landing on) holds it up; one above it is a wall it flew into
       if (!Number.isFinite(top) || top + 0.25 > lastY + 0.6) continue;
       if (keep) standing.add(c);
@@ -5499,7 +5513,7 @@ class ThirdPersonControllerManager {
     }
     // a parking structure's roof or open deck under its skids, as a car drives on them (parking-structures.js)
     if (this.parking) {
-      for (const [s, f] of HELI_SKIDS) {
+      for (const [s, f] of skids) {
         const top = this.parking.top(x + cs * s + sn * f, z - sn * s + cs * f, lastY - 0.25);
         if (top > -Infinity) floor = Math.max(floor, top + 0.25);
       }
@@ -5557,7 +5571,7 @@ class ThirdPersonControllerManager {
     h.position.y = Math.max(floor, Math.min(HELI_CEILING, h.position.y));
     // on its floor it sinks no further: down held there builds no sink rate to work off before it lifts
     if (h.position.y <= floor) h.verticalSpeed = Math.max(0, h.verticalSpeed);
-    this.resolveHorizontalCollision(h.position, 4.5, null, h);
+    this.resolveHorizontalCollision(h.position, h.rotorRadius ?? 4.5, null, h);
 
     const targetPitch = (h.speed / maxHorizSpeed) * 0.24;
     const targetRoll = -yawInput * 0.28;
@@ -5613,7 +5627,7 @@ class ThirdPersonControllerManager {
       h.verticalSpeed = Math.max(0, h.verticalSpeed);
     }
     h.position.y = Math.max(floor, Math.min(HELI_CEILING, h.position.y));
-    this.resolveHorizontalCollision(h.position, 4.5, null, h);
+    this.resolveHorizontalCollision(h.position, h.rotorRadius ?? 4.5, null, h);
 
     const targetPitch = -Math.atan2(h.verticalSpeed, Math.max(10, Math.abs(h.speed))) * 0.9 - (grounded && pull > 0 && lift > 0.4 ? 0.08 : 0);
     const targetRoll = grounded ? 0 : -yaw * 0.55;

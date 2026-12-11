@@ -6,7 +6,7 @@ import { bowlSurface } from './stadium-shape.js';
 import { roofHeightAt, isStadium } from './controllers.js';
 import { isTypingInField } from './city-config.js';
 import { TIER, XBOX } from './device-tier.js';
-import { GUN, HYDRA, WEAPON_ORDER, WEAPON_READY, WEAPON_NAMES, armLoadout, DEFAULT_LOADOUT } from './apache.js';
+import { GUN, HYDRA, LOADOUTS, WEAPON_ORDER, WEAPON_READY, WEAPON_NAMES, armLoadout, DEFAULT_LOADOUT } from './apache.js';
 
 // The Apache's weapons (design.md 4, phase P1): the M230 chain gun and Hydra 70 rockets, fired from the hardpoints
 // apache.js lists, on the helicopter the player flies (the H145 until the Apache's airframe comes, P5).
@@ -22,12 +22,12 @@ import { GUN, HYDRA, WEAPON_ORDER, WEAPON_READY, WEAPON_NAMES, armLoadout, DEFAU
 //   frame) against the ground, the river, building colliders, traffic, parked cars, people and the police helicopter,
 //   and explodes where it first meets one (explosions.js). Animals are never hit (APP.md's rule). Nothing hit is
 //   harmed (design.md 1, 6.2).
-// - Landing and sitting still for a few seconds rearms the loadout.
+// - Landing and sitting still for a few seconds rearms the loadout; \ on the ground changes it (the four presets).
 // - The fire-control radar (apache-radar.js, P2) runs while the weapons are up; its picture is the helmet display's.
 //
 // Keys (design.md 7): Tab the next weapon, K fire (held for the gun; a mouse click also fires, told apart from a
 // drag that orbits the camera), ] and [ the burst or salvo, P the laser designator on and off (for the Hellfire K, P3),
-// U the radar's mode (GTM, ATM, off), Z the radar's next target.
+// U the radar's mode (GTM, ATM, off), Z the radar's next target, \ the loadout (landed).
 
 const LOW = TIER.name === 'phone' || TIER.name === 'slow' || XBOX;
 const MAX_ROUNDS = LOW ? 60 : 200;
@@ -88,6 +88,7 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
     rocketEl: 0,
     rocketOk: false,
     stillFor: 0,
+    onFloor: false,
     shotsFired: 0
   };
   const ammo = (weapon) => state.loadout.stations.reduce((n, s) => n + (s.weapon === weapon ? s.left : 0), 0);
@@ -132,6 +133,9 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
           if (t) log(`[apache] radar target ${t.n}: ${radar.CLASSES[t.cls].name.toLowerCase()} at ${Math.round(t.range)} m`);
         }
         break;
+      case 'Backslash':
+        if (!e.repeat) nextLoadout();
+        break;
     }
   }, signal);
   window.addEventListener('keyup', (e) => { if (e.code === 'KeyK') triggerHeld = false; }, signal);
@@ -159,6 +163,17 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
         return;
       }
     }
+  }
+  // the next of the preset loadouts (design.md 4.3), changed only on the ground
+  function nextLoadout() {
+    if (!state.onFloor) { notice('Land to change the loadout', 1.5); return; }
+    const keys = Object.keys(LOADOUTS);
+    state.loadout = armLoadout(keys[(keys.indexOf(state.loadout.key) + 1) % keys.length]);
+    cm.entities.helicopter.apache?.setLoadout(state.loadout); // (its stores on the pylons: apache-model.js)
+    if (!carried(state.weapon)) state.weapon = 'gun';
+    burstLeft = 0; salvoLeft = 0;
+    notice(`Loadout: ${state.loadout.name}`, 2);
+    log(`[apache] loadout ${state.loadout.name}`);
   }
   function stepQuantity(step) {
     if (state.weapon === 'gun') state.burst = Math.max(0, Math.min(GUN.bursts.length - 1, state.burst + step));
@@ -396,6 +411,7 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
     gunAim.az = Math.max(GUN.az[0], Math.min(GUN.az[1], az));
     gunAim.el = Math.max(GUN.el[0], Math.min(GUN.el[1], el));
     state.gunLimit = gunAim.az !== az || gunAim.el !== el;
+    h.apache?.aimGun(gunAim.az, gunAim.el); // (the chin turret on the model turns with it: apache-model.js)
   }
 
   function fireGun() {
@@ -549,7 +565,7 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
     const was = state.armed;
     state.armed = Boolean(enabled() && cm.activeMode === 'helicopter' && h.craft !== 'plane' && cam);
     cm.weaponsUp = state.armed; // (the chase view frames the gunsight past the rotor: cameras.js)
-    if (!state.armed) { triggerHeld = false; triggerPressed = false; clickShots = 0; burstLeft = 0; salvoLeft = 0; }
+    if (!state.armed) { triggerHeld = false; triggerPressed = false; clickShots = 0; burstLeft = 0; salvoLeft = 0; h.apache?.aimGun(0, -0.08); }
     if (state.armed && !was) log(`[apache] weapons up: ${state.loadout.name} loadout, ${ammo('gun')} rounds, ${ammo('hydra')} rockets`);
     radar?.update(dt, h, state.armed);
     const any = rounds.some((r) => r.live);
@@ -601,7 +617,7 @@ function createApacheWeapons({ scene, cm, traffic, explosions, audio, canvas, no
 
       // rearmed after a few seconds still on the ground
       state.agl = h.position.y - cm.helicopterFloor(h, h.position.y, false);
-      const onFloor = state.agl < 0.15 && Math.abs(h.speed) < 0.5;
+      const onFloor = state.onFloor = state.agl < 0.15 && Math.abs(h.speed) < 0.5;
       state.stillFor = onFloor ? state.stillFor + dt : 0;
       if (state.stillFor > REARM_STILL && state.loadout.stations.some((s) => s.left < s.full)) {
         state.loadout = armLoadout(state.loadout.key);

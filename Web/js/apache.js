@@ -1,7 +1,6 @@
 // The AH-64D Apache Longbow (design.md): its hardpoints, the stores they carry and the preset loadouts. The weapons
 // (apache-weapons.js) read their launch points from here, so they work before the Apache's own airframe is built
-// (design.md P5): until then the hardpoints sit at placeholder positions on the H145 the player flies (helicopter.js),
-// and P5 moves them to the real stub wings.
+// (design.md P5, apache-model.js): the hardpoints are the stub wings' pylons and tip rails.
 //
 // Positions are in the helicopter's tilt pivot's frame (controllers.js createHelicopterEntity): +z the nose, +x the
 // LEFT side (port, as the H145's navigation lights have it), y up, in metres. Angles are in radians.
@@ -11,7 +10,7 @@ const DEG = Math.PI / 180;
 // The M230 chain gun in its chin turret (design.md 4.2, 4.4; figures from public sources, to be checked). The turret
 // follows the line of sight within its limits; `az` is + to the left, `el` + up, both from the nose.
 const GUN = {
-  pos: [0, 0.42, 2.35], // placeholder: under the H145's nose
+  pos: [0, 0.62, 4.4], // the chin turret's barrel (apache-model.js GUN_PIVOT, turned to the aim)
   rounds: 1200, // 30x113 mm
   rate: 625 / 60, // rounds a second
   muzzle: 805, // m/s
@@ -42,7 +41,7 @@ const HYDRA = {
 
 // The Longbow's fire-control radar (design.md 5.1, P2): where its radome sits on top of the mast, the sector the
 // ground mode scans, how far it sees and how long a scan takes
-const RADOME = [0, 4.45, 0]; // (on the Apache's mast, P5)
+const RADOME = [0, 4.45, 0]; // (apache-model.js: the radome on the mast)
 const FCR = {
   gtmSector: 90 * DEG, // the ground mode's sector, centred on the nose
   gtmScan: 2.4, // s for one sweep across it
@@ -66,14 +65,14 @@ const STORES = {
 };
 
 // Two pylons on each stub wing (inboard and outboard) and a rail at each wingtip (design.md 4.1). `side` +1 is the
-// left wing. Placeholder positions beside the H145's cabin.
+// left wing. `pos`: the middle of the store hung there, under the Apache's pylons (apache-model.js, P5)
 const HARDPOINTS = [
-  { id: 'L_IN', side: 1, pos: [1.45, 0.78, 0.45], stores: ['M261', 'M299', 'M299J'] },
-  { id: 'L_OUT', side: 1, pos: [1.95, 0.8, 0.45], stores: ['M261', 'M299', 'M299J', 'SPIKE'] },
-  { id: 'L_TIP', side: 1, pos: [2.38, 0.92, 0.45], stores: ['ATAS'] },
-  { id: 'R_IN', side: -1, pos: [-1.45, 0.78, 0.45], stores: ['M261', 'M299', 'M299J'] },
-  { id: 'R_OUT', side: -1, pos: [-1.95, 0.8, 0.45], stores: ['M261', 'M299', 'M299J', 'SPIKE'] },
-  { id: 'R_TIP', side: -1, pos: [-2.38, 0.92, 0.45], stores: ['ATAS'] }
+  { id: 'L_IN', side: 1, pos: [1.3, 1.05, 0.55], stores: ['M261', 'M299', 'M299J'] },
+  { id: 'L_OUT', side: 1, pos: [2.0, 1.05, 0.55], stores: ['M261', 'M299', 'M299J', 'SPIKE'] },
+  { id: 'L_TIP', side: 1, pos: [2.74, 1.6, 0.6], stores: ['ATAS'] },
+  { id: 'R_IN', side: -1, pos: [-1.3, 1.05, 0.55], stores: ['M261', 'M299', 'M299J'] },
+  { id: 'R_OUT', side: -1, pos: [-2.0, 1.05, 0.55], stores: ['M261', 'M299', 'M299J', 'SPIKE'] },
+  { id: 'R_TIP', side: -1, pos: [-2.74, 1.6, 0.6], stores: ['ATAS'] }
 ];
 
 // The preset loadouts (design.md 4.3): the store on each hardpoint

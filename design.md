@@ -1,6 +1,6 @@
 # AH-64D Apache Longbow — Design Document
 
-> Status: **approved; P1 and P2 built.** P1 (10 Dec 2026): gun, Hydra, explosions, minimal IHADSS. P2 (11 Dec): the FCR's scans, classes, priority list, mast-top line of sight, target symbols and a radar scope on the IHADSS, with its flight symbology. P3 (guided missiles) is not built; P4 to P6 to come.
+> Status: **approved; P1, P2 and P5 built.** P1 (10 Dec 2026): gun, Hydra, explosions, minimal IHADSS. P2 (11 Dec): the FCR's scans, classes, priority list, mast-top line of sight, target symbols and a radar scope on the IHADSS, with its flight symbology. P5 (11 Dec): the AH-64D airframe in Helo Drab, its stores and wheels. P3 (guided missiles) is not built; P4 and P6 to come.
 > Scope: replace the player's helicopter with an AH-64D Apache Longbow, carrying real-world weapons, the Longbow fire-control radar, flares, and explosion effects.
 
 ---
@@ -53,7 +53,8 @@
 
 | File | Contents |
 |---|---|
-| `Web/js/apache.js` | Apache fuselage, rotors, pylons and external stores geometry, the Helo Drab material, and the **hardpoint table** (section 4.1) |
+| `Web/js/apache.js` | The **hardpoint table** (section 4.1), stores, loadouts, the gun's and rockets' figures, the radome's position and the FCR's figures |
+| `Web/js/apache-model.js` | Apache fuselage, rotors, pylons and external stores geometry, and the Helo Drab material (P5) |
 | `Web/js/apache-weapons.js` | Weapons, loadouts, ammunition counts, ballistics, guidance, impact detection |
 | `Web/js/apache-radar.js` | FCR scanning, target classification, priority list, line-of-sight, laser rangefinder/designator |
 | `Web/js/apache-hud.js` | IHADSS symbology and later the MPD pages (an HTML canvas overlay) |
