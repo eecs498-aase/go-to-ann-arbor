@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn,
+  If,
+  getViewPosition,
   uniform,
   float,
   vec2,
@@ -31,6 +33,34 @@ const LOOKS = {
   twilight: { exposure: 1.85, contrast: 1.03, saturation: 1.08, balance: [1.025, 0.995, 1.015], bloom: 0.28, threshold: 1.20 },
   midnight: { exposure: 2.1, contrast: 1.02, saturation: 1.06, balance: [0.985, 1.00, 1.035], bloom: 0.30, threshold: 1.15 }
 };
+
+export function createTrialSmokeView() {
+  const amount = uniform(0);
+  const center = uniform(new THREE.Vector3());
+  const projection = uniform(new THREE.Matrix4());
+  const toWorld = uniform(new THREE.Matrix4());
+  return {
+    update(camera, position, opacity) {
+      amount.value = opacity;
+      if (!opacity) return;
+      camera.updateMatrixWorld();
+      projection.value.copy(camera.projectionMatrixInverse);
+      toWorld.value.copy(camera.matrixWorld);
+      center.value.copy(position);
+      center.value.y += 0.8;
+    },
+    shade(color, depth, uv, visible = null) {
+      const blend = visible ? visible.select(amount, 0) : amount;
+      If(blend.greaterThan(0.001), () => {
+        const viewPosition = getViewPosition(uv, depth, projection);
+        const delta = toWorld.mul(vec4(viewPosition, 1)).xyz.sub(center);
+        const distance = length(delta.mul(vec3(1, 0.65, 1)));
+        const fog = smoothstep(1.5, 2.18, distance).mul(blend);
+        color.assign(mix(color, vec3(0.075, 0.061, 0.09), fog));
+      });
+    }
+  };
+}
 
 function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -85,6 +115,10 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     const aspect = screenSize.x.div(screenSize.y);
     const radius = length(screenUV.sub(0.5).mul(vec2(aspect, 1))).div(length(vec2(aspect, 1).mul(0.5)));
     const vignette = float(1).sub(smoothstep(0.35, 1.0, radius).mul(0.12));
+    if (options.smoke) {
+      const { view, depth, uv = screenUV, visible } = options.smoke;
+      view.shade(color, depth, uv, visible);
+    }
     return vec4(color.mul(vignette), 1.0);
   })();
 

@@ -38,6 +38,8 @@ import {
   TAIL_ROTOR
 } from './helicopter.js';
 import { PersonCrowd, PersonRig, PEDESTRIAN_DIVE_DURATION, PERSON_BONES } from './pedestrians.js';
+import { COMBAT_FALL_TIME, COMBAT_GET_UP_TIME, COMBAT_PUSH_DRAG } from './combat.js';
+import { RUN_SPEED, SPRINT_SPEED, resetSprint, updateSprint } from './sprint.js';
 import { HEADLIGHTS, createVehicleHeadlight, placeVehicleHeadlight } from './vehicle-lights.js';
 import { SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepSpecial, liftAction, liftStep, reseatLift, bladeShove, specialsToPrepare } from './special-vehicles.js';
 import { bryantParkLawn } from './landmarks.js';
@@ -313,6 +315,7 @@ const VIEWS = new Set();
 const BIKE_SHAPES = new Map();
 // The walking camera, which the fall and the bus change for a while and give back
 const WALK_CAMERA = { d: 4.8, h: 2.4, y: -0.35 };
+const KEYBOARD_RUN_ACCEL = 48, KEYBOARD_SPRINT_ACCEL = 52, KEYBOARD_BRAKE = 68;
 
 // The player's road bike: about 30 mph flat out on the flat (Lamp: the person asked for it nearer 30 than the 21 a
 // strong rider's 4 W/kg gives), slower up the hills; the same pull away from a stop. The slope's pull is
@@ -550,7 +553,7 @@ function createGoBluePlateTexture() {
 }
 
 class ThirdPersonControllerManager {
-  constructor(scene, colliders = []) {
+  constructor(scene, colliders = [], { keyboard = true } = {}) {
     this.scene = scene;
     this.colliders = colliders;
     this._colliderCells = null; // built on first use, see nearColliders()
@@ -565,7 +568,7 @@ class ThirdPersonControllerManager {
       up: false,
       down: false,
       lookBack: false, // held: the follow view looks behind (cameras.js)
-      boost: false // held: a car's nitrous, if it has a bottle (updateCar)
+      boost: false // Shift on foot or a car's nitrous
     };
 
     this.entities = {
@@ -607,7 +610,7 @@ class ThirdPersonControllerManager {
     // the parachute made now, hidden, so its material is compiled with the rest at the start and not mid-fall
     this.parachute();
 
-    this.bindKeyboard();
+    this.bindKeyboard(keyboard);
   }
 
   setCollisionListener(listener) {
@@ -625,7 +628,7 @@ class ThirdPersonControllerManager {
     this._collisionListener(event);
   }
 
-  bindKeyboard() {
+  bindKeyboard(enabled) {
     const bindings = {
       forward: ['KeyW', 'ArrowUp'],
       backward: ['KeyS', 'ArrowDown'],
@@ -666,8 +669,10 @@ class ThirdPersonControllerManager {
       this._blendInput(action);
     };
 
-    window.addEventListener('keydown', (e) => onKey(e, true));
-    window.addEventListener('keyup', (e) => onKey(e, false));
+    if (enabled) {
+      window.addEventListener('keydown', (e) => onKey(e, true));
+      window.addEventListener('keyup', (e) => onKey(e, false));
+    }
     window.addEventListener('blur', () => this.resetInput());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.resetInput();
@@ -716,6 +721,18 @@ class ThirdPersonControllerManager {
     for (const action of Object.keys(this.keys)) this.keys[action] = false;
   }
 
+  turnPerson(delta) {
+    const p = this.entities.person;
+    if (p.launched && p.jumping) {
+      // Changing where the player looks should not bend a running jump in midair.
+      const sin = Math.sin(delta), cos = Math.cos(delta);
+      const forward = p.speed;
+      p.speed = forward * cos + p.strafeSpeed * sin;
+      p.strafeSpeed = p.strafeSpeed * cos - forward * sin;
+    }
+    p.heading = Math.atan2(Math.sin(p.heading + delta), Math.cos(p.heading + delta));
+  }
+
   setMode(mode) {
     if (!this.entities[mode]) return;
     const person = this.entities.person;
@@ -738,6 +755,7 @@ class ThirdPersonControllerManager {
     } else person.riding = null;
     const before = this.activeMode;
     this.activeMode = mode;
+    if (mode !== before) person.strafeSpeed = 0;
     if (ridden) {
       ridden.leftEmpty = true;
       this.placePersonBeside(ridden);
@@ -812,7 +830,11 @@ class ThirdPersonControllerManager {
     ent.airborne = false; ent.vy = 0; ent.tumble = null;
     if (this.activeMode === 'person') {
       ent.verticalVel = 0;
+      ent.strafeSpeed = 0;
+      ent.launched = false;
+      ent.combatPushX = ent.combatPushZ = 0;
       ent.jumping = false;
+      ent.manualJump = false;
       ent.jumpPrep = 0;
       ent.prevX = ent.position.x;
       ent.prevZ = ent.position.z;
@@ -944,7 +966,7 @@ class ThirdPersonControllerManager {
 
     this.scene.add(root);
 
-    return {
+    const person = {
       type: 'person',
       label: 'Pedestrian',
       mesh: root,
@@ -957,13 +979,17 @@ class ThirdPersonControllerManager {
       prevZ: SPAWN_Z + 12,
       heading: Math.PI,
       speed: 0,
+      strafeSpeed: 0,
       verticalVel: 0,
       jumping: false,
+      manualJump: false,
       jumpPrep: 0,
       cameraTargetOffset: new THREE.Vector3(0, WALK_CAMERA.y, 0),
       chaseDistance: WALK_CAMERA.d,
       chaseHeight: WALK_CAMERA.h
     };
+    resetSprint(person);
+    return person;
   }
 
   // =========================================================================
@@ -3344,15 +3370,23 @@ class ThirdPersonControllerManager {
     const boat = this.entities.kayak;
     if (boat?.wake && !(this.activeMode === 'kayak' && boat.boat === 'motorboat')) boat.wake.update(dt);
 
+    const person = this.entities.person;
+    const sprintRequested = this.activeMode === 'person' && !!this.keys.boost
+      && (this.keys.forward || 0) - (this.keys.backward || 0) > 0.15;
+    const canSprint = !this.keysSuspended && !person.fallen && !person.combatBlocking && !person.onBus && !person.golf
+      && !person.fishing && !person.swing && !person.sitting && !person.chute && !person.swimming && (!person.jumping || person.sprinting);
+    updateSprint(person, dt, sprintRequested, canSprint);
     if (this.activeMode === 'person') {
       this.updatePerson(dt, elapsed);
       const p = this.entities.person;
       if (!p.riding && !p.sitting && !p.swing && !p.golf && !p.fishing && !p.onBus) this.trainStrike(p, 0.4);
-    } else if (this.entities.person.riding) {
-      // In something: carried along with it, out of sight
-      const p = this.entities.person;
-      p.position.copy(this.entities[p.riding].position);
-      p.speed = 0;
+    } else {
+      person.manualJump = false;
+      if (person.riding) {
+        // In something: carried along with it, out of sight
+        person.position.copy(this.entities[person.riding].position);
+        person.speed = 0;
+      }
     }
 
     if (this.activeMode === 'car') {
@@ -3488,7 +3522,7 @@ class ThirdPersonControllerManager {
 
   // Knocked off the bike or down by a car: the player's body goes limp, flung by (vx, vy, vz), and gets up where it
   // came to rest (through the push-up of a dive); the controls do nothing meanwhile
-  knockDown(vx, vy, vz, spin = 0, tip = 0) {
+  knockDown(vx, vy, vz, spin = 0, tip = 0, travelClear = null) {
     const p = this.entities.person;
     if (p.fallen && p.rig.ragdolling) {
       // a car still pushing the body knocks it on once, not every frame it touches
@@ -3497,9 +3531,10 @@ class ThirdPersonControllerManager {
       return;
     }
     if (!p.rig.placed) p.rig.reset(p.position.x, p.position.z, p.heading, personGround, this);
-    p.rig.startRagdoll(vx, vy, vz, spin, tip);
+    p.rig.startRagdoll(vx, vy, vz, spin, tip, travelClear);
     // how it was flung, for the jump camera to cut to the side of a big one
     p.fallen = { getUp: -1, launch: { vx, vy, vz, looked: false } };
+    p.manualJump = false;
     p.speed = p.verticalVel = 0;
     p._charHidden = false;
     if (p.mesh) p.mesh.visible = true;
@@ -3964,6 +3999,9 @@ class ThirdPersonControllerManager {
   updatePerson(dt) {
     if (dt <= 0) return;
     const p = this.entities.person;
+    const combatHop = p.combatHop;
+    if (combatHop) p.combatHop = false;
+    if (p.fallen || p.sitting || p.swing || p.onBus || p.chute || p.golf || p.fishing) p.strafeSpeed = 0;
     // lined up over a golf ball (golf-play.js places and poses them)
     if (p.golf || p.fishing) { p.speed = p.verticalVel = 0; p.grounded = true; return; }
     if (p.sitting) {
@@ -3994,17 +4032,27 @@ class ThirdPersonControllerManager {
       p.cameraTargetOffset.y += ((down ? -1.3 : WALK_CAMERA.y) - p.cameraTargetOffset.y) * e;
     }
     if (p.fallen) {
-      if (p.fallen.getUp < 0) {
+      const fallen = p.fallen;
+      if (fallen.getUp < 0) {
         // Lamp: up again soon once the body comes to rest (0.4 s still), a splat a moment longer (`wait`), so the player
         // isn't left lying there waiting
-        if (p.rig.stepRagdoll(dt, personGround, this, true, 0.4) && !((p.fallen.wait -= dt) > 0)) {
+        const rig = p.rig;
+        const settled = rig.stepRagdoll(dt, personGround, this, true, 0.4);
+        const combatGetUpAfter = fallen.combatGetUpAfter ?? COMBAT_FALL_TIME;
+        const ready = fallen.combat ? rig.rag.time >= combatGetUpAfter
+          && (fallen.combatRiseTime || settled || rig.pelvisY <= personGround(this, rig.x, rig.z) + 0.65) : settled;
+        if (ready && !((fallen.wait -= dt) > 0)) {
           p.heading = p.rig.yaw = p.rig.ragdollHeading();
           p.rig.ragdolling = false;
-          p.fallen.getUp = 0;
+          fallen.getUp = 0;
         }
         p.position.x = p.rig.x;
         p.position.z = p.rig.z;
-      } else if ((p.fallen.getUp += dt) > PEDESTRIAN_DIVE_DURATION - DIVE_GET_UP) p.fallen = null;
+      } else {
+        const rise = PEDESTRIAN_DIVE_DURATION - DIVE_GET_UP;
+        fallen.getUp += fallen.combat ? dt * (rise / (fallen.combatRiseTime ?? COMBAT_GET_UP_TIME)) : dt;
+        if (fallen.getUp > rise) p.fallen = null;
+      }
       p.speed = p.verticalVel = 0;
       this.personRoof(p.position.x, p.position.z, p.position.y);
       p.position.y = this.personFloor(p.position.x, p.position.z);
@@ -4012,21 +4060,36 @@ class ThirdPersonControllerManager {
     }
     // in water over their head they swim: slower, turning slower, held at the surface; out where it's shallow again
     const swimming = !!p.swimming;
-    const maxSpeed = swimming ? 2.6 : 8.2;
+    const buckle = p.rig.combatPose?.buckle ?? 0;
+    const maxSpeed = (swimming ? 2.6 : p.combatBlocking ? 3.1 : p.sprinting ? SPRINT_SPEED : RUN_SPEED) * (1 - buckle * 0.45);
     const turnRate = swimming ? 1.7 : 2.6;
 
-    let targetSpeed = 0;
-    if (this.keys.forward) targetSpeed = maxSpeed * this.keys.forward;
-    else if (this.keys.backward) targetSpeed = -maxSpeed * 0.65 * this.keys.backward;
+    // WASD strafes on foot. The arrow keys and analog steering can still turn the player.
+    const forwardInput = (this.keys.forward || 0) - (this.keys.backward || 0);
+    const strafeInput = Number(this._pressedCodes.has('KeyA')) - Number(this._pressedCodes.has('KeyD'));
+    const turnLeft = Math.max(Number(this._pressedCodes.has('ArrowLeft')), this._gamepadKeys.left || 0, this._touchKeys.left || 0);
+    const turnRight = Math.max(Number(this._pressedCodes.has('ArrowRight')), this._gamepadKeys.right || 0, this._touchKeys.right || 0);
+    p.heading += turnRate * dt * (turnLeft - turnRight);
 
-    if (this.keys.left) p.heading += turnRate * dt * this.keys.left;
-    if (this.keys.right) p.heading -= turnRate * dt * this.keys.right;
-
-    const accelerating = Math.abs(targetSpeed) > Math.abs(p.speed) && p.speed * targetSpeed >= 0;
-    const acceleration = accelerating ? 5.5 * Math.abs(targetSpeed) / maxSpeed : 12;
-    // flying off a swing (leaveSwing), they carry its speed until they land
+    const inputScale = maxSpeed / Math.max(1, Math.hypot(forwardInput, strafeInput));
+    const targetSpeed = forwardInput * inputScale * (forwardInput < 0 ? 0.65 : 1);
+    const targetStrafe = strafeInput * inputScale;
+    const targetMagnitude = Math.hypot(targetSpeed, targetStrafe);
+    const speed = Math.hypot(p.speed, p.strafeSpeed);
+    const accelerating = targetMagnitude > speed && p.speed * targetSpeed + p.strafeSpeed * targetStrafe >= 0;
+    if (targetMagnitude > 0) p.keyboardWalking = !!(this._keyboardKeys.forward || this._keyboardKeys.backward || strafeInput);
+    let acceleration = accelerating ? (p.sprinting ? 18 : 5.5) * targetMagnitude / maxSpeed : 12;
+    if (p.keyboardWalking && !p.jumping && !swimming) {
+      acceleration = accelerating ? (p.sprinting ? KEYBOARD_SPRINT_ACCEL : KEYBOARD_RUN_ACCEL) : KEYBOARD_BRAKE;
+    }
+    // Keep the speed from a running jump or from flying off a swing until landing.
     if (p.launched && !p.jumping) p.launched = false;
-    if (!p.launched) p.speed += Math.max(-acceleration * dt, Math.min(acceleration * dt, targetSpeed - p.speed));
+    if (!p.launched) {
+      const changeFwd = targetSpeed - p.speed, changeSide = targetStrafe - p.strafeSpeed;
+      const change = Math.min(1, acceleration * dt / (Math.hypot(changeFwd, changeSide) || 1));
+      p.speed += changeFwd * change;
+      p.strafeSpeed += changeSide * change;
+    }
 
     const prevX = p.position.x;
     const prevZ = p.position.z;
@@ -4034,19 +4097,35 @@ class ThirdPersonControllerManager {
     p.prevZ = prevZ;
     const sinH = Math.sin(p.heading);
     const cosH = Math.cos(p.heading);
-    const nextX = prevX + sinH * p.speed * dt;
-    const nextZ = prevZ + cosH * p.speed * dt;
-    p.position.x = nextX;
-    p.position.z = nextZ;
-    this.resolveHorizontalCollision(p.position, 0.48, null, p);
+    const pushX = (p.combatPushX || 0) * dt;
+    const pushZ = (p.combatPushZ || 0) * dt;
+    if (pushX || pushZ) {
+      const drag = Math.exp(-dt * COMBAT_PUSH_DRAG);
+      p.combatPushX = Math.abs(p.combatPushX) > 0.05 ? p.combatPushX * drag : 0;
+      p.combatPushZ = Math.abs(p.combatPushZ) > 0.05 ? p.combatPushZ * drag : 0;
+    }
+    const vx = sinH * p.speed + cosH * p.strafeSpeed, vz = cosH * p.speed - sinH * p.strafeSpeed;
+    const nextX = prevX + vx * dt + pushX;
+    const nextZ = prevZ + vz * dt + pushZ;
+    const horizontalSpeed = Math.hypot(vx, vz);
+    const sweep = Math.hypot(pushX, pushZ) + (horizontalSpeed > RUN_SPEED ? horizontalSpeed * dt : 0);
+    const steps = Math.max(1, Math.ceil(sweep / 0.3));
+    const stepX = (nextX - prevX) / steps, stepZ = (nextZ - prevZ) / steps;
+    for (let i = 0; i < steps; i++) {
+      p.position.x += stepX;
+      p.position.z += stepZ;
+      this.resolveHorizontalCollision(p.position, 0.48, null, p);
+    }
     // walking into a parked car, leaning on it: it's pushed (pushParked)
     if (this.parkedCars && !p.jumping && (this.keys.forward || 0) > 0.3) this.pushParked(p, sinH, cosH, dt);
 
     // Prevent phantom speed buildup when blocked head-on by a building or shoreline boundary
     if (Math.abs(p.position.x - nextX) > 1e-6 || Math.abs(p.position.z - nextZ) > 1e-6) {
-      const actualFwd = ((p.position.x - prevX) * sinH + (p.position.z - prevZ) * cosH) / dt;
-      if (p.speed > 0 && actualFwd < p.speed) p.speed = Math.max(0, actualFwd);
-      else if (p.speed < 0 && actualFwd > p.speed) p.speed = Math.min(0, actualFwd);
+      const dx = (p.position.x - prevX - pushX) / dt, dz = (p.position.z - prevZ - pushZ) / dt;
+      const actualFwd = dx * sinH + dz * cosH;
+      const actualSide = dx * cosH - dz * sinH;
+      p.speed = Math.max(Math.min(0, p.speed), Math.min(Math.max(0, p.speed), actualFwd));
+      p.strafeSpeed = Math.max(Math.min(0, p.strafeSpeed), Math.min(Math.max(0, p.strafeSpeed), actualSide));
     }
 
     // (up on a roof they came down on, that roof: personRoof)
@@ -4061,10 +4140,19 @@ class ThirdPersonControllerManager {
         : p.verticalVel * Math.exp(-dt * 6) - (p.position.y - rest) * 20 * dt;
       p.position.y = Math.max(groundY, p.position.y + p.verticalVel * dt);
       p.grounded = false;
+      p.manualJump = false;
       this.groundShadow(p, p.position.y - 100); // no shadow on the water
       return;
     }
     if (swimming) { p.swimming = false; p.position.y = Math.max(p.position.y, groundY); log('[swim] the player stood up in the shallows'); }
+    if (combatHop) {
+      if (!p.jumping && p.position.y <= groundY + 0.3 && !(p.jumpPrep > 0) && !this.keys.up) {
+        p.verticalVel = 3.9;
+        p.jumping = true;
+        p.manualJump = false;
+      }
+      p.launched = p.jumping || !!this.keys.up || p.jumpPrep > 0;
+    }
     const JumpLeadTime = 0.085;
     // on their feet (within the step the fall below allows for: running down a hill the body trails the ground a
     // little, eased down to it)
@@ -4078,6 +4166,8 @@ class ThirdPersonControllerManager {
       if (p.jumpPrep === 0) {
         p.verticalVel = 5.2;
         p.jumping = true;
+        p.manualJump = true;
+        if (Math.hypot(p.speed, p.strafeSpeed) > RUN_SPEED) p.launched = true;
       }
     }
     if (p.jumping || p.position.y > groundY + 0.3) {
@@ -4100,6 +4190,7 @@ class ThirdPersonControllerManager {
       p.jumping = false;
     }
     this.groundShadow(p, groundY);
+    if (!p.jumping) p.manualJump = false;
     p.grounded = !p.jumping && !(p.jumpPrep > 0);
   }
 

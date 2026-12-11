@@ -75,6 +75,147 @@ button {
   outline-offset: 2px;
 }
 
+.combat-hud {
+  position: fixed;
+  top: max(90px, 15%);
+  left: 50%;
+  width: min(250px, 55vw);
+  transform: translateX(-50%);
+  padding: 9px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-ctl);
+  background: var(--glass-strong);
+  pointer-events: none;
+}
+
+.combat-meter {
+  display: grid;
+  grid-template-columns: 6em 1fr;
+  align-items: center;
+  gap: 8px;
+  padding-block: 3px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.combat-meter progress { width: 100%; height: 8px; accent-color: var(--ok); }
+.combat-opponent progress { accent-color: var(--bad); }
+#combat-charge { color: var(--taxi); }
+#combat-charge progress { accent-color: var(--taxi); }
+#combat-pending { padding-top: 4px; font-size: 12px; color: var(--text-2); }
+#combat-trial { padding-bottom: 5px; color: var(--taxi); font-weight: 700; }
+#combat-stick { padding-bottom: 5px; color: var(--text-2); font-size: 11px; line-height: 1.55; }
+#diag-shrine-prompt {
+  position: fixed;
+  bottom: 21%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-ctl);
+  background: var(--glass-strong);
+  white-space: nowrap;
+}
+#diag-shrine-prompt[hidden] { display: none; }
+.combat-hud[hidden], .combat-meter[hidden], #combat-knockout[hidden] { display: none; }
+
+#combat-damage {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+#combat-damage::before, #combat-damage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+#combat-damage::before {
+  background: radial-gradient(ellipse at center, #a91e364d, #a91e3673 65%, #a91e36);
+  opacity: var(--low-health-opacity, 0);
+  transition: opacity 0.25s ease-out;
+}
+
+#combat-damage::after {
+  background: radial-gradient(ellipse at center, #f46b701f 20%, #ef525c75 65%, #e53850);
+  opacity: 0;
+}
+
+#combat-damage.flash::after { animation: combat-impact 0.38s ease-out; }
+
+@keyframes combat-impact {
+  0%, 100% { opacity: 0; }
+  16% { opacity: min(var(--impact-opacity), var(--impact-cap, 1)); }
+}
+
+#combat-rating {
+  position: fixed;
+  z-index: 13;
+  top: 30%;
+  inset-inline: 0;
+  text-align: center;
+  font: 850 clamp(24px, 4.5vw, 64px)/1 var(--font-sign);
+  text-shadow: 0 2px 5px #151109, 0 0 16px #151109;
+  opacity: 0;
+  pointer-events: none;
+}
+
+#combat-rating.flash { animation: combat-rating 0.58s var(--ease-out); }
+#combat-rating:is([data-level="0"], [data-level="1"], [data-level="2"]) { color: var(--text-2); }
+#combat-rating:is([data-level="4"], [data-level="5"], [data-level="6"]) { color: var(--taxi); }
+#combat-rating[data-level="6"].flash { animation: combat-boom 0.9s var(--ease-out); }
+
+@keyframes combat-rating {
+  0% { opacity: 0; transform: translateY(6px) scale(0.86); }
+  18%, 60% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-12px); }
+}
+
+@keyframes combat-boom {
+  0% { opacity: 0; transform: scale(0.65) rotate(-5deg); }
+  18% { opacity: 1; transform: scale(1.42) rotate(2deg); }
+  38%, 67% { opacity: 1; transform: scale(1.17) rotate(-2deg); }
+  100% { opacity: 0; transform: translateY(-18px) scale(1.12); }
+}
+
+#combat-knockout {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  display: grid;
+  place-items: center;
+  color: #ffd3c9;
+  background: radial-gradient(ellipse at center, #30141878, #070408ee);
+  pointer-events: none;
+  animation: combat-knockout-in 0.35s ease-out both;
+}
+
+#combat-knockout span {
+  font: 900 clamp(52px, 12vw, 170px)/1 var(--font-sign);
+  letter-spacing: -0.075em;
+  text-shadow: 0 0.065em #650e22, 0 0 0.45em #ff33475e;
+  animation: combat-knockout-text 2.3s var(--ease-out) both;
+}
+
+@keyframes combat-knockout-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes combat-knockout-text {
+  0% { opacity: 0; transform: translateY(28px) scale(1.16); }
+  22%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #combat-damage { --impact-cap: 0.2; }
+  #combat-rating.flash, #combat-rating[data-level="6"].flash { animation-name: combat-feedback-fade; }
+  #combat-knockout span { animation: none; }
+}
+@keyframes combat-feedback-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
 .icon-sprite {
   position: absolute;
   width: 0;
@@ -129,6 +270,26 @@ kbd {
 #canvas-container:active {
   cursor: grabbing;
 }
+
+#mouse-look-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 16%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-ctl);
+  background: var(--glass-strong);
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#mouse-look-hint[hidden] { display: none; }
 
 /* Soft scrims behind the HUD: keep small type legible over a bright midday street */
 body::before,
@@ -1018,14 +1179,14 @@ body[data-mode='helicopter'] .gauge-alt {
 }
 
 /* A car's nitrous: its name and what's left in the bottle, lit while it's open */
-.gauge-nos {
+.gauge-nos, .gauge-sprint {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 8px;
 }
-.gauge-nos[hidden] { display: none; }
-.gauge-nos-label {
+.gauge-nos[hidden], .gauge-sprint[hidden] { display: none; }
+.gauge-nos-label, .gauge-sprint-label {
   font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.1em;
@@ -1051,6 +1212,9 @@ body[data-mode='helicopter'] .gauge-alt {
 }
 .gauge-nos.on .gauge-nos-label { color: #9fd4ff; }
 .gauge-nos.on #hud-nos-fill, .gauge-nos.on .p2-nos-fill { background: #9fd4ff; }
+.gauge-sprint progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--text-2); }
+.gauge-sprint.on .gauge-sprint-label { color: var(--taxi); }
+.gauge-sprint.on progress { accent-color: var(--taxi); }
 
 /* Speed as a share of the mode's top speed */
 #hud-speed-meter {
