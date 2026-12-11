@@ -1,5 +1,17 @@
 import * as THREE from 'three/webgpu';
 import { deliveryBuildingTargets, deliveryShopBuildings, findDeliveryBuilding } from './food-delivery-buildings.js';
+import { LIFT } from './ground-lifts.js';
+
+export function deliverySpotGeometry(stop, groundHeight) {
+  const ring = new THREE.RingGeometry(2.5, 3.3, 40).rotateX(-Math.PI / 2);
+  const positions = ring.attributes.position;
+  for (let i = 0; i < positions.count; i++) {
+    const x = stop.x + positions.getX(i), z = stop.z + positions.getZ(i);
+    positions.setXYZ(i, x, groundHeight(x, z) + LIFT.lawn + 0.02, z);
+  }
+  ring.computeVertexNormals(); ring.computeBoundingBox(); ring.computeBoundingSphere();
+  return ring;
+}
 
 export function deliveryHighlightGeometry(building) {
   // The city's building meshes use world coordinates. Build the overlay in that same frame directly.
@@ -39,6 +51,8 @@ export class FoodDeliveryHighlight {
       depthTest: false, depthWrite: false, fog: false });
     this.marker = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.9,
       depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    this.spot = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.9,
+      depthTest: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
   }
 
   _clear() {
@@ -59,7 +73,7 @@ export class FoodDeliveryHighlight {
     this.key = key; this._clear();
     if (!stop) return;
     const color = status.carrying ? 0x66ffc4 : 0xffd24a;
-    for (const material of [this.fill, this.outline, this.marker]) material.color.setHex(color);
+    for (const material of [this.fill, this.outline, this.marker, this.spot]) material.color.setHex(color);
     const building = this.shopBuildings.get(stop.sign) || findDeliveryBuilding(this.buildings, stop);
     const ground = this.groundHeight(stop.x, stop.z);
     let top = ground + 6;
@@ -71,8 +85,7 @@ export class FoodDeliveryHighlight {
       top = Math.max(top, building.top + 4);
     }
     // The ring marks the exact interaction anchor; the downward arrow is visible above the roof.
-    const ring = new THREE.RingGeometry(2.5, 3.3, 40); ring.rotateX(-Math.PI / 2);
-    this._mesh(ring, this.marker, new THREE.Vector3(stop.x, ground + 0.3, stop.z));
+    this._mesh(deliverySpotGeometry(stop, this.groundHeight), this.spot, new THREE.Vector3());
     const arrow = new THREE.ConeGeometry(2, 3.5, 4); arrow.rotateZ(Math.PI);
     this._mesh(arrow, this.marker, new THREE.Vector3(stop.x, top, stop.z));
     this.group.visible = true;
@@ -80,6 +93,6 @@ export class FoodDeliveryHighlight {
 
   dispose() {
     this._clear(); this.group.removeFromParent();
-    this.fill.dispose(); this.outline.dispose(); this.marker.dispose();
+    this.fill.dispose(); this.outline.dispose(); this.marker.dispose(); this.spot.dispose();
   }
 }

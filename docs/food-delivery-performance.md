@@ -19,6 +19,7 @@ The wider game already has spatial scene culling, static shadow proxies, device-
 | Address lookup | Cache addresses in 300-metre spatial cells | Search nearby cells for the preferred 250–900-metre band |
 | Address fallback | Widen indexed search, then use a full nearest scan only when necessary | Preserve selection behavior while reducing typical assignment work |
 | Memory | Retain eight resolved rows plus live offers/accepted work | Bound completed-history growth |
+| Phone layout | Fit height on state changes, resize, and resize-observer notifications | Keep long lists clear of the minimap without per-frame layout measurement |
 
 The existing building highlight alignment was retained. The user reported it looked good in limited playtesting.
 
@@ -46,4 +47,4 @@ Automated checks also verify indexed searches against brute-force results, exclu
 4. If CPU stages dominate, investigate the expensive measured stage and allocation frequency. If GPU rendering dominates, investigate the measured pass or visible geometry load using the existing culling and quality systems.
 5. Compare the same scenario after any change, including worst-frame behavior. Keep phone interactions and timers responsive and avoid lowering unrelated visual quality without evidence.
 
-Browser layout, real touch behavior, and FPS profiling have not yet been completed. The user will perform that playtest. The full 35-test suite, syntax checks, HTML field/ID checks, and whitespace checks pass; those results do not establish rendered-game performance.
+Browser layout, real touch behavior, and FPS profiling have not yet been completed. The user will perform that playtest. The full 37-test suite, syntax checks, HTML field/ID checks, and whitespace checks pass; those results do not establish rendered-game performance.

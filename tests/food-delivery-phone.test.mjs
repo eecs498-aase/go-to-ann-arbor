@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FoodDelivery, deliveryHud } from '../Web/js/food-delivery.js';
+import { FoodDelivery, deliveryHud, deliveryPhoneHeight } from '../Web/js/food-delivery.js';
 
 // Minimal DOM adapter to exercise phone actions, stable controls, and refresh cadence without a browser.
 class Element {
@@ -93,4 +93,14 @@ test('idle phone performs no repeated snapshots; active phone refreshes at 10 Hz
     assert.match(ctx.fields.orders.children[0].children[1].textContent,/Pickup 2:00/);
     ctx.hud.dispose();
   } finally { globalThis.document=previous; }
+});
+
+test('phone height reserves a gap above an overlapping minimap and caps long order lists', () => {
+  const phone={top:100,left:20,right:330},map={top:440,left:20,right:308,width:288,height:184};
+  const height=deliveryPhoneHeight(phone,map,720);
+  assert.equal(height,328);assert.equal(phone.top+height,map.top-12);
+  assert.equal(deliveryPhoneHeight(phone,map,900),328);
+  assert.equal(deliveryPhoneHeight(phone,{...map,left:900,right:1188},900),420);
+  assert.equal(deliveryPhoneHeight(phone,{...map,width:0,height:0},350),230);
+  assert.equal(deliveryPhoneHeight({ ...phone,top:890 },null,900),0);
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 register('./three-loader.mjs', import.meta.url);
 const THREE = await import('three/webgpu');
-const { deliveryHighlightGeometry, FoodDeliveryHighlight } = await import('../Web/js/food-delivery-highlight.js');
+const { deliveryHighlightGeometry, deliverySpotGeometry, FoodDeliveryHighlight } = await import('../Web/js/food-delivery-highlight.js');
 
 test('highlight vertices match the world footprint and elevation without an origin or axis offset', () => {
   const building = { bottom: 145, top: 165, polygon: { outer: [
@@ -46,10 +46,28 @@ test('shop ownership beats a nearer unrelated building and overlays switch and c
   const mesh=highlight.group.children[0]; mesh.geometry.computeBoundingBox();
   assert.equal(mesh.geometry.boundingBox.min.x,100); assert.equal(mesh.position.length(),0);
   assert.equal(mesh.geometry.boundingBox.min.y,20);
+  const spot=highlight.group.children[2];
+  assert.equal(spot.position.length(),0);assert.equal(spot.material.depthTest,true);
+  assert.ok(Math.abs(spot.geometry.boundingBox.min.x-(92-3.3))<0.001);
   const geometry=mesh.geometry; highlight.update(status); assert.equal(highlight.group.children[0].geometry,geometry);
   highlight.update({...status,stage:'to-drop-off',carrying:true,stop:{x:75,z:110}});
   assert.equal(highlight.fill.color.getHex(),0x66ffc4);
   highlight.update({state:'active',stop:null}); assert.equal(highlight.group.visible,false);
   highlight.update({...status,stop:{x:1000,z:1000}}); assert.equal(highlight.group.children.length,2);
   highlight.dispose(); assert.equal(scene.children.length,0);
+});
+
+test('pickup and delivery circles use exact world anchors and follow terrain at every vertex', () => {
+  const ground=(x,z)=>140+x*0.12-z*0.08;
+  for(const stop of [{x:1240,z:-870},{x:-2130,z:1785}]){
+    const ring=deliverySpotGeometry(stop,ground),p=ring.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),z=p.getZ(i),radius=Math.hypot(x-stop.x,z-stop.z);
+      assert.ok(Math.abs(radius-2.5)<0.001 || Math.abs(radius-3.3)<0.001);
+      assert.ok(Math.abs(p.getY(i)-(ground(x,z)+0.2))<0.0001);
+    }
+    assert.ok(Math.abs((ring.boundingBox.min.x+ring.boundingBox.max.x)/2-stop.x)<0.001);
+    assert.ok(Math.abs((ring.boundingBox.min.z+ring.boundingBox.max.z)/2-stop.z)<0.001);
+    ring.dispose();
+  }
 });

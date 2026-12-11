@@ -281,14 +281,17 @@ html.flat-glass .panel, html.flat-glass .popover {
 /* Delivery phone: offers require a choice before becoming active stops. */
 .delivery-card { margin-top: 12px; padding: 8px; width: 310px; max-width: calc(100vw - 2 * var(--edge));
   font-size: 13px; border: 2px solid #343b45; border-radius: 26px; background: #111820; color: #f5f5f4;
-  box-shadow: 0 12px 30px rgba(0,0,0,0.3); }
+  box-shadow: 0 12px 30px rgba(0,0,0,0.3); display: flex; flex-direction: column;
+  max-height: var(--delivery-phone-height, min(420px, 60dvh)); overflow-y: auto; overscroll-behavior: contain; }
 .delivery-phone-speaker { width: 58px; height: 4px; margin: 1px auto 8px; border-radius: 4px; background: #39414b; }
-.delivery-heading { display: flex; justify-content: space-between; align-items: center; padding: 2px 12px 10px; }
+.delivery-heading { display: flex; justify-content: space-between; align-items: center; padding: 2px 12px 8px; flex-shrink: 0; }
 .delivery-heading strong { font-size: 17px; letter-spacing: -0.5px; }
 .delivery-heading [data-delivery="carried"] { font-size: 12px; }
-.delivery-screen { background: #f6f4ee; color: #202a33; border-radius: 17px; padding: 12px; }
+.delivery-screen { background: #f6f4ee; color: #202a33; border-radius: 17px; padding: 10px;
+  display: flex; flex-direction: column; min-height: 0; }
 .delivery-phone-summary { display: flex; justify-content: space-between; gap: 6px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.delivery-phone-details { max-height: min(55vh, 460px); overflow-y: auto; overscroll-behavior: contain; }
+.delivery-phone-details { max-height: min(35dvh, 300px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.delivery-phone-summary, .delivery-actions { flex-shrink: 0; }
 .delivery-progress { display: grid; gap: 4px; margin: 8px 0; font-size: 11px; color: #5a626b; }
 .delivery-current-stop { padding: 10px; border-radius: 10px; background: #e8eee9; }
 .delivery-stage { color: #2c6543; font-size: 11px; font-weight: 700; text-transform: uppercase; }
@@ -318,7 +321,7 @@ body.delivery-map-open .hud-top-left:has(.delivery-card [data-delivery="details"
 body.delivery-map-open .hud-top-left .location { display: none; }
 @media (max-width: 520px) {
   .delivery-card { width: 280px; }
-  .delivery-phone-details { max-height: 42vh; }
+  .delivery-phone-details { max-height: 30dvh; }
 }
 
 .hud-top-right {

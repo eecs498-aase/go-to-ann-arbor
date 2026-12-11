@@ -1,6 +1,6 @@
 # Food Delivery Implementation Plan
 
-**Status:** Core implementation and code verification complete. All 35 automated tests pass, alongside syntax, HTML wiring, and whitespace checks. The user will perform browser playtesting; no browser execution is part of the agent's remaining scope.
+**Status:** Core implementation and code verification complete, including terrain-aligned spot rings and a shorter minimap-aware phone. All 37 automated tests pass, alongside syntax, HTML wiring, and whitespace checks. The user will perform browser playtesting; no browser execution is part of the agent's remaining scope.
 
 ## Current target
 
@@ -14,16 +14,16 @@ Round one requires two deliveries in four minutes. Every later round adds one re
 2. **Rounds and quotas:** Added round number, quota, quota-based time limit, pass/fail states, next-round and retry controls. Meeting quota early does not stop offers. At the deadline, finalize unfinished commitments and evaluate rating and quota. Rating below 2.0 ends the round immediately.
 3. **Rating:** Implemented confirmed 3.0/5 starting rating, +0.25 completion, −0.5 accepted-order failure, and 2.0 minimum. Carry rating across successful rounds; restore the round-start rating on retry. Preserve session delivery totals.
 4. **Independent clocks and carrying:** Retained separate two-minute pickup/delivery clocks, multi-meal carrying, batch pickup at one restaurant, on-foot/range checks, and interaction with nearby accepted unselected orders. Offers cannot be picked up before acceptance.
-5. **Phone HUD:** Added phone styling, rating and round timer, quota progress, offer decisions, live order clocks, selected stop, carried count, and recent outcomes. Stable controls preserve focus; phone activation keys are isolated from game input. Focus transfers to an accepted route, another offer, or End shift after decisions. Late offers show the remaining round time, and the idle phone avoids a Round 0 label.
-6. **Routes and highlights:** Retained the storefront-ownership and world-coordinate highlight alignment that the user reported as good in limited testing. GPS and highlight target only accepted orders. Restore the saved waypoint when rounds finish or the shift ends.
+5. **Phone HUD:** Added phone styling, rating and round timer, quota progress, offer decisions, live order clocks, selected stop, carried count, and recent outcomes. Stable controls preserve focus; phone activation keys are isolated from game input. Focus transfers to an accepted route, another offer, or End shift after decisions. Late offers show the remaining round time, and the idle phone avoids a Round 0 label. The phone has a shorter scrolling detail area and an overall height cap that reserves 12 pixels above the minimap. Resize observers handle layout changes without measuring layout on every frame.
+6. **Routes and highlights:** Retained the storefront-ownership and world-coordinate highlight alignment that the user reported as good in limited testing. GPS and highlight target only accepted orders. Restore the saved waypoint when rounds finish or the shift ends. Ground rings use world-space interaction anchors and per-vertex terrain height, with depth testing enabled. Building highlighting is preserved.
 7. **Performance work:** Added a cached spatial address index, a 10 Hz phone refresh with immediate event updates, changed-text-only DOM writes, no repeated idle snapshots, and small selected-target snapshots for highlights. These changes reduce delivery-related CPU work without altering city rendering quality.
 8. **Lifecycle:** Update timers from active frame time while the map is open; handle deadlines chronologically; stop activity on reset; clean up phone handlers and highlight resources. Keep scores and shifts session-only.
 
 ## Completed code verification
 
-`node --test tests/*.test.mjs`: **35 passed**.
+`node --test tests/*.test.mjs`: **37 passed**.
 
-Checks cover accept/decline gating, offers throughout the round, quota failure and next-round progression, exact rating threshold and retry restoration, deadline penalties, independent clocks, batch carrying, route preservation, immutable/private status, address index equivalence, phone focus/refresh cadence, late-offer text, quota failure/retry controls, and existing highlight geometry and ownership.
+Checks cover accept/decline gating, offers throughout the round, quota failure and next-round progression, exact rating threshold and retry restoration, deadline penalties, independent clocks, batch carrying, route preservation, immutable/private status, address index equivalence, phone focus/refresh cadence, late-offer text, quota failure/retry controls, terrain-aligned interaction rings, minimap clearance calculations, and existing highlight geometry and ownership.
 
 Syntax checks passed for the activity, main integration, building matcher, and highlight modules. HTML checks verify that required phone fields match JavaScript, IDs are unique, and buttons are not nested. `git diff --check` passed.
 

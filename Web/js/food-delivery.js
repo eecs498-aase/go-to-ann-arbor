@@ -321,6 +321,20 @@ export function deliveryHud(activity, root) {
   if (!root) return { update() {}, dispose() {} };
   const find = (name) => root.querySelector(`[data-delivery="${name}"]`);
   const action = find('action'), end = find('end'), details = find('details'), list = find('orders');
+  const fitPhone = () => {
+    if (!root.getBoundingClientRect || !root.style || typeof window === 'undefined') return;
+    const phone = root.getBoundingClientRect();
+    const map = root.ownerDocument?.getElementById('minimap-card');
+    const mapRect = map?.getBoundingClientRect();
+    const height = deliveryPhoneHeight(phone, mapRect, window.innerHeight);
+    const value = `${height}px`;
+    if (root.style.getPropertyValue('--delivery-phone-height') !== value) root.style.setProperty('--delivery-phone-height', value);
+  };
+  if (typeof window !== 'undefined') window.addEventListener('resize', fitPhone);
+  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitPhone) : null;
+  if (root.parentElement) observer?.observe(root.parentElement);
+  const minimap = root.ownerDocument?.getElementById('minimap-card');
+  if (minimap) observer?.observe(minimap);
   const start = () => activity.state === 'idle' ? void activity.startShift() : activity.startRound();
   const stop = () => activity.endShift();
   const select = (event) => {
@@ -343,7 +357,7 @@ export function deliveryHud(activity, root) {
   action.addEventListener('click', start); end.addEventListener('click', stop); list.addEventListener('click', select);
   root.addEventListener('keydown', phoneKeys); root.addEventListener('keyup', phoneKeys);
   const rows = new Map();
-  let revision = -1, elapsed = 0;
+  let revision = -1, elapsed = 0, previousState = null;
   const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
   function update(dt = 0, force = false) {
     elapsed += dt;
@@ -397,10 +411,22 @@ export function deliveryHud(activity, root) {
     setText(action, s.loading ? 'Loading orders…' : s.state === 'round-clear' ? 'Next round'
       : s.state === 'round-failed' ? 'Retry round' : 'Start shift');
     find('rating').classList.toggle('delivery-urgent', s.rating < 2.5);
+    if (previousState !== s.state) { previousState = s.state; fitPhone(); }
   }
   update(0, true);
   return { update, dispose() {
     action.removeEventListener('click', start); end.removeEventListener('click', stop); list.removeEventListener('click', select);
     root.removeEventListener('keydown', phoneKeys); root.removeEventListener('keyup', phoneKeys);
+    if (typeof window !== 'undefined') window.removeEventListener('resize', fitPhone);
+    observer?.disconnect();
   } };
+}
+
+export function deliveryPhoneHeight(phone, minimap, viewportHeight) {
+  let bottom = viewportHeight - 20;
+  if (minimap && minimap.width > 0 && minimap.height > 0
+    && phone.left < minimap.right && phone.right > minimap.left && minimap.top > phone.top) {
+    bottom = Math.min(bottom, minimap.top - 12);
+  }
+  return Math.max(0, Math.min(420, Math.floor(bottom - phone.top)));
 }

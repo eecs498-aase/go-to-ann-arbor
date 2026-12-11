@@ -1,6 +1,6 @@
 # Food Delivery Game Design
 
-**Status:** Core implemented and code-checked. All 35 automated tests pass. Browser playtesting and gameplay tuning are assigned to the user; the agent is using code checks only at the user's request.
+**Status:** Core implemented and code-checked. All 37 automated tests pass. Browser playtesting and gameplay tuning are assigned to the user; the agent is using code checks only at the user's request.
 
 ## Goal
 
@@ -70,7 +70,7 @@ Rating carries into successfully advanced rounds. Retrying restores the rating f
 
 The phone shows round number and remaining time, rating, deliveries versus quota, failed orders, time to the next offer, carried meal count, selected stop and distance, incoming accept/decline controls, accepted-order countdowns, and recent outcomes.
 
-Unaccepted and uncollected customer addresses stay hidden. Accepted rows can be selected with mouse, touch, or keyboard to update the GPS and highlight. Offer buttons are distinct from route buttons. Preserve DOM elements while clocks update so keyboard focus and touch presses remain stable; phone activation keys must not also trigger movement controls. Accepting moves focus to the accepted route; declining moves focus to another available offer or End shift. Offers arriving with less than two minutes left display the round deadline.
+Unaccepted and uncollected customer addresses stay hidden. Accepted rows can be selected with mouse, touch, or keyboard to update the GPS and highlight. Offer buttons are distinct from route buttons. Preserve DOM elements while clocks update so keyboard focus and touch presses remain stable; phone activation keys must not also trigger movement controls. Accepting moves focus to the accepted route; declining moves focus to another available offer or End shift. Offers arriving with less than two minutes left display the round deadline. The phone is capped at 420 pixels overall, with a shorter scrollable detail area. Resize-driven fitting reserves a 12-pixel gap above the minimap when they share horizontal space; long lists scroll instead of extending over the map.
 
 New offers preserve the selected route. After an interaction, prefer the carried meal with the least time remaining, then an accepted pickup. Expiration changes selection only when the selected order expires. Manually clearing GPS leaves the phone objective and building highlight usable.
 
@@ -78,7 +78,7 @@ New offers preserve the selected route. After an interaction, prefer the carried
 
 Choose named restaurant/fast-food signs near the player when an offer arrives, avoiding consecutive repeats when alternatives exist. Prefer delivery addresses 250–900 metres from pickup. Widen the band only when needed, then use the nearest valid unused address. Preserve distinct active and offered destinations; recycle only resolved addresses after exhausting the book.
 
-A pickup retains its sign index and uses the owning shop bay's actual building footprint and ground elevation. For addresses, prefer a containing footprint, then a footprint within 25 metres. Otherwise show only the exact destination ring and arrow. Build overlays directly in world coordinates and preserve rotated outlines and courtyard holes.
+A pickup retains its sign index and uses the owning shop bay's actual building footprint and ground elevation. For addresses, prefer a containing footprint, then a footprint within 25 metres. Otherwise show only the exact destination ring and arrow. Build overlays directly in world coordinates and preserve rotated outlines and courtyard holes. Ground spot rings also use exact interaction coordinates in world space, sample terrain at every vertex, and respect depth so they do not draw through walls. The building highlight and overhead arrow retain their existing behavior.
 
 The user reported that highlights looked good in limited testing. Existing alignment behavior was retained for this iteration; geometry and storefront-ownership regressions remain covered by automated checks. Broader playtesting can still reveal difficult anchors.
 
