@@ -510,7 +510,8 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     let n = 0;
     for (const set of sets) for (const c of set.cars) {
       if (clearTest && !c.gone && !c.deck && clearTest(c.x, c.z)) { clearOne(c); n++; }
-      else if (!clearTest && c.cleared) { c.cleared = false; c.gone = false; c.collider.maxY = c.g + c.y + 1.6; n++; }
+      // (back: every one cleared, or with a narrower test the ones it no longer takes in)
+      else if (c.cleared && !(clearTest && clearTest(c.x, c.z))) { c.cleared = false; c.gone = false; c.collider.maxY = c.g + c.y + 1.6; n++; }
     }
     lastX = Infinity; // drawn again on the next update
     return n;

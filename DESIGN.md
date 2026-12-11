@@ -4,6 +4,156 @@
 for road rules during a run. Slice 1 is in draft PR #28; the gate-drawing fix after it is uncommitted. **Slice 2 (the
 ghost) is built and waiting for the owner's review,** uncommitted. Slice 3 is not started.
 
+## Event v3: "Kerrytown Night Run: Market to the Rails" (2026-12-11, owner gave full creative direction)
+
+**Direction.** An after-hours, closed-course street race that leaves from the Kerrytown market at midnight. It dives
+through downtown, runs flat out down N Main toward the river and the railroad, brakes hard into the old Depot St
+corner, and climbs the twisting Fourth Ave brick back up to the market. The look is a night-market festival:
+- **Market-lantern amber on black** is the event's colour: gates, barriers, signs and the start lights.
+- **Electric cyan** belongs only to the ghost, so "you vs. you" is never confused with the course.
+- **White and black checker** marks the line.
+- The city does the rest at 23:00: the existing night lighting, streetlights and shopfronts.
+
+**Course (night-run-course.js `NIGHT_RUN`, 2,137 m, 8 gates + finish, five sections, all legal directions):**
+
+| # | Section | From (m along) | Character |
+|---|---|---|---|
+| 1 | Market | 0 | Kingsley grid under the gantry, right onto N Fifth past Kerrytown and the Farmers Market, under string lights |
+| 2 | Downtown | 395 | Fifth to E Huron, then Huron's five-lane boulevard west |
+| 3 | Main Line | 688 | **N Main north, 855 m** with a fast kink at Felch: the full-throttle, nitrous straight |
+| 4 | The Depot | 1500 | the hardest corner: about 110° right onto Depot St at the foot of the straight, with brake boards at 200/150/100/50 m |
+| 5 | Fourth Ward Climb | 1679 | N Fourth's narrow brick twisting uphill back to Kingsley and the line |
+
+- **Why this layout.** It's built from `GEO.roads`. N Main is the only long, wide, straight road next to Kerrytown, so
+  it carries the speed. Braking for the Depot from the top of that straight gives a meaningful nitrous and braking
+  decision. The climb back up is technical, so the lap has rhythm: open, fast, brake, technical.
+- **Speed.** The sports car (205 mph, 0–60 in 2.3 s, 12.6 m/s² of braking, nitrous +60% for 6 s) reaches the low
+  60s m/s on the straight. Braking from 65 to 12 m/s takes about 160 m, hence boards from 200 m.
+- **The original block stays as a second event, "Kerrytown Sprint"** (`SPRINT`, unchanged rules and records). The
+  owner's 25.23 lap is on that course, so it becomes the Sprint's course record.
+- **Versioning.** Each course has its own `id`, version `v`, storage key and course-record file. The Sprint keeps
+  `nightRunBest` and `data/night-run-ghost.json`; the full event uses `nightRunBest.full` and
+  `data/night-run-ghost-full.json`. `parseBest` rejects another course's record, so old times and ghosts stay with
+  the route they were set on.
+
+**Closed course, take two (the owner said traffic disappearing "doesn't work well").** The first version shut only the
+lap's own street edges, so cross traffic still crossed the course at every junction, and cars that got on were
+removed even in view. Now:
+- **Every cross street's last block into the course is shut too** (`traffic.js` `closeCourse` → `approaches`), and
+  each gets a visible barricade line with a ROAD CLOSED · RACE IN PROGRESS sign and blinking lamps. Traffic, the
+  barricades and the rules agree: nobody crosses, and a player who goes through a barricade is off the course.
+- **All clearing happens once, at launch.** It's hidden by the reveal on a first start and by the teleport on a retry.
+  That includes buses, released with the game's own `releaseBus`. The earlier "remove even if visible" rule is gone,
+  so no car vanishes in front of the player during a run.
+
+**Presentation.**
+- **The reveal.** The first launch of a course flies the camera high over the whole lap, with a glowing amber ribbon
+  on the streets and the five section names pinned over it. It then swoops down to behind the car on the grid in
+  about 4.6 s. Any key skips it, and retries never show it. It also covers the moment the course is cleared.
+- **Night.** The sky goes to the 23:00 preset for the race, and the player's own time of day comes back on exit.
+- **The gantry over the line.** Truss towers, the event board on both faces and a FINISH banner. Five start lights
+  count the countdown down (2, 4, 5 red, then all green at GO).
+- **Gates** are amber arches with a lit name board. The next one pulses, and a passed one flashes white with sparks.
+- **Corners.** Every corner (found automatically from the lap's geometry) gets a wall of plastic water barriers across
+  the street straight on, with chevron boards pointing the turn.
+- **Soft props.** Barricades and water barriers are soft. Hitting one sends it flying and costs some speed (4–9% each),
+  so mistakes cost time without ending in a solid wall.
+- **HUD.**
+  - the race clock;
+  - the AHEAD/BEHIND gap chip and the live gap;
+  - a section banner as each section starts;
+  - the next gate's tag;
+  - the whole course drawn on the minimap, with the GPS line following the lap itself;
+  - a speed-rush vignette from about 70 mph, cyan with nitrous open.
+- **Finish card.** The time, a gold/silver/bronze medal against the course's targets, every gate's time against the
+  best, and **Y Race again · F Exit**.
+- **Sound.** The existing synthesized cues, plus a section sting, a reveal whoosh and a plastic knock for barriers.
+
+**Art pipeline.** Every picture the event uses has a hand-drawn canvas version in `night-run-props.js`, so the event
+is complete without generated assets. `Assets/Tools/night-run-assets/` generates the upgrades with Gemini
+`gemini-nano-banana-3`; that's the event board, barrier wrap, chevron, brake boards, closed sign, finish banner,
+section icons, effect sprites and skid decal. The game reads `assets/night-run/PROVENANCE.json` and swaps each
+generated PNG in as it loads. See that folder's README for commands, cost and provenance.
+
+**Changes made during playtesting (2026-12-11):**
+- **Kinks are marked.** Bends of 0.25–0.6 rad get two chevrons on their outside: N Main at Felch (two small bends 21 m
+  apart, joined as one 0.27 rad kink by `corners`) and the Fourth Ward climb (0.37 rad). Unmarked, the Fourth kink put
+  the car into a house at 50 m/s twice, and the Felch kink wrecked a 62 m/s nitrous run. The Felch kink is now the
+  Main Line's skill moment: flat out or lift.
+- **No barricade in the racing lane.** Barricades are pulled back along their street until they're 9 m clear of the
+  line.
+- **No traffic trap.** A block left with every way on shut is shut too. Before this, cars coming down N Fifth to
+  Beakes had nowhere to go and were removed once per lap.
+- **Parked cars don't reappear in front of you.** On exit, parked cars within 35 m of the car wait until it has driven
+  60 m away. Before this, one run hit a restored SUV at 18 mph.
+- **Clean placement and restarts.** The course is cleared before the car is placed; a placing that lands more than
+  1 m off the grid is done once more; a start during a reveal clears the reveal's ribbon, labels and camera first.
+- **Instancing.** Chevrons, closed signs and truss pieces are instanced: the dressing went from 84 to 32 draws.
+- **Medals** were set from measured laps: full course gold, silver, bronze at 56, 62, 70 s; Sprint 26, 30, 36 s (the
+  owner's 25.23 is gold).
+
+**Browser acceptance (v3), real Chrome on the RTX 5060** (WebGL2 via WSL D3D12, 1440×810), driven by script with real
+keys: the autopilot follows the lap, brakes for every corner at about 8 m/s², and opens nitrous on the Main Line.
+- **Three full sessions.** Each did a reveal, race 1 from a fresh best, race 2 against the ghost, F, then a Sprint
+  launch with the reveal skipped by Space, and F again.
+- **Race 1** came in at 1:04.91, 1:05.80 and 1:05.83 (bronze). Top speed about 58 m/s (130 mph) with nitrous. The
+  car entered the Depot's 200 m board at 57.4–57.6 m/s and braked to 10–10.6 m/s for it. Every corner was taken at
+  10–11 m/s, and the Fourth kink at 26 m/s once marked.
+- **Race 2 against the ghost:**
+  - Session 2: 1:02.64. AHEAD at all 8 gates, from −1.90 to −3.15; the new ghost replaced the old one (627 poses).
+  - Session 3: BEHIND +0.09, LEVEL 0.00, then AHEAD −1.61 and −2.07, then a wreck at the Felch kink at 62.7 m/s.
+    That void kept the 1:05.83 best.
+  - Session 1: AHEAD at every gate, then a crash at the Fourth kink, before it was marked.
+- **Closed course:**
+  - at launch, 0 traffic, 0 buses and 0 parked cars on the lap: 56 lap stretches and 78 cross-street ends shut,
+    98 parked cars and 3 road-work pieces cleared;
+  - traffic popping in view: 1, 1 and 0 per lap before the trap fix, then **0 and 0** after it;
+  - after F, 0 edges shut and every parked car back, with one held back near the car until it drove away;
+  - the sky: "Now" → night for the race → "Now" again.
+- **Cost of the event.** The dressing is 0.02M triangles and 32 draws, out of about 725–768 draws in view (about 4%).
+  Its 21 shaders compile in the background (0–7 s) before any launch. Frame times in this WSL Chrome are dominated by
+  the city and are noisy:
+  - the grid at night with no event, settled: 217–500 ms median;
+  - the event's countdown: 83–117 ms;
+  - the finish card: 83–117 ms.
+  No cost from the event shows up.
+- **A three.js shader warm-up error** (`_precompilationState` null) appeared in 2 of about 12 sessions at 3–4 s. The
+  compile log shows it before the Night Run warm-up starts, while the game's own car, animal and "what's near" warm-ups
+  run, so it's existing behaviour; the Night Run warm-up now waits for the others anyway.
+
+**Generated assets (shipped).** 18 PNGs in `Web/assets/night-run/`, about 2.3 MB:
+- the event board, barrier wrap, chevron, the four brake boards, closed sign and finish banner;
+- five section icons, three effect sprites and a skid decal.
+
+They were made 2026-12-11 with `gemini-nano-banana-3`, confirmed by each response's own `model_version`, with
+google-genai 3.9.0 on the v1beta API: 18 calls, 0 failures, about $0.69. All text came out exact on the first pass.
+`PROVENANCE.json` records each asset's prompt, request, response id, token usage, the raw file's sha256 and every
+processing step (resize with Lanczos, edge seam for the barrier wrap, alpha vignette on the effect sprites).
+
+**Demo route.**
+1. Teleport → Events → **Kerrytown Night Run**. Watch the reveal, or press any key to skip it.
+2. At GO, go flat out east on Kingsley, then right onto N Fifth under the string lights: gate 1 is Kerrytown, gate 2
+   the Farmers Market.
+3. Continue south downtown (gate 3), then right onto E Huron (gate 4). Brake hard for the right onto **N Main**.
+4. Open nitrous (Shift) up the Main Line (gate 5 at Main St). Respect the **Felch kink** chevrons, then gate 6.
+5. Brake at the **200 m board** for the hard right onto Depot St at the bottom (gate 7).
+6. Right up N Fourth: the Fourth Ward climb, with the kink chevrons and gate 8. Then left onto Kingsley and through
+   the gantry.
+7. Read the finish card, press **Y** and race your ghost. Watch the AHEAD/BEHIND chips at each gate. Press **F** to
+   leave: the street, the parked cars and your time of day all come back.
+
+**Still for the owner to check by hand:**
+- the feel at speed with a human driver: corner speeds, the Felch kink and the Depot braking;
+- a real controller: d-pad down retries or skips the reveal, X ends the run;
+- touch: no Retry button;
+- frame pacing in a normal browser, since WSL Chrome's numbers are dominated by the city;
+- the sound mix, since the scripted runs had audio off;
+- whether 4–9% speed lost per soft barrier feels right;
+- the Sprint with your 25.23 as its course record. That needs your lap exported to `Web/data/night-run-ghost.json`
+  with the console one-liner given earlier.
+
+---
+
 A one-lap car time trial around the Kerrytown block. The player launches it, waits through a 3-2-1 countdown on the
 grid, drives through ordered gates, sees a finish time and can retry at once. In the final slice they also race a
 translucent ghost of their best clean lap. Coordinates are world metres (x east, z south, origin Main & Liberty).

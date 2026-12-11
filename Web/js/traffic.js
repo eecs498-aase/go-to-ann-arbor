@@ -232,22 +232,59 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // night-run-course.js onCourseRoad) are shut as road work shuts one, so nobody turns into them or starts on them, and
   // the cars on them are taken off at once (the player has just been put on the grid: nobody sees them go); buses
   // keep their routes and a cruiser after the player stays. Opened again as they were when the run ends.
+  // The cross streets are shut too, their last block into each of the course's junctions (`approaches`), so nobody
+  // crosses the course or waits at it either; each such block's end is handed back for a barricade across it
+  // (`barricades`: { x, z, heading (along the street toward the course), half, street }). Everything on the course or
+  // on those blocks, or turning onto them, is taken off at once (buses too: their trips come back on their routes once
+  // they're open again).
   const eventShut = [];
   function closeCourse(test) {
     openCourse();
+    const onCourse = (e) => e.sx !== undefined && test(e.sx, e.sz, e.sx + e.dx * e.len, e.sz + e.dz * e.len);
+    const junctions = new Set();
     for (const e of edges) {
-      if (e.closed || e.sx === undefined || !test(e.sx, e.sz, e.sx + e.dx * e.len, e.sz + e.dz * e.len)) continue;
+      if (!onCourse(e)) continue;
+      junctions.add(e.from); junctions.add(e.to);
+      if (e.closed) continue; // (shut already, for road work: left as it is)
       e.closed = true;
-      e.eventClosed = true;
+      e.eventClosed = 'course';
       eventShut.push(e);
     }
+    const barricades = [], seen = new Set();
+    for (const e of edges) {
+      if (e.sx === undefined || onCourse(e) || !(junctions.has(e.to) || junctions.has(e.from))) continue;
+      if (!e.closed) { e.closed = true; e.eventClosed = 'approach'; eventShut.push(e); }
+      // a barricade across its end at the course, a few metres short of the junction (one for both ways of it)
+      const into = junctions.has(e.to), node = into ? e.to : e.from;
+      const key = `${node.x?.toFixed?.(0)},${node.z?.toFixed?.(0)},${e.street}`;
+      if (seen.has(key) || e.len < 8) continue;
+      seen.add(key);
+      const back = Math.min(e.len * 0.6, 14 + (e.half || 5) * 0.2);
+      const s = into ? e.len - back : back;
+      const sign = into ? 1 : -1;
+      barricades.push({ x: e.sx + e.dx * s, z: e.sz + e.dz * s, heading: Math.atan2(e.dx * sign, e.dz * sign), half: Math.max(4, (e.half || 5) + 1), street: e.street });
+    }
+    // no trap: a block whose every way on is now shut (a one-way street's last block before two shut ends) is shut
+    // too, or a car on it would have nowhere to go but into a shut block (a few rounds: one leads to the next)
+    for (let round = 0; round < 4; round++) {
+      let more = 0;
+      for (const e of edges) {
+        if (e.closed || e.sx === undefined || !e.moves?.length) continue;
+        if (e.moves.some((m) => !m.to.closed && m.to !== e.reverse)) continue;
+        e.closed = true; e.eventClosed = 'approach'; eventShut.push(e); more++;
+      }
+      if (!more) break;
+    }
     let cleared = 0;
+    const off = (v) => v.edge?.eventClosed || v.move?.to?.eventClosed;
     for (const v of vehicles) {
-      if (!v.edge?.eventClosed || v.conn || v.bus || v.chase || v.held || v.trap || v.reserve || v.isPolice) continue;
-      v.edge = null; v.trail = null; v.commit = null; v.speed = 0; v.pullUntil = 0;
+      if (!off(v) || v.bus || v.chase || v.held || v.trap || v.reserve || v.isPolice) continue;
+      v.edge = null; v.conn = null; v.trail = null; v.commit = null; v.speed = 0; v.pullUntil = 0;
       cleared++;
     }
-    return { closed: eventShut.length, cleared, streets: [...new Set(eventShut.map((e) => e.street))] };
+    for (const b of buses) if (off(b) && b !== ridden) { releaseBus(b, false); cleared++; }
+    return { closed: eventShut.filter((e) => e.eventClosed === 'course').length, approaches: eventShut.filter((e) => e.eventClosed === 'approach').length,
+      cleared, barricades, streets: [...new Set(eventShut.filter((e) => e.eventClosed === 'course').map((e) => e.street))] };
   }
   function openCourse() {
     for (const e of eventShut) { e.closed = false; delete e.eventClosed; }
@@ -4342,8 +4379,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       const d = v.edge ? Math.hypot(v.x - focusX, v.z - focusZ) : Infinity;
       // (a car that somehow found its way into a closed block leaves it as soon as nobody's looking)
       // (and a bike or scooter left with no way on but a freeway's ramp goes home there, out of sight)
-      // (Lamp: and one that turned onto the Night Run's closed course anyway, already committed to the turn, at once)
-      if (d <= (jump ? NEAR_RADIUS : VEHICLE_RADIUS) && !(v.edge?.eventClosed && !v.conn && !v.isPolice) && !((v.edge?.closed || (v.curb && v.edge?.freeway)) && !visible(v.x, v.z, 22))) continue;
+      if (d <= (jump ? NEAR_RADIUS : VEHICLE_RADIUS) && !((v.edge?.closed || (v.curb && v.edge?.freeway)) && !visible(v.x, v.z, 22))) continue;
       budget--;
       // (an ambulance on its run left far behind ends it there, not brought back round the player with its siren on)
       if (v.goal === 'hospital') { v.goal = null; v.isPolice = false; v.v0 = v.baseV0 ?? v.v0; v.nextRun = clock + 300; }

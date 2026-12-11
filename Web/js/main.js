@@ -46,7 +46,7 @@ import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
 import { NightRun, RUN_CAR } from './night-run.js';
-import { COURSE as NIGHT_RUN_COURSE } from './night-run-course.js';
+import { NIGHT_RUN as NIGHT_RUN_COURSE } from './night-run-course.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1254,10 +1254,13 @@ async function initApp() {
   let runPlacing = false;
   const nightRun = new NightRun({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, traffic: trafficSystem, parked: parkedCars, roadWork, mapSystem: null,
+    // the sky for the race: night, and back to the player's own after (selectTime, the toolbar's buttons with it)
+    setTime: (id, secs) => selectTime(id, secs), timeNow: () => lightingSystem.activePresetId,
     place: (x, z, heading) => { runPlacing = true; try { return teleportTo(x, z, heading); } finally { runPlacing = false; } },
     onChange: () => renderControlHints(controllerManager.activeMode) });
   // (found by the map's search under its menu name, at its grid; its button starts it rather than going there)
   TELEPORT_LOCATIONS.nightrun = { x: NIGHT_RUN_COURSE.grid.x, z: NIGHT_RUN_COURSE.grid.z, heading: NIGHT_RUN_COURSE.grid.heading };
+  TELEPORT_LOCATIONS['nightrun-sprint'] = { ...TELEPORT_LOCATIONS.nightrun };
   // the window's shape (stage.js): the camera as wide as the drawing, set again on each resize
   let stage = stageSize();
   cameraSystem.onResize(stage.w, stage.h, FILLS);
@@ -1603,7 +1606,7 @@ async function initApp() {
     onMapInput: (input, dt) => mapSystem.gamepad(input, dt),
     onRadio: (dir) => carRadio.tune(dir),
     // the pad's down, as Y: a Night Run from the grid again
-    onRetry: () => { if (!mapSystem.isFullMapOpen && nightRun.active) nightRun.retry(); },
+    onRetry: () => { if (!mapSystem.isFullMapOpen && nightRun.active && !nightRun.skipReveal()) nightRun.retry(); },
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell
     onHorn: () => { if (!mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); },
     // the pad's up, as L: a cruiser's or the ambulance's lights and siren
@@ -2969,7 +2972,7 @@ async function initApp() {
   // Kerrytown Night Run from the Teleport menu: into the car (the player's own sports car: whatever plain car they had is
   // left as Reset leaves it), then the run puts it on the grid and counts down. Not with two players, on a bus, or in
   // something that has its own way of being left (a train, a work machine, a special vehicle, a semi, a trailer)
-  function launchNightRun() {
+  function launchNightRun(id = 'full') {
     const cm = controllerManager, car = cm.entities.car;
     if (split.on) { showNotice('Kerrytown Night Run is for one player', 3); return; }
     if (cm.entities.person.onBus) { showNotice('Get off the bus first', 2.5); return; }
@@ -2980,7 +2983,7 @@ async function initApp() {
     if (cm.activeMode !== 'car') travelBy('car');
     if (cm.activeMode !== 'car') return;
     if (cm.carLook.kind !== RUN_CAR.kind || cm.carLook.hex !== RUN_CAR.hex) { cm.restyleCar({ ...RUN_CAR }); log('[nightrun] into the sports car'); }
-    nightRun.launch();
+    nightRun.launch(id);
   }
 
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
@@ -2994,7 +2997,7 @@ async function initApp() {
   teleportButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       const key = btn.getAttribute('data-teleport');
-      if (key === 'nightrun') { closePopovers(); launchNightRun(); return; }
+      if (key === 'nightrun' || key === 'nightrun-sprint') { closePopovers(); launchNightRun(key === 'nightrun' ? 'full' : 'sprint'); return; }
       const loc = TELEPORT_LOCATIONS[key];
       if (loc) {
         // a place to arrive at on foot (the Cube, to push it)
@@ -3032,6 +3035,8 @@ async function initApp() {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
     if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    // (a Night Run's reveal: any key goes straight to the grid; Y does only that)
+    if (nightRun.phase === 'reveal' && e.code !== 'KeyF' && nightRun.skipReveal() && e.code === 'KeyY') return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3089,7 +3094,7 @@ async function initApp() {
         toggleSiren();
         break;
       case 'KeyY':
-        if (nightRun.active) nightRun.retry();
+        if (nightRun.active && !nightRun.skipReveal()) nightRun.retry();
         break;
     }
   });
