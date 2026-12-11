@@ -1853,7 +1853,7 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 /* the nitrous touch button, in a race only */
 .touch-action[data-touch-action="boost"] { display: none; }
 body.racing .touch-action[data-touch-action="boost"]:not([hidden]) { display: flex; color: #ffcb05; border-color: #ffcb05; }
-body.racing .hud, body.racing #mode-popover, body.racing #camera-popover, body.racing #radio-popover { display: none !important; }
+body.racing .hud:not(.hud-bottom-center), body.racing #mode-popover, body.racing #camera-popover, body.racing #radio-popover { display: none !important; }
 @media (prefers-reduced-motion: reduce) { #race-fade { transition-duration: 0.01s; } }
 
 /* Street Races: the race readout (race-hud.js), the underground look (design §8.1). Near-black Michigan-blue parallelogram panels with
@@ -1863,13 +1863,13 @@ body.racing .hud, body.racing #mode-popover, body.racing #camera-popover, body.r
 #race-hud { display: none; position: fixed; inset: 0; z-index: 55; pointer-events: none; color: #fff;
   font: 800 14px/1.15 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.1em; text-shadow: 0 1px 2px #000; }
 #race-hud.show { display: block; }
-#race-hud .rh-panel, #race-prompt, #race-finish, #race-select { --edge: var(--race-cyan); isolation: isolate; }
+#race-hud .rh-panel, #race-pause, #race-prompt, #race-finish, #race-select { --edge: var(--race-cyan); isolation: isolate; }
 #race-hud .rh-panel { position: absolute; padding: 7px 22px; }
-#race-hud .rh-panel::before, #race-hud .rh-panel::after,
+#race-hud .rh-panel::before, #race-hud .rh-panel::after, #race-pause::before, #race-pause::after,
 #race-prompt::before, #race-prompt::after, #race-finish::before, #race-finish::after, #race-select::before, #race-select::after
   { content: ''; position: absolute; z-index: -1; clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
-#race-hud .rh-panel::before, #race-prompt::before, #race-finish::before, #race-select::before { inset: 0; background: var(--edge); }
-#race-hud .rh-panel::after, #race-prompt::after, #race-finish::after, #race-select::after { inset: 2px;
+#race-hud .rh-panel::before, #race-pause::before, #race-prompt::before, #race-finish::before, #race-select::before { inset: 0; background: var(--edge); }
+#race-hud .rh-panel::after, #race-pause::after, #race-prompt::after, #race-finish::after, #race-select::after { inset: 2px;
   background: repeating-linear-gradient(115deg, rgba(25, 217, 255, 0.07) 0 3px, transparent 3px 9px), linear-gradient(180deg, rgba(0, 39, 76, var(--pa, 0.94)), rgba(2, 12, 26, var(--pa, 0.94))); }
 #race-hud .rh-tl { top: 12px; left: 14px; --edge: var(--race-cyan); }
 #race-hud .rh-tr { top: 12px; right: 14px; --edge: var(--race-maize); text-align: right; }
@@ -1981,3 +1981,21 @@ html.flat-glass #race-prompt::after, html.flat-glass #race-finish::after, html.f
 /* Street Races: the speed vignette on the tiers that have no post pass (phone, slow, Xbox): a gradient over the picture, opacity only */
 #race-vig { position: fixed; inset: 0; z-index: 54; pointer-events: none; opacity: 0;
   background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 10, 25, 0.55) 100%); }
+
+/* Street Races: the pause menu and its touch button (race-hud.js) */
+#race-pause { display: none; position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 65; flex-direction: column; align-items: center; gap: 14px;
+  padding: 18px 44px; max-width: calc(100% - 32px); color: #fff; text-align: center; text-shadow: 0 1px 2px #000; font: 700 15px/1.2 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.08em; }
+#race-pause.show { display: flex; }
+#race-pause .race-title { font-size: 26px; font-style: italic; color: #19d9ff; text-shadow: 0 0 10px rgba(25, 217, 255, 0.6); }
+#race-pause .race-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+#race-pause button { font: inherit; letter-spacing: inherit; font-style: italic; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid #19d9ff; padding: 10px 22px; min-height: 44px; cursor: pointer;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+#race-pause button.race-yes { background: #19d9ff; color: #00274c; }
+#race-pause button:hover, #race-pause button:focus-visible { filter: brightness(1.25); outline: none; }
+#race-hud .race-pausebtn { position: absolute; right: 14px; top: 78px; width: 44px; height: 44px; padding: 0; pointer-events: auto; font: inherit; font-size: 16px; font-weight: 900; color: #fff; text-shadow: none;
+  background: rgba(0, 39, 76, 0.9); border: 1px solid var(--race-cyan); border-radius: 50%; cursor: pointer; }
+@media (max-width: 640px) { #race-hud .race-pausebtn { right: 6px; top: 64px; } }
+
+/* in a race the bottom bar shows only the control hints, above the reset button */
+body.racing .hud-bottom-center { bottom: 62px; }
+body.racing .hud-bottom-center > nav { display: none !important; }

@@ -50,7 +50,8 @@ export class RacePlay {
     this.state = 'idle';
     this.fx = new RaceFx(scene, this.tracks);
     if (RACE_DEV.author) import('./race-author.js').then((m) => { this.author = m.startAuthor(cm); }); // (dev only)
-    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit(), onReset: () => this.reset(), onPick: (w) => this.pick(w), onConfirm: (go) => (go ? this.confirm() : this.exit()) });
+    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit(), onReset: () => this.reset(), onPick: (w) => this.pick(w), onConfirm: (go) => (go ? this.confirm() : this.exit()), onPause: (k) => this.pauseAct(k) });
+    this.paused = false; this.pauseAt = 0;
     this.carIdx = 0; this.timeIdx = 0; this.savedTime = null; this.timeSet = false; this.orbit = 0; this.camHook = null;
     this.cameraSystem = cameraSystem;
     this.saved = null; // free roam as it was when the race began (enter, leave)
@@ -135,6 +136,7 @@ export class RacePlay {
   exit() {
     if (this.state !== 'select' && this.state !== 'grid' && this.state !== 'racing' && this.state !== 'finished') return;
     log(`[race] exit ${this.track?.id}`);
+    this.paused = false; this.hud.showPause(false);
     this.hud.hideFinish();
     this.hud.hideSelect(); this.orbitOff();
     this.state = 'leaving';
@@ -153,6 +155,14 @@ export class RacePlay {
       if (this.t >= FADE) { this.state = 'idle'; this.t = 0; this.track = null; this.frozen = null; this.onChange?.(); }
     } else {
       if (this.state === 'select') { if (pad) this.selectPad(pad); return; }
+      // paused (design §8.5): the clock, the countdown and the car are held; the pad's A resumes, X restarts, B leaves
+      if (this.paused) {
+        const p = pad ? pad.pressed : 0;
+        if (p & (BUTTON.A | BUTTON.MENU)) this.pause(false); else if (p & BUTTON.X) this.pauseAct('restart'); else if (p & BUTTON.B) this.pauseAct('exit');
+        this.readout(false);
+        return;
+      }
+      if ((this.state === 'racing' || this.state === 'grid') && pad && pad.pressed & BUTTON.MENU) { this.pause(true); return; }
       if (this.state === 'grid') this.countdown(dt);
       else if (this.state === 'racing') { this.drive(dt); this.guide(dt, pad); }
       this.speedFx(dt);
@@ -164,6 +174,30 @@ export class RacePlay {
         else if (this.hud.finishOpen && pad && pad.pressed & (BUTTON.A | BUTTON.B)) this.hud.choose(!!(pad.pressed & BUTTON.A));
       }
     }
+  }
+
+  // Pause: Esc, the pad's Menu or the button on the screen. The car is held where it is and the clock, countdown and effects stop; on
+  // Resume the time spent paused is taken off the race and the lap, so it counts for nothing
+  pause(on) {
+    if (on === this.paused) return;
+    if (on && this.state !== 'racing' && this.state !== 'grid') return;
+    this.paused = on;
+    if (on) {
+      this.pauseAt = performance.now(); this.cm.raceHold = true;
+      this.audio.silence(); this.speedFxOff();
+    } else {
+      const d = performance.now() - this.pauseAt;
+      this.t0 += d; this.lapStart += d; this.hasPrev = false;
+      if (this.state === 'racing') this.cm.raceHold = false;
+    }
+    this.hud.showPause(on);
+  }
+  pauseAct(k) {
+    if (k === 'toggle') this.pause(!this.paused);
+    else if (!this.paused) return;
+    else if (k === 'resume') this.pause(false);
+    else if (k === 'restart') this.restart();
+    else if (k === 'exit') this.exit();
   }
 
   // 3, 2, 1, GO with the car held on the line (controllers.js raceHold); the clock starts at GO
@@ -364,7 +398,7 @@ export class RacePlay {
     const now = performance.now();
     if (!force && now - this.hudAt < 33) return;
     this.hudAt = now;
-    const ms = this.state === 'racing' ? now - this.t0 : this.state === 'finished' ? this.tEnd - this.t0 : 0;
+    const ms = this.state === 'racing' ? (this.paused ? this.pauseAt : now) - this.t0 : this.state === 'finished' ? this.tEnd - this.t0 : 0;
     const car = this.cm.entities.car, finished = this.state === 'finished';
     this.hud.setRace(finished ? this.lapsOf(this.track) : this.lap, this.lapsOf(this.track), ms, Math.round(Math.abs(car.speed) * 2.237),
       finished ? this.g.n : this.next, this.g.n);
@@ -375,7 +409,8 @@ export class RacePlay {
   // Restart: the car back on the line at rest with a full bottle, the gates and the clock reset, and 3-2-1 again. The race
   // environment stays as it is: no fade, no NPCs back
   restart() {
-    if (this.state !== 'finished') return;
+    if (this.state !== 'finished' && !this.paused) return;
+    this.paused = false; this.hud.showPause(false);
     const car = this.cm.entities.car, s = this.track.start;
     log(`[race] restart ${this.track.id}`);
     this.hud.hideFinish();
@@ -503,6 +538,7 @@ export class RacePlay {
     this.saved = null;
     document.body.classList.remove('racing');
     this.hud.hideSelect();
+    this.paused = false; this.hud.showPause(false);
     this.hud.setRacing(false);
     this.hud.showRace(false);
     this.hud.hideFinish();

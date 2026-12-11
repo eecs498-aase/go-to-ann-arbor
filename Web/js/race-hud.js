@@ -6,7 +6,8 @@ export const clock = (cs) => { const m = Math.floor(cs / 6000), s = Math.floor(c
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 export class RaceHud {
-  constructor({ onYes, onNo, onRestart, onExit, onReset, onPick, onConfirm }) {
+  constructor({ onYes, onNo, onRestart, onExit, onReset, onPick, onConfirm, onPause }) {
+    this.onPause = onPause; this.pauseOpen = false;
     this.onPick = onPick; this.onConfirm = onConfirm;
     this.onYes = onYes; this.onNo = onNo; this.onRestart = onRestart; this.onExit = onExit; this.onReset = onReset;
     this.open = false;
@@ -66,10 +67,30 @@ export class RaceHud {
     this.no.addEventListener('click', () => this.answer(false));
     // Esc during a race does nothing (the pause menu is step 14): it is kept from the game's own Esc handling
     this.leave = (e) => {
-      if (this.finishOpen || this.selectOpen) return; // (those menus take their own keys)
-      if (e.code === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); }
+      if (this.finishOpen || this.selectOpen || this.pauseOpen) return; // (those menus take their own keys)
+      if (e.code === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); if (!e.repeat) this.onPause?.('toggle'); }
       else if (e.code === 'KeyR') { e.stopImmediatePropagation(); e.preventDefault(); if (!e.repeat) this.onReset?.(); } // (not the radio)
     };
+    // the pause menu (design §8.5): Resume, Restart, Exit; the keys are listened for only while it is open
+    const pm = this.pause = el('div'); pm.id = 'race-pause';
+    const prow = el('div', 'race-row');
+    this.resumeBtn = el('button', 'race-yes', 'RESUME  (Esc / Enter / A)'); this.pRestartBtn = el('button', 'race-no', 'RESTART  (R / X)'); this.pExitBtn = el('button', 'race-no', 'EXIT  (Q / B)');
+    for (const b of [this.resumeBtn, this.pRestartBtn, this.pExitBtn]) b.type = 'button';
+    prow.append(this.resumeBtn, this.pRestartBtn, this.pExitBtn);
+    pm.append(el('div', 'race-title', 'PAUSED'), prow); document.body.appendChild(pm);
+    this.resumeBtn.addEventListener('click', () => this.onPause?.('resume'));
+    this.pRestartBtn.addEventListener('click', () => this.onPause?.('restart'));
+    this.pExitBtn.addEventListener('click', () => this.onPause?.('exit'));
+    this.pKeys = (e) => {
+      const k = { Escape: 'resume', Enter: 'resume', NumpadEnter: 'resume', KeyR: 'restart', KeyQ: 'exit' }[e.code];
+      if (!k) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      if (!e.repeat) this.onPause?.(k);
+    };
+    // a pause button on the screen, for touch
+    this.pauseBtn = el('button', 'race-pausebtn', 'II'); this.pauseBtn.type = 'button'; this.pauseBtn.setAttribute('aria-label', 'Pause');
+    this.pauseBtn.addEventListener('click', () => this.onPause?.('toggle'));
+    this.root.appendChild(this.pauseBtn);
     // the finish menu (design §8.4): the race time biggest, each lap under it, Restart and Exit
     const f = this.finish = el('div'); f.id = 'race-finish';
     this.fTitle = el('div', 'race-title'); this.fTime = el('div', 'race-ftime'); this.fLaps = el('div', 'race-flaps');
@@ -195,6 +216,12 @@ export class RaceHud {
     (restart ? this.onRestart : this.onExit)?.();
   }
 
+  showPause(on) {
+    if (on === this.pauseOpen) return;
+    this.pauseOpen = on; this.pause.classList.toggle('show', on);
+    window.removeEventListener('keydown', this.pKeys, true);
+    if (on) window.addEventListener('keydown', this.pKeys, true);
+  }
   // the readout on or off
   showRace(on) {
     this.root.classList.toggle('show', on);
@@ -299,7 +326,7 @@ export class RaceHud {
     this.hidePrompt();
     this.hideFinish();
     this.hideSelect();
-    this.select.remove(); this.vig.remove();
+    this.select.remove(); this.vig.remove(); this.showPause(false); this.pause.remove();
     this.setRacing(false);
     this.finish.remove();
     this.root.remove();

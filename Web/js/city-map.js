@@ -1231,6 +1231,7 @@ class CityMapSystem {
   }
 
   toggleFullMap(open) {
+    if (open && document.body.classList.contains('racing')) return; // races: no map in a race
     this.isFullMapOpen = Boolean(open);
     if (!this.isFullMapOpen) {
       this.cancelPan();

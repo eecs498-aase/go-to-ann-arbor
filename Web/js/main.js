@@ -1690,6 +1690,9 @@ async function initApp() {
   }
   // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and
   // swing is held to fill the meter and let go to hit
+  // Races (race-play.js): drive, steer, nitrous, reset, pause
+  controlHints.race = [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' }, { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' },
+    { keys: ['ShiftLeft'], pad: [BUTTON.RB], does: 'Nitrous' }, { keys: ['KeyR'], pad: [BUTTON.Y], does: 'Reset (hold Y)' }, { keys: ['Escape'], pad: [BUTTON.MENU], does: 'Pause' }];
   controlHints.golf = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Swing' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop golfing' }];
   // Fishing (fishing-play.js): aim, hold to load the cast and let go; hold to reel, a fresh press sets the hook;
   // forward and back change the bait
@@ -1798,6 +1801,7 @@ async function initApp() {
     if (mode === 'helicopter' && controllerManager.entities.helicopter.craft === 'plane') mode = 'plane';
     if (mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat') mode = 'motorboat';
     if (mode === 'car' && controllerManager.entities.car.train) mode = 'train';
+    if (mode === 'car' && race.active) mode = 'race'; // races:
     if (mode === 'person' && golf.active) mode = 'golf';
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
@@ -1896,6 +1900,7 @@ async function initApp() {
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
     const cm = controllerManager;
+    if (race.active) return; // races: the car is the race's
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
     // out of a car on the move or the helicopter in the air: on foot as F does it (thrown out, or a jump); into
@@ -2181,7 +2186,7 @@ async function initApp() {
   }
 
   function getInOrOut() {
-    if (mapSystem.isFullMapOpen) return;
+    if (mapSystem.isFullMapOpen || race.active) return; // (races: not in a race)
     const cm = controllerManager;
     const was = cm.activeMode;
     cm.traffic = trafficSystem;
@@ -3018,6 +3023,7 @@ async function initApp() {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
     if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (race.active && /^(Digit\d|KeyF)$/.test(e.code)) return; // races: no change of vehicle, view or get-out in a race
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
