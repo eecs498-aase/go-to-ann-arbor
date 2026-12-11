@@ -31,7 +31,7 @@ export class RaceHud {
     this.speedEl = el('div', 'race-speed'); const unit = el('div', 'race-unit', 'MPH');
     const bar = (cls) => { const b = el('div', `race-seg ${cls}`); const f = el('i'); b.append(f); return [b, f]; };
     [this.spdBar, this.spdFill] = bar('spd'); [this.nosBar, this.nosFill] = bar('nos');
-    const nosTag = el('div', 'race-nostag', 'NOS');
+    const nosTag = this.nosTag = el('div', 'race-nostag', 'NOS');
     // the guide arrow (design §7.2): one SVG chevron turned to the next gate, the metres under it, a small turn marker for the
     // gate after, and a banner (WRONG WAY, MISSED CHECKPOINT, OFF ROUTE) under that. All pure DOM; each value written only on change
     const gd = this.guide = el('div', 'race-guide');
@@ -241,6 +241,12 @@ export class RaceHud {
     const s = this.shown, q = Math.round(left * 28);
     if (q !== s.nos) { s.nos = q; this.nosFill.style.transform = `scaleX(${(q / 28).toFixed(3)})`; }
     if (on !== s.nosOn) { s.nosOn = on; this.root.classList.toggle('nos-on', on); }
+  }
+  // a slice of nitrous earned: the bar flashes and the tag says why for a moment (opacity only)
+  nosFlash(label) {
+    this.nosBar.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 320 });
+    this.nosTag.textContent = `NOS  +${label}`;
+    clearTimeout(this.nosTagT); this.nosTagT = setTimeout(() => { this.nosTag.textContent = 'NOS'; }, 1100);
   }
   // the last lap's time (ms), or null for none yet
   setLast(ms) {

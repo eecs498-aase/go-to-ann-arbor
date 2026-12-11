@@ -7,7 +7,7 @@ import { RACE_TRACKS, gateFrames, crossesGate } from './race-tracks.js';
 import { RaceFx } from './race-fx.js';
 import { RaceHud } from './race-hud.js';
 import { groundHeight } from './terrain.js';
-import { CAR_HANDLING } from './controllers.js';
+import { CAR_HANDLING, raceNos } from './controllers.js';
 import { log, save, load, BUTTON } from '../lamp-game.js';
 
 // the race car's paint: electric cyan, not the player's own maize (a race car left saved as theirs would be seen at once)
@@ -17,6 +17,8 @@ const FADE = 0.5; // s: to black and back, round the swaps
 // the three race cars (design §6) and the times of day to race in ('current' leaves the free-roam time as it is)
 const CARS = [{ kind: 'sports', name: 'Sports car', role: 'All-rounder' }, { kind: 'supercar', name: 'Supercar', role: 'Top speed' }, { kind: 'roadster', name: 'Roadster', role: 'Cornering' }];
 const TIMES = [{ id: 'current', name: 'Current' }, { id: 'midday', name: 'Day' }, { id: 'golden', name: 'Golden hour' }, { id: 'twilight', name: 'Dusk' }, { id: 'midnight', name: 'Night' }];
+// nitrous earned back, as shares of the bottle (design §9): a second of drifting, a near miss, a jump, a clean gate
+const NOS_DRIFT = 0.12, NOS_NEAR = 0.06, NOS_AIR = 0.1, NOS_CLEAN = 0.1;
 const PENALTY = 2000; // ms added by a reset to the last checkpoint (design §13)
 const WRONG = 2.094, WRONG_FOR = 1.5; // rad (120°) and s: heading this far off the way to the next gate for this long is WRONG WAY
 const OFF = 80, OFF_FOR = 5; // m from the track's line and s: then a reset is offered
@@ -56,6 +58,7 @@ export class RacePlay {
     // the race itself: gates, the car's last place, which gate is next, the lap, the clock (nothing here is allocated per frame)
     this.g = null; this.next = 0; this.lap = 1; this.t0 = 0; this.tEnd = 0; this.lapStart = 0; this.lapTimes = []; this.hudAt = 0;
     this.px = 0; this.pz = 0; this.hasPrev = false; this.count = 0; this.shownCount = -1;
+    this.hitsAt = 0; this.hitsSeen = 0; this.driftGain = 0; this.airT = 0; this.nearT = 0; this.nearCool = 0;
     // the guide: the arrow's eased angle, how long the car has headed the wrong way / been off the line, the missed gate, the banner
     this.arrow = 0; this.wrongT = 0; this.offT = 0; this.offChk = 0; this.missedT = 0; this.holdY = 0; this.resetAt = 0;
     this.t = 0; // s since the state began
@@ -169,6 +172,7 @@ export class RacePlay {
       this.state = 'racing';
       this.t0 = this.lapStart = performance.now();
       this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hud.setLast(null); this.hasPrev = false;
+      { const n = this.cm.entities.car.nos; if (n) n.left = 1; } this.hitsAt = this.hitsSeen = this.cm.raceHits || 0; this.driftGain = 0; this.airT = 0;
       this.arrow = 0; this.wrongT = 0; this.offT = 0; this.missedT = 0; this.holdY = 0;
       this.fx.showGates(0, 1 < this.g.n ? 1 : -1, RACE_DEV.debug);
       this.hud.slam('GO!', 'maize', 1, true);
@@ -179,7 +183,45 @@ export class RacePlay {
   // racing: the car's step this frame against the next gate (the segment test: a fast car that is before it one frame and
   // past it the next still counts). The gates are passed in order: crossing a later one counts for nothing. A lap ends at
   // the finish gate, the last of the list; the last lap's ends the race
+  // Earning nitrous back (design §9): the bottle is 5 s and never refills, so driving well is how to have more of it. A slice is a
+  // share of the bottle: drifting (the slide the tyres make, car.skid) a little each second, a near miss with a wall or post at speed,
+  // a jump of 0.4 s or more on landing, and a clean gate. `award` caps it at a full bottle and flashes the bar
+  award(frac, label) {
+    const nos = this.cm.entities.car.nos;
+    if (!nos || nos.left >= 1) return;
+    nos.left = Math.min(1, nos.left + frac);
+    if (RACE_DEV.debug) log(`[race] nos +${frac.toFixed(2)} ${label} -> ${nos.left.toFixed(2)}`);
+    this.hud.nosFlash(label);
+  }
+  earn(dt) {
+    const car = this.cm.entities.car;
+    if (!car.nos) return;
+    // drifting
+    if (car.skid > 0.35 && Math.abs(car.speed) > 10 && !car.airborne) {
+      this.driftGain += dt * NOS_DRIFT;
+      if (this.driftGain >= 0.04) { this.award(this.driftGain, 'DRIFT'); this.driftGain = 0; }
+      else if (car.nos.left < 1) car.nos.left = Math.min(1, car.nos.left + dt * NOS_DRIFT);
+    }
+    // airtime, paid on the landing
+    if (car.airborne) this.airT += dt;
+    else { if (this.airT >= 0.4) this.award(NOS_AIR, 'AIR'); this.airT = 0; }
+    // a near miss, ten times a second: a wall, post or building close alongside at speed, and nothing hit just now
+    this.nearT -= dt; this.nearCool -= dt;
+    if (this.nearT > 0) return;
+    this.nearT = 0.1;
+    const speed = Math.abs(car.speed);
+    if (speed < 16 || this.nearCool > 0 || (this.cm.raceHits || 0) !== this.hitsSeen) { this.hitsSeen = this.cm.raceHits || 0; return; }
+    const x = car.position.x, z = car.position.z, fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+    for (const c of this.cm.nearColliders(x, z, 4)) {
+      if (c.maxY < car.position.y + 0.3 || c.minY > car.position.y + 1.5) continue;
+      const dx = Math.max(c.minX - x, 0, x - c.maxX), dz = Math.max(c.minZ - z, 0, z - c.maxZ), d = Math.hypot(dx, dz);
+      if (d < 1.1 || d > 2.4 || Math.abs((dx * fx + dz * fz) / d) > 0.6) continue; // (close, but alongside: not one dead ahead)
+      this.nearCool = 1.2; this.award(NOS_NEAR, 'NEAR MISS'); break;
+    }
+  }
+
   drive(dt) {
+    this.earn(dt);
     const car = this.cm.entities.car, x = car.position.x, z = car.position.z, g = this.g, i = this.next;
     if (this.hasPrev) {
       const t = crossesGate(g, i, this.px, this.pz, x, z);
@@ -196,6 +238,8 @@ export class RacePlay {
     const g = this.g, laps = this.lapsOf(this.track);
     if (RACE_DEV.debug) log(`[race] gate ${i + 1}/${g.n} lap ${this.lap}/${laps} at ${((at - this.t0) / 1000).toFixed(2)} s`);
     this.missedT = 0;
+    // a clean gate: nothing hit since the last one
+    if ((this.cm.raceHits || 0) === this.hitsAt) this.award(NOS_CLEAN, 'CLEAN GATE'); this.hitsAt = this.cm.raceHits || 0;
     if (i < g.n - 1) { this.next = i + 1; this.fx.showGates(this.next, this.next + 1 < g.n ? this.next + 1 : this.lap < laps ? 0 : -1, RACE_DEV.debug); return; }
     // the finish gate: the lap is done
     this.lapTimes.push(at - this.lapStart); this.hud.setLast(at - this.lapStart);
@@ -330,6 +374,7 @@ export class RacePlay {
     this.saved = { mode: cm.activeMode, look: { ...cm.carLook }, places, flags, riding: cm.entities.person.riding ?? null,
       camera: b.cameraId(), split: b.split(), carNos: car.nos ? { ...car.nos } : null };
     b.npcs(true);
+    raceNos(true);
     b.parkedClear(track.hide); // (the parked cars on the line)
     b.split(false);
     document.body.classList.add('racing');
@@ -435,6 +480,7 @@ export class RacePlay {
     this.dropRadar?.(); this.dropRadar = null;
     cm.raceHold = false;
     b.npcs(false);
+    raceNos(false);
     b.parkedClear(null);
     this.orbitOff();
     if (this.timeSet) { b.setTime(this.savedTime, 0); this.timeSet = false; }

@@ -1850,6 +1850,9 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 #race-fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 80; transition: opacity 0.5s linear; }
 #race-fade.on { opacity: 1; pointer-events: auto; }
 #race-fade.now { transition: none; }
+/* the nitrous touch button, in a race only */
+.touch-action[data-touch-action="boost"] { display: none; }
+body.racing .touch-action[data-touch-action="boost"]:not([hidden]) { display: flex; color: #ffcb05; border-color: #ffcb05; }
 body.racing .hud, body.racing #mode-popover, body.racing #camera-popover, body.racing #radio-popover { display: none !important; }
 @media (prefers-reduced-motion: reduce) { #race-fade { transition-duration: 0.01s; } }
 

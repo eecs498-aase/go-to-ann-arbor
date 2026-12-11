@@ -3747,7 +3747,7 @@ async function initApp() {
       audioSystem.ownCar(driving ? car : null);
       for (const cm of [controllerManager, split.drawn ? split.second.cm : null]) {
         const c = cm?.entities.car;
-        if (c?.nos) c.nos.pump = cm.activeMode === 'car' && insideCanopy(gasCanopies, c.position.x, c.position.z);
+        if (c?.nos) c.nos.pump = cm.activeMode === 'car' && !document.body.classList.contains('racing') && insideCanopy(gasCanopies, c.position.x, c.position.z); // (races: no gas-station fill)
       }
       // the road under the wheels: brick, gravel, planks, wet roads' hiss, and the bicycle's gear changes
       audioSystem.ride(controllerManager.getActiveEntity(), controllerManager.activeMode);
