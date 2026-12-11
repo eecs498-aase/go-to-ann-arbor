@@ -1,4 +1,4 @@
-# Delivery testing and remaining work
+# Delivery testing
 
 ## Fast regression tests
 
@@ -44,16 +44,18 @@ The suite checks:
 
 ## Route coverage
 
-The standard browser run checks 15 final approaches, one at each destination by car, bicycle, and on foot. The harness places the player on the adjacent street or in the parking aisle outside the interaction radius. It steers toward the marker using the real movement controller, stops, verifies the action is enabled, and completes the order. It also checks that the card shows the correct customer and that opening the mission map preserves an existing GPS waypoint.
+The standard browser run checks 15 final approaches, one at each destination by car, bicycle, and on foot. The harness places the player on the adjacent street or in the parking aisle outside the interaction radius. It steers toward the marker using the real movement controller, stops, verifies the action is enabled, and completes the order. It checks the customer text, the rendered positions of the sign and ring, and whether the entire route fits on the full map while a personal GPS waypoint is set.
 
-To run continuous walking trips too, add `DELIVERY_TEST_TRAVERSE=1` to the browser command. The harness steers the walking controller in fixed simulation steps around the running city. It checks the full trip from Joe’s to each destination, the return from the library, and pickup of the next order. It uses actual ground and collision handling during movement. The accelerated run does not reproduce real-time traffic or measure how long a player would take.
+To run continuous walking trips too, add `DELIVERY_TEST_TRAVERSE=1` to the browser command. The harness steers the walking controller in fixed simulation steps around the running city. The test gets out of the starting car on Main Street and follows the route shown by **Find pickup on map**. It completes the library order, walks back to Joe’s, then picks up and finishes the Michigan Union order in the same session. For each of the remaining three trips it places the player at Joe’s before pickup and walks the full displayed route to the destination. It uses actual ground and collision handling during movement. The accelerated run does not reproduce real-time traffic or measure how long a player would take.
 
 ## Recorded results
 
-On December 10, 2026, the 12 logic tests and all 13 standard Chrome scenario groups passed on the desktop `light` tier, including all 15 final approaches. The browser report recorded zero uncaught errors or failed game frames. Screenshots at pickup show the Joe’s curbside sign readable from across South University. The map check preserves a pre-existing personal waypoint.
+On December 11, 2026, the 12 logic tests and all 13 standard Chrome scenario groups passed on the desktop `light` tier, including all 15 final approaches. The browser report recorded zero uncaught errors or failed game frames. Screenshots at pickup show the Joe’s curbside sign readable from across South University. The map check preserves a pre-existing personal waypoint.
 
-The walking controller completed deliveries to all five destinations. The library trip followed East William Street and the player walked back to Joe’s to start the Union order. The tested Gallup approach runs east via Geddes and crosses the river at Huron Parkway before entering the lot from Fuller Road.
+The extended Chrome check followed the displayed route from Main Street via William and State to Joe’s, avoiding the Packard Street construction. The walking controller completed deliveries to all five destinations. The library trip followed East William Street and the player walked back to Joe’s to start the Union order. The tested Gallup approach runs east via Geddes and crosses the river at Huron Parkway before entering the lot from Fuller Road.
+
+A separate accelerated run used forward and turn inputs to complete the first two orders from spawn, including the return to Joe’s. Screenshots confirmed that the gold ring and named sign moved from the curbside pickup to the library.
 
 ## Player playtest
 
-Start from the normal spawn, use **Find pickup on map**, and look for the curbside sign without using coordinates. Try the library order first. Return to Joe’s and check whether the second order is clear. A human playthrough is still needed to judge sign visibility, directions, and pacing, particularly on the longer Gallup trip.
+Start from the normal spawn, use **Find pickup on map**, and look for the curbside sign without using coordinates. Try the library order first. Return to Joe’s and check whether the second order is clear. Check visibility and pacing in real time, particularly on the longer Gallup trip.

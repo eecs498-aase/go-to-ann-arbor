@@ -1,7 +1,7 @@
 // Outdoor meeting points in the city's metre-based x/z frame. Each zone reaches the adjacent lane or lot.
 export const DELIVERY_PICKUP = Object.freeze({
   id: 'joes-pizza', name: "Joe's Pizza", x: 1049, z: 510, radius: 12,
-  directions: "Look for Joe’s curbside pickup sign on South University at East University."
+  directions: 'Look for the curbside sign on South University at East University.'
 });
 
 export const DELIVERY_DESTINATIONS = Object.freeze([
@@ -26,8 +26,26 @@ export const DELIVERY_DESTINATIONS = Object.freeze([
     directions: 'Use the South Main Street side of the stadium, across from Potter Avenue.'
   }),
   Object.freeze({
-    id: 'gallup-park', name: 'Gallup Park', x: 3855, z: 291, radius: 12,
+    id: 'gallup-park', name: 'Gallup Park', x: 3868, z: 281, radius: 12,
+    // The street graph ends on Fuller. Follow the clearing between the trees into the lot.
+    approach: [{ x: 3889, z: 211 }, { x: 3880, z: 229 }, { x: 3870, z: 257 }],
     order: 'A picnic group is waiting for a margherita pizza.',
-    directions: 'Take Geddes east and cross the river at Huron Parkway. Meet in the lot off Fuller Road west of the canoe livery.'
+    directions: 'Take Geddes east and cross the river at Huron Parkway. Meet at the entrance to the lot west of the canoe livery, off Fuller Road.'
   })
 ]);
+
+// Use the existing street graph between these intersections. Packard and the block
+// east of Church on South University have roadworks across the usual GPS path.
+export function deliveryStops(from, target) {
+  if (target.id === DELIVERY_PICKUP.id && Math.hypot(from.x + 23, from.z - 228) < 120) {
+    return [{ x: 627.8, z: 200.8 }, target]; // William at State
+  }
+  if (target.id === 'gallup-park' && Math.hypot(from.x - DELIVERY_PICKUP.x, from.z - DELIVERY_PICKUP.z) < 100) {
+    return [
+      { x: 1136, z: 245 }, { x: 1433, z: 238 }, // Church to Observatory
+      { x: 1838, z: 422 }, { x: 4090, z: 229 }, // Geddes to Huron Parkway
+      target
+    ];
+  }
+  return [target];
+}

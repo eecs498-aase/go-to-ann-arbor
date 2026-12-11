@@ -1838,13 +1838,13 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
   font: 13px/1.45 system-ui, sans-serif; box-shadow: 0 8px 24px #0003;
 }
 #delivery-panel[hidden], #delivery-panel button[hidden] { display: none; }
-#delivery-panel h2 { margin: 5px 0 10px; font-size: 20px; }
+#delivery-panel h2 { margin: 5px 0 10px; font-size: 19px; line-height: 1.2; }
 #delivery-panel p { margin: 7px 0; }
 #delivery-panel small { display: block; margin-top: 10px; color: #aeb8c3; font-size: 11px; }
 .delivery-eyebrow { color: #ffc857; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
 .delivery-progress { font-variant-numeric: tabular-nums; color: #ffc857; }
 .delivery-hint { color: #bdc7d0; }
-.delivery-result:empty { display: none; }
+.delivery-hint:empty, .delivery-result:empty { display: none; }
 .delivery-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
 #delivery-panel button { border: 1px solid #ffffff30; border-radius: 7px; padding: 7px 10px; background: #26313b; color: #fff; cursor: pointer; font: inherit; }
 #delivery-panel button[data-delivery="action"] { background: #ffc857; border-color: #ffc857; color: #171e25; font-weight: 650; }

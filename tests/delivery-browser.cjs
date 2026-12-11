@@ -43,6 +43,16 @@ const { join } = require('node:path');
       return { pickup: data.DELIVERY_PICKUP, destinations: data.DELIVERY_DESTINATIONS };
     });
     const library = destinations[0];
+    const checkMarkers = async target => {
+      const positions = await page.evaluate(() => {
+        const { scene } = window.__missionTest;
+        return ['DeliverySign', 'DeliveryObjective'].map(name => {
+          const matrix = scene.getObjectByName(name).matrixWorld.elements;
+          return [matrix[12], matrix[14]];
+        });
+      });
+      for (const point of positions) assert.deepEqual(point, [target.x, target.z], target.name);
+    };
     const place = async (x, z, mode = 'car') => {
       await page.evaluate(({ x, z, mode }) => {
         const t = window.__missionTest; t.map.toggleFullMap(false); t.cm.setMode(mode);
@@ -68,18 +78,20 @@ const { join } = require('node:path');
       await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', repeat: true })));
       await place(library.x, library.z); assert.equal(await result.textContent(), '');
       await page.keyboard.press('p'); assert.match(await result.textContent(), /Delivered to Downtown Library/);
+      await checkMarkers(pickup);
       await page.screenshot({ path: join(output, 'completed.png') });
       await page.keyboard.press('p'); assert.match(await action.textContent(), /Start delivery/);
     });
     await check('all five orders rotate and accept roadside handoffs by car, bicycle and foot', async () => {
       assert.deepEqual(destinations.map(d => d.id), ['downtown-library', 'michigan-union', 'rackham', 'michigan-stadium', 'gallup-park']);
       // Start each final approach outside the zone, on the adjacent road or parking aisle.
-      const approaches = [[241, 200], [633, 485], [865, -79], [-157, 1426], [3843, 312]];
+      const approaches = [[241, 200], [633, 485], [865, -79], [-157, 1426], [3870, 257]];
       for (const mode of ['car', 'cyclist', 'person']) {
         await fresh(mode);
         for (const [i, stop] of destinations.entries()) {
           await place(pickup.x, pickup.z, mode); await action.click();
           assert.equal(await objective.textContent(), 'Deliver to ' + stop.name);
+          await checkMarkers(stop);
           assert.ok((await page.locator('.delivery-description').textContent()).includes(stop.order));
           await place(...approaches[i], mode);
           assert.equal(await action.isEnabled(), false, 'Approach must start outside ' + stop.name);
@@ -145,6 +157,7 @@ const { join } = require('node:path');
       await page.evaluate(() => { const el = document.createElement('input'); el.id = 'delivery-test-input'; document.body.appendChild(el); el.style.cssText = 'position:fixed;top:450px;z-index:200'; el.focus(); });
       await page.keyboard.press('p'); assert.match(await objective.textContent(), /Pick up/);
       await page.evaluate(() => document.getElementById('delivery-test-input').remove());
+      await page.keyboard.press('Shift+p'); assert.match(await objective.textContent(), /Pick up/);
       await page.keyboard.press('Control+p'); assert.match(await objective.textContent(), /Pick up/);
     });
     await check('map browsing advances timer; clearing GPS keeps the delivery objective', async () => {
@@ -155,6 +168,13 @@ const { join } = require('node:path');
       assert.equal(await page.evaluate(() => window.__missionTest.map.waypoint?.name), 'My stop'); await page.waitForTimeout(1500);
       assert.equal(await page.locator('#delivery-panel').isVisible(), false);
       assert.equal(await page.evaluate(() => window.__missionTest.map.deliveryObjective.id), 'downtown-library');
+      const routeFits = await page.evaluate(() => {
+        const { map } = window.__missionTest, { w, h } = map.fullSize();
+        return map.deliveryRoute.every(point =>
+          Math.abs(point.x - map.viewCenterX) * map.viewZoom < w / 2 &&
+          Math.abs(point.z - map.viewCenterZ) * map.viewZoom < h / 2);
+      });
+      assert.ok(routeFits, 'The player and the whole delivery route should fit on the map');
       await page.screenshot({ path: join(output, 'map.png') });
       await page.evaluate(() => { const t = window.__missionTest; t.map.waypoint = null; t.map.toggleFullMap(false); });
       await page.waitForTimeout(100); assert.notEqual(await page.locator('.delivery-progress').textContent(), before);
@@ -206,27 +226,20 @@ const { join } = require('node:path');
     });
     if (process.env.DELIVERY_TEST_TRAVERSE === '1') await check('continuous walking deliveries and a return to the pickup', async () => {
       await page.evaluate(() => window.__missionTest.resetGame());
-      await fresh('person');
+      await page.keyboard.press('f');
+      await page.waitForFunction(() => window.__missionTest.cm.activeMode === 'person');
       // Fast-forward the actual walking controller using fixed simulation steps between browser frames.
       // The game owns translation, terrain, and collisions. Only steering and forward input are supplied.
       const walk = async stop => {
-        const route = await page.evaluate(stop => {
-          const { cm, map } = window.__missionTest, p = cm.getActiveEntity().position, previous = map.waypoint;
-          // Walk east via Church and Geddes, then cross the river to Fuller and the picnic lot.
-          const via = stop.id === 'gallup-park' ? [
-            { x: 1136, z: 245 }, { x: 1433, z: 238 }, { x: 1838, z: 422 }, { x: 4090, z: 229 }, stop
-          ] : [stop];
-          const points = [];
-          let from = p;
-          try {
-            for (const point of via) {
-              map.waypoint = point;
-              points.push(...map.routeFor({}, from.x, from.z).slice(1));
-              from = point;
-            }
-            return points;
-          } finally { map.waypoint = previous; }
-        }, stop);
+        await page.locator('[data-delivery="find"]').click();
+        const route = await page.evaluate(() => window.__missionTest.map.deliveryRoute.slice(1));
+        assert.deepEqual(route.at(-1), { x: stop.x, z: stop.z });
+        if (stop === pickup) {
+          await page.waitForTimeout(500);
+          const leg = route[0].x < 0 ? 'spawn' : 'return';
+          await page.screenshot({ path: join(output, leg + '-route.png') });
+        }
+        await page.locator('#close-fullmap-btn').click();
         let next = 0;
         const deadline = Date.now() + 120000;
         while (next < route.length) {
@@ -256,10 +269,18 @@ const { join } = require('node:path');
         });
         assert.equal(await action.isEnabled(), true, 'Stopped at ' + stop.name);
       };
+      await walk(pickup);
+      console.log('Reached pickup from the starting car on Main Street');
       for (const [i, stop] of destinations.entries()) {
         if (i > 1) await place(pickup.x, pickup.z, 'person');
         await action.click(); assert.equal(await objective.textContent(), 'Deliver to ' + stop.name);
-        await walk(stop); await action.click();
+        await walk(stop);
+        if (i === 0) {
+          await page.waitForTimeout(600);
+          await page.screenshot({ path: join(output, 'library-arrival.png') });
+        }
+        await action.click();
+        assert.equal(await page.evaluate(() => window.__missionTest.map.deliveryRoute), null);
         assert.ok((await result.textContent()).includes('Delivered to ' + stop.name));
         console.log('Completed continuous trip to', stop.name);
         await action.click();
@@ -269,7 +290,7 @@ const { join } = require('node:path');
     await check('disposing the feature removes its panel and world marker', async () => {
       await page.evaluate(() => window.__missionTest.delivery.dispose());
       assert.equal(await page.locator('#delivery-panel').count(), 0);
-      assert.equal(await page.evaluate(() => window.__missionTest.scene.children.filter(e => ['DeliveryObjective', 'DeliveryPickupSign'].includes(e.name)).length), 0);
+      assert.equal(await page.evaluate(() => window.__missionTest.scene.children.filter(e => ['DeliveryObjective', 'DeliverySign'].includes(e.name)).length), 0);
       await page.keyboard.press('p'); await page.waitForTimeout(100);
     });
     assert.deepEqual(errors, []); console.log('PASS no uncaught browser errors');
