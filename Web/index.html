@@ -142,6 +142,7 @@
 
   <!-- 3D WebGPU Viewport Container -->
   <main id="canvas-container" aria-label="3D Interactive Go To Ann Arbor Viewport"></main>
+  <div id="paintball-reticle" aria-hidden="true" hidden></div>
 
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
@@ -272,6 +273,7 @@
   <!-- Bottom-Center: Third-Person Mode Switcher & Controls Guide -->
   <footer class="hud hud-bottom-center">
     <div id="hud-controls-hint" class="controls-hint"></div>
+    <div id="hud-paintball-controls" aria-label="Paintball controls" hidden></div>
     <nav id="mode-switch" class="panel mode-switch" aria-label="Third-Person Navigation Mode">
       <span class="mode-indicator" aria-hidden="true"></span>
       <kbd class="pad-only" data-pad="LB" aria-hidden="true"></kbd>

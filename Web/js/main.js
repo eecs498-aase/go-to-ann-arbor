@@ -11,7 +11,7 @@ import { createPostProcessing } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
-import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
+import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS, TOWN_BOUNDS } from './city-config.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -44,6 +44,8 @@ import { multiRange, setMultiRangeRenderer } from './multi-range.js';
 import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
+import { Paintball, PAINTBALL_BINDINGS, paintballFireLabel } from './paintball.js';
+import { PaintballSurfaces } from './paintball-surfaces.js';
 import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
@@ -1234,6 +1236,17 @@ async function initApp() {
   // a camera kept from an earlier run takes this tier's reach (the Xbox's is shorter: device-tier.js)
   if (keptCamera.far !== (TIER.far || 60000)) { keptCamera.far = TIER.far || 60000; keptCamera.updateProjectionMatrix(); }
   const cameraSystem = new CameraSystem(renderer.domElement, controllerManager, keptCamera);
+  const paintballSurfaces = new PaintballSurfaces(
+    (x, z, r) => controllerManager.nearColliders(x, z, r),
+    (x, z, y) => {
+      const ground = controllerManager.getGroundHeight(x, z, 'person', y);
+      const sidewalk = controllerManager.isPointOnSidewalk(x, z);
+      return ground + (sidewalk ? LIFT.slab - TOWN_BOUNDS.sidewalkHeight : 0.023);
+    }
+  );
+  const paintball = new Paintball(scene, paintballSurfaces);
+  controllerManager.paintball = paintball;
+  const paintballReticle = document.getElementById('paintball-reticle');
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
@@ -1579,6 +1592,7 @@ async function initApp() {
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
+  const elPaintballControls = document.getElementById('hud-paintball-controls');
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
       const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
@@ -1773,11 +1787,11 @@ async function initApp() {
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
     const pad = on.kind === 'controller';
-    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
+    const makeHint = (hint, showPad) => {
       const item = document.createElement('span');
       item.className = 'hint';
-      for (const what of pad ? hint.pad : hint.keys) {
-        if (pad) {
+      for (const what of showPad ? hint.pad : hint.keys) {
+        if (showPad) {
           const badge = glyph(what, on);
           if (badge) item.appendChild(badge);
           continue;
@@ -1792,8 +1806,20 @@ async function initApp() {
         : hint.siren && controllerManager.entities.car.sirenKind === 'beacon' ? 'Strobes' : hint.does;
       item.appendChild(words);
       return item;
-    });
+    };
+    const hints = paintball.aiming ? [] : controlHints[mode] || [];
+    const items = hints.filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords))
+      .map((hint) => makeHint(hint, pad));
     elControlsHint.replaceChildren(...items);
+    const showPaintball = mode === 'person' && paintball.available?.() && typeof paintball.canvas.requestPointerLock === 'function';
+    elPaintballControls.hidden = !showPaintball;
+    if (showPaintball) {
+      const bindings = paintball.aiming ? [
+        { keys: ['Mouse'], does: 'Aim' }, { keys: [paintballFireLabel()], does: 'Fire (hold to repeat)' }, { keys: ['W A S D'], does: 'Move' },
+        { keys: [...new Set([PAINTBALL_BINDINGS.aim, PAINTBALL_BINDINGS.exit, 'Escape'])], does: 'Exit aim' }
+      ] : [{ keys: [PAINTBALL_BINDINGS.aim], does: 'Aim marker' }];
+      elPaintballControls.replaceChildren(...bindings.map((hint) => makeHint(hint, false)));
+    }
     fitHints();
   }
   // the key hints stay on one row: hidden where that row would reach the place signs and map or the speed panel
@@ -1846,6 +1872,7 @@ async function initApp() {
   let selectingMode = false;
   controllerManager.onModeChange = (mode) => { if (!selectingMode) showMode(mode); };
   function showMode(mode) {
+    if (mode !== 'person') paintball.exitAim();
     touchControls.setMode(controllerManager.activeMode);
     gamepadControls.reset();
     modeButtons.forEach((btn) => {
@@ -2462,6 +2489,7 @@ async function initApp() {
   }
 
   function selectCamera(camId, snap = false) {
+    paintball.exitAim();
     cameraSystem.setCameraPreset(camId, snap);
     cameraButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-camera') === camId);
@@ -2923,6 +2951,7 @@ async function initApp() {
     trafficSystem,
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
+      if (open) paintball.exitAim();
       mapOpenedAt = open ? performance.now() : null;
       controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
@@ -2936,6 +2965,19 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
+  paintball.bind(renderer.domElement, {
+    available: () => controllerManager.isFreeWalking() && !mapSystem.isFullMapOpen && !championFlying,
+    onAimChange: (aiming) => {
+      if (aiming) paintball.yaw = controllerManager.entities.person.heading;
+      paintballReticle.hidden = !aiming;
+      renderControlHints(controllerManager.activeMode);
+    },
+    onLockFailure: (error) => {
+      log(`[paintball] Could not capture the mouse${error?.message ? `: ${error.message}` : ''}`);
+      showNotice('Could not capture the mouse', 3);
+    }
+  });
+  let paintballAvailable = false;
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
@@ -3515,6 +3557,12 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    const canAim = paintball.available();
+    if (paintballAvailable !== canAim) {
+      paintballAvailable = canAim;
+      if (!canAim) paintball.exitAim();
+      renderControlHints(controllerManager.activeMode);
+    }
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
@@ -3562,6 +3610,7 @@ async function initApp() {
       waterSplash.update(dt, cameraSystem.camera);
     }
     cameraSystem.update(dt, elapsed);
+    paintball.updateShots(dt, cameraSystem.camera);
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
@@ -4027,7 +4076,7 @@ async function initApp() {
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
     dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
-      cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
+      paintball.dispose(); cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
 
