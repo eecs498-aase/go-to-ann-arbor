@@ -940,10 +940,11 @@ class CameraSystem {
     if (reducedMotion?.matches || !(follow || this.activePresetId === 'pov') || !riding) { this._shake = 0; return; }
     const shake = this._shake, v = Math.abs(entity.speed || 0);
     // (races: the hum starts at about 40 mph and grows to the top speed, and the nitrous opening gives one sharper kick)
-    const fire = race && entity.nos?.wanted && !this._nosWas;
+    const rshake = race && this.raceShake !== false; // (the settings' shake toggle)
+    const fire = rshake && entity.nos?.wanted && !this._nosWas;
     this._nosWas = !!entity.nos?.wanted;
     if (fire) this._shake = Math.max(this._shake, 0.35);
-    const hum = entity.type === 'car' ? race ? 0.006 * clamp01((v - 18) / 32) : 0.004 * clamp01((v - 25) / 20) : 0;
+    const hum = entity.type === 'car' ? rshake ? 0.006 * clamp01((v - 18) / 32) : 0.004 * clamp01((v - 25) / 20) : 0;
     const a = shake * 0.05 + hum;
     if (a > 1e-4) {
       this.camera.position.x += (Math.sin(elapsed * 71) + Math.sin(elapsed * 113) * 0.5) * a;

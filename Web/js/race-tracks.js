@@ -1,6 +1,7 @@
 // Street Races: the tracks (feat-races/design.md §5). World metres in city-config.js's frame (x east, z south), heading 0
 // facing south (+z). Heights come from groundHeight() when a track is used, so the file holds none.
-// A track's checkpoints are [x, z, gate width] in order, the last being the finish (= the start line). Print one from the
+// `medals` are the seconds a whole race must beat for each medal: set from the lap length at an average 27 / 22 / 18 m/s, so
+// they want playtesting. A track's checkpoints are [x, z, gate width] in order, the last being the finish (= the start line). Print one from the
 // road graph with `node --no-warnings feat-races/check-routes.mjs --emit <id>` and check them all with the same script
 // without arguments.
 export const RACE_TRACKS = [
@@ -11,7 +12,7 @@ export const RACE_TRACKS = [
     start: { x: -22.3, z: 111.9, heading: -0.037 },
     // along the centre, [x0, z0, x1, z1, half width]: the parked cars within are taken away while racing
     hide: [[-10, -197, -25, 189, 3.8], [-25, 189, 78, 195, 3.8], [78, 195, 350, 205, 3.8], [350, 205, 354, 124, 3.8], [354, 124, 363, -146, 3.8], [363, -146, 365, -166, 3.8], [365, -166, 369, -181, 3.8], [369, -181, -10, -197, 3.8]],
-    medals: { gold: 0, silver: 0, bronze: 0 },
+    medals: { gold: 170, silver: 208, bronze: 254 },
     checkpoints: [ // counter-clockwise: S Main St, E William St, S Division St (one-way north), E Huron St, back down Main St
       [-25.2, 189.2, 20.5],
       [99.6, 195.4, 16.4],
@@ -33,7 +34,7 @@ export const RACE_TRACKS = [
     start: { x: -70.0, z: 1711.1, heading: 1.610 },
     // along the centre, [x0, z0, x1, z1, half width]: the parked cars within are taken away while racing
     hide: [[-152, 1715, -1, 1708, 3.8], [-1, 1708, 101, 1713, 3.8], [101, 1713, 162, 1724, 3.8], [162, 1724, 218, 1737, 3.8], [218, 1737, 265, 1750, 3.8], [265, 1750, 279, 1710, 3.8], [279, 1710, 285, 1700, 3.8], [285, 1700, 304, 1677, 3.8], [304, 1677, 312, 1663, 3.8], [312, 1663, 315, 1654, 3.8], [315, 1654, 316, 1643, 3.8], [316, 1643, 314, 1624, 3.8], [314, 1624, 248, 1472, 3.8], [248, 1472, 242, 1466, 3.8], [242, 1466, 237, 1465, 3.8], [237, 1465, 187, 1466, 3.8], [187, 1466, 175, 1464, 3.8], [175, 1464, 169, 1459, 3.8], [169, 1459, 167, 1452, 3.8], [167, 1452, 165, 1390, 3.8], [165, 1390, 162, 1379, 3.8], [162, 1379, 156, 1365, 3.8], [156, 1365, 148, 1351, 3.8], [148, 1351, 110, 1305, 3.8], [110, 1305, 96, 1294, 3.8], [96, 1294, 75, 1290, 3.8], [75, 1290, 73, 1135, 3.8], [73, 1135, -150, 1144, 3.8], [-150, 1144, -159, 1330, 3.8], [-159, 1330, -152, 1715, 3.8]],
-    medals: { gold: 0, silver: 0, bronze: 0 },
+    medals: { gold: 197, silver: 237, bronze: 296 },
     checkpoints: [ // [x, z, gate width], the last is the finish
       [58.7, 1711.0, 22.5],
       [163.2, 1724.1, 22.5],
@@ -59,7 +60,7 @@ export const RACE_TRACKS = [
     start: { x: 626.9, z: 165.0, heading: 0.024 },
     // along the centre, [x0, z0, x1, z1, half width]: the parked cars within are taken away while racing
     hide: [[626, 119, 634, 523, 3.8], [634, 523, 634, 605, 3.8], [634, 605, 432, 606, 3.8], [432, 606, 423, 26, 3.8], [423, 26, 624, 34, 3.8], [624, 34, 617, -172, 3.8], [617, -172, 922, -182, 3.8], [922, -182, 932, 108, 3.8], [932, 108, 728, 111, 3.8], [728, 111, 715, 118, 3.8], [715, 118, 626, 119, 3.8]],
-    medals: { gold: 0, silver: 0, bronze: 0 },
+    medals: { gold: 184, silver: 224, bronze: 271 },
     checkpoints: [ // [x, z, gate width], the last is the finish
       [628.6, 240.8, 15.7],
       [631.0, 362.3, 15.7],

@@ -1999,3 +1999,11 @@ html.flat-glass #race-prompt::after, html.flat-glass #race-finish::after, html.f
 /* in a race the bottom bar shows only the control hints, above the reset button */
 body.racing .hud-bottom-center { bottom: 62px; }
 body.racing .hud-bottom-center > nav { display: none !important; }
+
+/* Street Races: bests, medals and the settings (race-records.js) */
+#race-prompt .race-pinfo, #race-finish .race-fresult { font-size: 13px; opacity: 0.9; letter-spacing: 0.08em; }
+#race-finish .race-fresult { font-size: 17px; font-style: italic; font-weight: 800; color: #ffcb05; min-height: 20px; }
+#race-finish .race-fresult[data-medal="gold"] { color: #ffd54a; } #race-finish .race-fresult[data-medal="silver"] { color: #d6e2ee; } #race-finish .race-fresult[data-medal="bronze"] { color: #e0925a; }
+#race-finish .race-star { color: #ffcb05; }
+#race-pause .race-opts { gap: 8px; } #race-pause button.race-opt { font-size: 12px; padding: 8px 14px; min-height: 36px; color: #19d9ff; }
+#race-pause button.race-opt.off { color: rgba(255, 255, 255, 0.5); border-color: rgba(255, 255, 255, 0.3); }

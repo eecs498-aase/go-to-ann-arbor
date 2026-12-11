@@ -9,6 +9,8 @@ import { RaceHud } from './race-hud.js';
 import { groundHeight } from './terrain.js';
 import { CAR_HANDLING, raceNos } from './controllers.js';
 import { RaceAudio } from './race-audio.js';
+import { medalOf, nextMedal, bestFor, bestOverall, record, getSettings, setSetting } from './race-records.js';
+import { clock } from './race-hud.js';
 import { log, save, load, BUTTON } from '../lamp-game.js';
 
 // the race car's paint: electric cyan, not the player's own maize (a race car left saved as theirs would be seen at once)
@@ -50,7 +52,8 @@ export class RacePlay {
     this.state = 'idle';
     this.fx = new RaceFx(scene, this.tracks);
     if (RACE_DEV.author) import('./race-author.js').then((m) => { this.author = m.startAuthor(cm); }); // (dev only)
-    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit(), onReset: () => this.reset(), onPick: (w) => this.pick(w), onConfirm: (go) => (go ? this.confirm() : this.exit()), onPause: (k) => this.pauseAct(k) });
+    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit(), onReset: () => this.reset(), onPick: (w) => this.pick(w), onConfirm: (go) => (go ? this.confirm() : this.exit()), onPause: (k) => this.pauseAct(k), onSetting: (k) => this.toggleSetting(k) });
+    this.set = getSettings(); this.rec = null; this.curSplits = []; this.runSplits = []; this.splitUntil = 0; this.finishInfo = {};
     this.paused = false; this.pauseAt = 0;
     this.carIdx = 0; this.timeIdx = 0; this.savedTime = null; this.timeSet = false; this.orbit = 0; this.camHook = null;
     this.cameraSystem = cameraSystem;
@@ -110,7 +113,7 @@ export class RacePlay {
     this.seen = spot;
     if (this.dismissed || Math.abs(ent.speed) >= SLOW) return;
     this.asked = spot;
-    this.hud.showPrompt(spot, this.lapsOf(spot));
+    this.hud.showPrompt(spot, this.lapsOf(spot), this.recordLine(spot));
   }
 
   answered(yes) {
@@ -170,11 +173,39 @@ export class RacePlay {
       this.readout(false);
       // the finish menu opens a moment after the line (design §8.4); A restarts it, B leaves
       if (this.state === 'finished') {
-        if (!this.hud.finishOpen && this.t >= 1.5) this.hud.showFinish(this.track, this.tEnd - this.t0, this.lapTimes);
+        if (!this.hud.finishOpen && this.t >= 1.5) this.hud.showFinish(this.track, this.tEnd - this.t0, this.lapTimes, this.finishInfo);
         else if (this.hud.finishOpen && pad && pad.pressed & (BUTTON.A | BUTTON.B)) this.hud.choose(!!(pad.pressed & BUTTON.A));
       }
     }
   }
+
+  // what the prompt and the car select say of the records: the best time (and its car) and the medal times, those won ticked
+  recordLine(track) {
+    const b = bestOverall(track.id), m = track.medals, f = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, '0')}`;
+    let out = b ? `BEST ${clock(Math.floor(b.ms / 10))} (${(CARS.find((c) => c.kind === b.car)?.name || b.car).toUpperCase()})` : 'NO TIME YET';
+    if (m?.gold) out += `   ${['gold', 'silver', 'bronze'].map((k) => `${k.toUpperCase()} ${f(m[k])}${b && b.ms / 1000 <= m[k] ? ' ✓' : ''}`).join('  ')}`;
+    return out;
+  }
+  // the top right of the race HUD: this car's best, and the medal to win next
+  showBest() {
+    const tr = this.track, ms = this.rec?.race ?? null, nm = this.lapsOf(tr) === tr.laps ? nextMedal(tr, ms) : null;
+    const label = !tr.medals?.gold || this.lapsOf(tr) !== tr.laps ? '' : nm ? `${nm.name.toUpperCase()} ${clock(Math.floor(nm.ms / 10))}` : 'GOLD ✓';
+    this.hud.setBest(ms, label, nm ? nm.name : label ? 'gold' : '');
+  }
+  // a finished race: kept against this car's record (only for the track's own number of laps); what the finish menu says of it
+  keepRun(total) {
+    const tr = this.track, laps = this.lapTimes;
+    let star = 0; laps.forEach((t, i) => { if (t < laps[star]) star = i; });
+    if (this.lapsOf(tr) !== tr.laps) return { star, result: 'TEST RUN · NOT KEPT' };
+    const kind = CARS[this.carIdx].kind;
+    const r = record(tr, kind, { race: total, laps: laps.slice(), splits: this.runSplits });
+    this.rec = bestFor(tr.id, kind);
+    const result = (r.newBest ? 'NEW BEST' : `BEST ${clock(Math.floor(r.prev / 10))}`) + (r.medal ? `  ·  ${r.medal.toUpperCase()}` : '');
+    log(`[race] ${result}`);
+    return { star: r.bestLap, result, medal: r.medal };
+  }
+  toggleSetting(k) { this.set[k] = !this.set[k]; setSetting(k, this.set[k]); this.applySettings(); }
+  applySettings() { this.cameraSystem.raceShake = this.set.shake; this.hud.markSettings(this.set); }
 
   // Pause: Esc, the pad's Menu or the button on the screen. The car is held where it is and the clock, countdown and effects stop; on
   // Resume the time spent paused is taken off the race and the lap, so it counts for nothing
@@ -209,7 +240,7 @@ export class RacePlay {
       this.cm.raceHold = false;
       this.state = 'racing';
       this.t0 = this.lapStart = performance.now();
-      this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hud.setLast(null); this.hasPrev = false;
+      this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.curSplits = []; this.runSplits = []; this.hud.setLast(null); this.hasPrev = false;
       { const n = this.cm.entities.car.nos; if (n) n.left = 1; } this.hitsAt = this.hitsSeen = this.cm.raceHits || 0; this.driftGain = 0; this.airT = 0;
       this.arrow = 0; this.wrongT = 0; this.offT = 0; this.missedT = 0; this.holdY = 0;
       this.fx.showGates(0, 1 < this.g.n ? 1 : -1, RACE_DEV.debug);
@@ -264,7 +295,7 @@ export class RacePlay {
   speedFx(dt) {
     const car = this.cm.entities.car;
     const calm = this.reduced.matches;
-    const tS = calm || this.state === 'select' ? 0 : Math.max(0, Math.min(1, (Math.abs(car.speed) - 18) / 32));
+    const tS = calm || !this.set.blur || this.state === 'select' ? 0 : Math.max(0, Math.min(1, (Math.abs(car.speed) - 18) / 32));
     const tN = calm ? 0 : car.nos?.on || 0;
     const k = 1 - Math.exp(-dt * 4);
     this.fxS += (tS - this.fxS) * k; this.fxN = tN;
@@ -273,7 +304,7 @@ export class RacePlay {
     const s = this.fxS < 0.005 ? 0 : this.fxS, n = this.fxN < 0.01 ? 0 : this.fxN;
     if (this.post) {
       if (Math.abs(s - this.fxSent[0]) > 0.004 || Math.abs(n - this.fxSent[1]) > 0.01 || (s === 0 && this.fxSent[0] !== 0) || (n === 0 && this.fxSent[1] !== 0)) { this.fxSent[0] = s; this.fxSent[1] = n; this.bridge.fx(s, n); }
-      this.fx.updateLines(this.cameraSystem.camera, n, dt);
+      this.fx.updateLines(this.cameraSystem.camera, this.set.lines ? n : 0, dt);
     } else this.hud.setVig(Math.min(1, s + n * 0.4));
   }
   speedFxOff() {
@@ -299,6 +330,11 @@ export class RacePlay {
     const g = this.g, laps = this.lapsOf(this.track);
     if (RACE_DEV.debug) log(`[race] gate ${i + 1}/${g.n} lap ${this.lap}/${laps} at ${((at - this.t0) / 1000).toFixed(2)} s`);
     this.missedT = 0;
+    // the split: this lap's time at this gate against the best first lap (or the best later one) for this car
+    const lapT = at - this.lapStart;
+    this.curSplits[i] = lapT;
+    const ref = this.rec && (this.lap === 1 ? this.rec.s1 : this.rec.sN)?.[i];
+    if (ref != null) { this.hud.setSplit(lapT - ref); this.splitUntil = performance.now() + 3000; }
     // a clean gate: nothing hit since the last one
     if ((this.cm.raceHits || 0) === this.hitsAt) this.award(NOS_CLEAN, 'CLEAN GATE'); this.hitsAt = this.cm.raceHits || 0;
     if (i < g.n - 1) this.audio.play(this.audio.tick, 0.8);
@@ -306,8 +342,10 @@ export class RacePlay {
     // the finish gate: the lap is done
     this.lapTimes.push(at - this.lapStart); this.hud.setLast(at - this.lapStart);
     this.lapStart = at;
+    this.runSplits.push(this.curSplits); this.curSplits = [];
     if (this.lap >= laps) {
       this.tEnd = at;
+      this.finishInfo = this.keepRun(at - this.t0);
       this.state = 'finished'; this.t = 0;
       this.fx.showGates(-1, -1, RACE_DEV.debug);
       log(`[race] FINISH ${((at - this.t0) / 1000).toFixed(2)} s, laps ${this.lapTimes.map((l) => (l / 1000).toFixed(2)).join(' ')}`);
@@ -401,9 +439,9 @@ export class RacePlay {
     const ms = this.state === 'racing' ? (this.paused ? this.pauseAt : now) - this.t0 : this.state === 'finished' ? this.tEnd - this.t0 : 0;
     const car = this.cm.entities.car, finished = this.state === 'finished';
     this.hud.setRace(finished ? this.lapsOf(this.track) : this.lap, this.lapsOf(this.track), ms, Math.round(Math.abs(car.speed) * 2.237),
-      finished ? this.g.n : this.next, this.g.n);
+      finished ? this.g.n : this.next, this.g.n, this.set.kmh);
+    if (this.splitUntil && now > this.splitUntil) { this.splitUntil = 0; this.hud.setSplit(null); }
     this.hud.setNos(car.nos ? car.nos.left : 0, !!(car.nos && car.nos.on > 0.5));
-    this.hud.setBest(null, '');
   }
 
   // Restart: the car back on the line at rest with a full bottle, the gates and the clock reset, and 3-2-1 again. The race
@@ -418,7 +456,8 @@ export class RacePlay {
     car.speed = 0;
     if (car.nos) car.nos.left = 1;
     this.cm.raceHold = true;
-    this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hud.setLast(null); this.hasPrev = false; this.tEnd = this.t0;
+    this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.curSplits = []; this.runSplits = []; this.hud.setLast(null); this.hasPrev = false; this.tEnd = this.t0;
+    this.rec = bestFor(this.track.id, CARS[this.carIdx].kind); this.showBest(); this.hud.setSplit(null);
     this.fx.showGates(-1, -1, RACE_DEV.debug);
     this.state = 'grid'; this.t = 0;
     this.count = 3; this.shownCount = -1;
@@ -483,7 +522,7 @@ export class RacePlay {
     const cars = CARS.map((c) => ({ name: c.name, role: c.role, bars: ['speed', 'grip', 'acceleration'].map((k) => CAR_HANDLING[c.kind][k] / best(k)) }));
     const g = this.g, tr = this.track; let km = 0, px = tr.start.x, pz = tr.start.z;
     for (let i = 0; i < g.n; i++) { km += Math.hypot(g.x[i] - px, g.z[i] - pz); px = g.x[i]; pz = g.z[i]; }
-    this.hud.showSelect(tr, this.lapsOf(tr), km / 1000, cars, TIMES.map((t) => t.name));
+    this.hud.showSelect(tr, this.lapsOf(tr), km / 1000, cars, TIMES.map((t) => t.name), this.recordLine(tr));
     this.hud.markSelect(this.carIdx, this.timeIdx);
     this.orbit = this.cm.entities.car.heading + 2.4;
     this.camHook = this.camHook || ((dt, pos, look) => {
@@ -524,6 +563,7 @@ export class RacePlay {
     (mem.picks ||= {})[this.track.id] = { car: CARS[this.carIdx].kind, time: TIMES[this.timeIdx].id };
     save('race', mem);
     this.hud.hideSelect(); this.orbitOff();
+    this.rec = bestFor(this.track.id, CARS[this.carIdx].kind); this.showBest(); this.applySettings();
     this.bridge.cameraReset('chase');
     this.state = 'grid'; this.t = 0;
     this.count = 3; this.shownCount = -1;
