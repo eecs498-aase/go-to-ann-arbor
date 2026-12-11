@@ -1,8 +1,8 @@
 # Kerrytown Night Run — design
 
 **Status (2026-12-10):** The owner approved this design, including the clockwise route and switching off the police
-for road rules during a run. **Slice 1 is built and waiting for the owner's review.** It is uncommitted; see
-**Browser drive** for what was driven in real Chrome. Slices 2 and 3 are not started.
+for road rules during a run. Slice 1 is in draft PR #28; the gate-drawing fix after it is uncommitted. **Slice 2 (the
+ghost) is built and waiting for the owner's review,** uncommitted. Slice 3 is not started.
 
 A one-lap car time trial around the Kerrytown block. The player launches it, waits through a 3-2-1 countdown on the
 grid, drives through ordered gates, sees a finish time and can retry at once. In the final slice they also race a
@@ -68,6 +68,9 @@ launched from the real Teleport menu and drove with real key presses, steering t
 - **One relaunch landed 4 m from the grid** (122.2, −572.8), because something was parked or standing on it. The
   countdown held the car there and the lap still counts.
 - **The stored best was about 21.6 KB:** 787 poses for a 79 s lap.
+- **Gates seen up close** (after the world-matrix fix): gate 2 is a clear amber arch across N Fifth from 40 m.
+  Gate 1 sits just round the right turn from Kingsley, so it's out of view until the turn; the tag and the minimap
+  line point to it before then.
 
 **Still needs a human drive:**
 1. Corners at racing speed (25–40 mph) and the signal queue at Fifth & Kingsley.
@@ -124,7 +127,10 @@ holds:
 - **Gate progress,** `on.next` and `on.splits`.
 - **Validity, the result and the saved best,** stored with `save('nightRunBest', {v: COURSE_V, t, splits, car:
   {kind, hex}, ghost})`.
-- **What's drawn:** the gate posts and road bands (unlit materials, no shadows, no colliders), the `.nightrun-hud`
+- **What's drawn:** each gate is an arch: two 4.4 m posts, a bar across their tops and a band on the road. They use
+  unlit materials, with no shadows and no colliders. They're laid out again every second while racing, and their world
+  matrices are updated by hand. `main.js` turns off `scene.matrixWorldAutoUpdate` after the start, so without that
+  they were drawn at the origin; one browser run found this when gate 2 was invisible. Also drawn: the `.nightrun-hud`
   clock at top centre, the `.nightrun-tag` over the next gate, and the sounds (`sound.tone` for the beeps and buzz,
   `sound.samples` for the chimes). The ghost mesh is Slice 2.
 
@@ -215,24 +221,81 @@ That way Slice 2 has no data to migrate.
   8. Reload: the best time is kept.
   9. Note anything that differs from the checklist under **Needs a real browser drive**.
 
-**Slice 2 — personal-best ghost replay.** At GO a translucent copy of the best run's car starts moving:
-`buildCarGeometry(BODY_SPECS[kind])` with one `MeshBasicNodeMaterial` (pale cyan, opacity 0.35, `depthWrite: false`,
-no shadow, no collider), placed by `ghostAt(track, on.t)`. It stops at its finish time and fades out. Each gate
-flashes the split against the best (`−0.18` / `+0.42`) in the HUD line. Build the ghost material while the run is
-being built so the countdown doesn't stall compiling a shader (main.js `compileLater`).
-- *Tests:*
-  - `ghostAt` interpolates position, and heading across ±π.
-  - A faster clean run replaces the best and its ghost; a slower or void run doesn't.
-  - A different `COURSE_V` throws the stored best away.
-  - A 180 s track serializes to under 50 KB and survives a JSON round trip.
-  - The split deltas are correct.
-- *Chrome:*
-  1. Drive a clean lap, then Y: the ghost leaves at GO and follows the line you drove.
-  2. Each gate shows a split delta.
-  3. Beat it: the ghost is replaced (`[nightrun] new best … ghost N samples`).
-  4. Run slower, or void a run: the ghost is unchanged.
-  5. In DevTools → Application, check the size of `lamp.save.nightRunBest`.
-  6. Open the console and look for no long frame at launch.
+**Slice 2 — personal-best ghost replay (built).** On every run after a clean best, the player races a ghost of it.
+- **Replay format.** `save('nightRunBest')` holds `{v: COURSE_V, f: REPLAY_F, dt: 0.1, t, splits, car, track, at}`.
+  `track` is `[x, y, z, heading]` flat, in cm and mrad, sampled at exactly 0, 0.1, 0.2 s … of the race clock up to the
+  finish. Each sample is interpolated between the two frames either side of it (`record`), so the samples don't
+  inherit the frames' own uneven timing. At 10 Hz the samples are 1.8 m apart at 40 mph, which is plenty for linear
+  interpolation (about 5 cm of error on a 90° street corner). A 79 s lap is about 22 KB, and recording stops at
+  `MAX_SAMPLES` (180 s, under 64 KB).
+- **Reading it back** (`parseBest`). Anything from storage is checked whole:
+  - **Missing, unparseable, another layout's `v`, or a bad time or bad splits:** no best.
+  - **Good time and splits, but the track is wrong** (another `f` or `dt`, a length that isn't a multiple of 4, too
+    long, not finite, or not matching the time): the time still stands, with no ghost.
+  - **Storage that won't save:** the best is kept for the session (`sessionBest`) and the log says so.
+- **Playback** (`ghostAt`, `ghostView`). Recorded transforms, interpolated between samples, with heading taking the
+  short way across ±π. Before the first sample the ghost holds the first; after the last it holds the last. It sits
+  on the grid through the countdown and runs on the same race clock from GO. After the player finishes it keeps going
+  on its own clock until its own finish, then fades over 1 s. It's hidden on a void and on exit.
+- **Rendering.** One reused mesh: the best car's lofted body (`cars.js` `buildCarGeometry`, cached per kind), in one
+  unlit see-through cyan material (0.42 opacity, no depth write, no shadows). It drops to 0.16 when it overlaps the
+  player's car. It has no collider and isn't in traffic or the controllers. Its world matrix is updated by hand each
+  frame, because `main.js` turns off `scene.matrixWorldAutoUpdate`. Its shader is in `toPrepare`.
+- **Splits.** At each gate, `splitGap` compares your time with the best lap's split there (the finish against its
+  time). For 3 s it shows large under the clock: `−0.42 AHEAD · GATE 2` in green or `+0.31 BEHIND` in red, popping in.
+  The gate chime is a step higher when ahead and lower when behind. Between gates the same chip shows the **live gap**
+  to the tenth. `progressAt` measures how far round the lap the car is (along an open copy of the lap, so the start
+  and finish ends of Kingsley stay apart). `trackProgress` and `timeAtProgress` find when the ghost was that far
+  round, and the difference is the live gap. At the finish the chip shows the lap against the previous best, and a
+  new best plays a fourth, higher note.
+- **Best replacement.** A clean finish faster than the best replaces it and its ghost. A slower, incomplete, void or
+  quit run leaves both as they were.
+- *Tests:* `node --test Assets/Tests/night-run-ghost.test.mjs` (14 checks):
+  - samples land on the cadence despite ragged frames;
+  - the first and last samples;
+  - interpolation, and the ±π wrap;
+  - one sample, or none;
+  - the ghost's fade;
+  - progress at the shared start and finish street;
+  - the live gap: level on an identical lap, and growing ahead on a faster one;
+  - split math and formatting;
+  - replacement rules;
+  - corrupt, outdated and partial storage;
+  - the size bound.
+- *Chrome:* see **Browser drive (Slice 2)** below.
+
+**Browser drive (Slice 2, 2026-12-10, the same real Chrome on the RTX 5060).** Three races in one session:
+- **Storage holding a corrupt `nightRunBest`:** read as "no best yet". The HUD said "Finish a clean lap to set a
+  ghost", and the bad record was overwritten after race 1.
+- **Race 1, at real speed:** 18–19 m/s (40–42 mph) on the straights, braking to about 9.5 m/s (21 mph) for the
+  corners. A clean **52.85**, saved as a 529-pose, 14.5 KB replay (`f 1`, `dt 0.1`).
+- **Retry:** the ghost was on the grid at (120, −576.1) through the countdown, and the HUD said "Chase your 52.85".
+  It overlapped the player's car and looked patchy, so it's now hidden while overlapping (`ghostNearFade`).
+  **A follow-up run checked the fix,** with a valid synthetic best planted in storage. It read back as "Chase your
+  41.04" with a 411-pose ghost. The ghost was hidden on the grid. Standing still after GO, it pulled away and the live
+  gap read +3.1 at 3.1 s and +8.1 at 8.1 s (the ghost at gate 1). Retry put it back on the grid, and F cleared it.
+- **Race 2 (chase):** the live gap read **−1.0** in green 6 s in, with the ghost visible 10 m behind. Gate 1 popped
+  **−3.93 AHEAD · GATE 1** in green. Then the autopilot hit parked cars and traffic on Fifth by Kerrytown, which also
+  brought a cruiser. The autopilot has no recovery, so it sat stuck until **void, out of time**. The **best stayed
+  52.85**.
+- **Race 3 (a slower chase):** gate 1 **−3.95 AHEAD** (green); gate 2 **+0.82 BEHIND** (red, with the ghost visibly
+  8 m ahead on Fifth); gate 3 +0.06; gate 4 +10.04. Finish 1:05.62, **+12.77 BEHIND**, "Best 52.85 stands": the slower
+  lap kept the best and its ghost. The ghost faded out after its own finish.
+- **F:** the HUD, gates, route and ghost were all gone.
+
+**Owner's playtest (2026-12-11).** The owner played several laps by hand, set a best of **25.23** and noticed no
+issues.
+
+**Corners at real speed (races 1–3).** Every corner holds a 20–25 mph entry, and no lap left the 30 m limit. But
+the course isn't clean at speed:
+- **The Fifth & Kingsley signal queue** stopped race 1 and race 3 on the first corner (minimum 0 m/s), and the
+  autopilot ran into the queue's back.
+- **Parked cars on Fifth's divided brick stretch** (around z −500 to −540). Race 1 hit a parked SUV at 18 mph there,
+  and race 2 crashed there.
+- **A crash brings the police mid-lap.** Crashes still count by design; race 2 got three stars and a citation.
+- **An existing game bug:** after the race 1 crash, one frame failed with `non-finite float` in
+  `audio-system.js` `smooth` (some emitter's position became NaN). The game's frame guard skipped that frame and
+  play went on. It isn't from the run's code.
 
 **Slice 3 — focused event presentation.**
 - **Night.** `launch` calls the `selectTime('midnight', 2)` callback (23:00, with the thinner traffic of that hour).
