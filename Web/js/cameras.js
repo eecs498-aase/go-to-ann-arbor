@@ -30,6 +30,17 @@ const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-re
 
 const STREET_VIEWS = new Set(['diag', 'mainStreet', 'stateLiberty', 'burtonTower', 'burtonTop', 'bigHouse', 'arbRiver']);
 
+// How far the view tips with a drag or the right stick (orbitPitchOffset, down positive): the chase view's orbit, and
+// the first-person view's head, which looks further up and much further down; in the Apache's cockpit down only about
+// 26° (further, the view is mostly the cockpit's floor: the nose is put down to look lower, or the chase view used).
+// POV_LEVEL is the setting that looks straight ahead
+const PITCH_RANGE = { chase: [-0.32, 0.68], pov: [-0.75, 1.35], cockpit: [-0.75, 0.55] };
+const POV_LEVEL = 0.09;
+// The first-person eye in the helicopter's tilt pivot (its pitch, roll and bob carried): the H145's front seat and the
+// plane's, as the view had them; the Apache's is its own (apache-model.js APACHE.eye, as `povEye`)
+const HELI_EYE = [0, 1.92, 1.65];
+const _m4 = new THREE.Matrix4(), _dir = new THREE.Vector3(), _up = new THREE.Vector3();
+
 // Chase, action, cockpit, fixed-location and aerial cameras, with mouse/touch orbit and zoom.
 
 const CAMERA_PRESETS = [
@@ -124,7 +135,7 @@ class CameraSystem {
         }
       } else {
         this.orbitYawOffset -= dx * 0.0065;
-        this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset + dy * 0.005));
+        this.orbitPitchOffset = this.clampPitch(this.orbitPitchOffset + dy * 0.005);
       }
       this.userOrbitTimer = 4.0;
     });
@@ -156,6 +167,7 @@ class CameraSystem {
     const preset = CAMERA_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     this.activePresetId = preset.id;
+    this.orbitPitchOffset = this.clampPitch(this.orbitPitchOffset);
     this.setFov(preset.fov);
     if (snapImmediately) {
       this.initialized = false;
@@ -169,9 +181,27 @@ class CameraSystem {
     if (this.activePresetId !== 'chase') zoom = 0;
     if (!lookX && !lookY && !zoom) return;
     this.orbitYawOffset -= lookX * 2.0 * dt;
-    this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset + lookY * 1.25 * dt));
+    this.orbitPitchOffset = this.clampPitch(this.orbitPitchOffset + lookY * 1.25 * dt);
     this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + zoom * 0.9 * dt));
     this.userOrbitTimer = 4.0;
+  }
+
+  clampPitch(p) {
+    const [lo, hi] = (this._cockpit && PITCH_RANGE.cockpit) || PITCH_RANGE[this.activePresetId] || PITCH_RANGE.chase;
+    return Math.max(lo, Math.min(hi, p));
+  }
+
+  // The Apache's cockpit drawn for this view (its canopies seen through), or none: as the view goes into it or out
+  setCockpit(apache) {
+    if (this._cockpit === apache) return;
+    this._cockpit?.setInside(false);
+    apache?.setInside(true);
+    this._cockpit = apache;
+    // (the canopy's sides half a metre from the pilot's eye: the view clips only what's nearer than 20 cm in there,
+    // near enough, and not so near that the far distance's depth precision suffers where reversed depth isn't to hand)
+    this.camera.near = apache ? 0.2 : 0.35;
+    this.camera.updateProjectionMatrix();
+    this.orbitPitchOffset = this.clampPitch(this.orbitPitchOffset);
   }
 
   resetOrbit() {
@@ -657,7 +687,8 @@ class CameraSystem {
       this.userOrbitTimer = Math.max(0, this.userOrbitTimer - dt);
     }
 
-    if (!this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5) {
+    const aiming = this.activePresetId === 'pov' && this.controllerManager.weaponsUp;
+    if (!this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5 && !aiming) {
       this.orbitYawOffset -= Math.round(this.orbitYawOffset / (Math.PI * 2)) * (Math.PI * 2);
       this.orbitYawOffset += (0.0 - this.orbitYawOffset) * (1 - Math.exp(-dt * 2.2));
     }
@@ -681,10 +712,13 @@ class CameraSystem {
     // heard from inside (audio-sources.js: no electric car's warning hum from the driver's seat)
     this.controllerManager.viewInside = this.activePresetId === 'pov';
 
-    if (this.updateOverride(dt)) return;
-    if (this.updateJumpCam(entity, dt)) return;
-    if (this.updateFlyover(dt)) return;
-    if (this.updateSwingCam(entity, dt)) return;
+    // (the view leans with the aircraft only from its cockpit: upright for everything else)
+    this.camera.up.set(0, 1, 0);
+    this.setCockpit(this.activePresetId === 'pov' && entity.apache?.root.visible ? entity.apache : null);
+    if (this.updateOverride(dt) || this.updateJumpCam(entity, dt) || this.updateFlyover(dt) || this.updateSwingCam(entity, dt)) {
+      this.setCockpit(null);
+      return;
+    }
 
     switch (this.activePresetId) {
       case 'chase': {
@@ -744,6 +778,24 @@ class CameraSystem {
       }
 
       case 'pov': {
+        // the head turned (the drag or the right stick) and tipped up or down (level at POV_LEVEL)
+        const headPitch = POV_LEVEL - this.orbitPitchOffset;
+        const cp = Math.cos(headPitch), sp = Math.sin(headPitch);
+        // In a helicopter or the plane: the eye in its seat, carried with the aircraft as it pitches, rolls and bobs,
+        // the head turned in the cockpit, and the horizon leaning as the aircraft banks (upright for a player who asks
+        // for reduced motion)
+        if (entity.type === 'helicopter' && entity.tiltPivot) {
+          const pivot = entity.tiltPivot;
+          pivot.updateWorldMatrix(true, false);
+          const [ex, ey, ez] = entity.povEye ?? HELI_EYE;
+          desiredPos.set(ex, ey, ez).applyMatrix4(pivot.matrixWorld);
+          const yaw = this.orbitYawOffset + back;
+          _m4.extractRotation(pivot.matrixWorld);
+          _dir.set(Math.sin(yaw) * cp, sp, Math.cos(yaw) * cp).applyMatrix4(_m4);
+          desiredLook.copy(desiredPos).addScaledVector(_dir, 40);
+          if (!reducedMotion?.matches) this.camera.up.copy(_up.set(0, 1, 0).applyMatrix4(_m4));
+          break;
+        }
         let fwdOffset = 0.35;
         let eyeY = 1.68;
         if (entity.type === 'car') {
@@ -752,9 +804,6 @@ class CameraSystem {
         } else if (entity.type === 'cyclist') {
           fwdOffset = 0.35;
           eyeY = 1.55;
-        } else if (entity.type === 'helicopter') {
-          fwdOffset = 1.65;
-          eyeY = 1.65;
         } else if (entity.type === 'kayak') {
           // (a canoe's paddler sits at its stern, a rowboat's rower faces back: the eye just behind their head)
           fwdOffset = entity.pov ? entity.pov.z : entity.boat === 'motorboat' ? -0.25 : -0.05;
@@ -767,9 +816,9 @@ class CameraSystem {
           entity.position.z + Math.cos(entity.heading) * fwdOffset
         );
         desiredLook.set(
-          entity.position.x + Math.sin(totalYaw) * 40.0,
-          entity.position.y + eyeY + Math.sin(-this.orbitPitchOffset) * 18.0 + 1.5,
-          entity.position.z + Math.cos(totalYaw) * 40.0
+          desiredPos.x + Math.sin(totalYaw) * cp * 40.0,
+          desiredPos.y + sp * 40.0,
+          desiredPos.z + Math.cos(totalYaw) * cp * 40.0
         );
         break;
       }

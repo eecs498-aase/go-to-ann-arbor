@@ -53,7 +53,20 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   drag), ] and [ burst (10/20/50/100) or salvo (1/2/4/8), P the laser designator, U radar mode, Z next radar target,
   \ loadout (landed); no pad or touch controls yet.
   Landing and sitting still 3 s rearms. Gun, rocket and explosion sounds are synthesized (audio-events.js `gunShot`,
-  `rocketMotor`, `explosionBoom`).
+  `rocketMotor`, `explosionBoom`). The first-person view (8) in the Apache is its cockpit: the eye in the pilot's back
+  seat (`APACHE.eye`, as the entity's `povEye`), carried with the tilt pivot as it pitches, rolls and bobs, the head
+  turned and tipped in the aircraft's frame and the horizon leaning with the bank (upright for reduced motion); the
+  canopies seen through from inside but for their frames and the cockpits drawn (tubs, the pilot's panel and two
+  screens, the gunner ahead: `setInside`, only from that view), the near plane brought in to 0.2 m; the head looks
+  down about 26° there, and the view doesn't swing back ahead on its own while the weapons are up. The H145 and the
+  plane ride their tilt pivots the same way from their old eye points. Every first-person view tips with real angles
+  now (`PITCH_RANGE`, level at `POV_LEVEL`), further up and down than the chase view.
+- **The keys card** (key-card.js, on the left under the place name): the keys for the way the player travels now (on
+  foot, car, train, bike, helicopter, plane, kayak, motorboat, golf, fishing, a swing), F's words, the views and H;
+  with the Apache's weapons up its weapons' and radar's keys too, each with what it's set to now (weapon, burst or
+  salvo, laser, loadout, radar mode). / or a click on its title folds it, remembered (localStorage `keyCardOpen`);
+  while it's open the hint bar along the bottom stands aside. Not with a controller, on a touch screen, below 760 by
+  520 px, or in clean view. Rebuilt only when what it shows changes (main.js calls `update` each frame).
 - **Cameras**: V (Shift-V back): chase, action, first person and scenic ones (`diag`, `mainStreet`, `stateLiberty`,
   `burtonTower`, `burtonTop`, `bigHouse`, `arbRiver` in `cameras.js`). Looking back (X or the left stick's click,
   held: `keys.lookBack`) turns the chase, action and first-person views to see behind at once, and back as it's let go.

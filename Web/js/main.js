@@ -122,6 +122,7 @@ import { createExplosions } from './explosions.js';
 import { createApacheWeapons } from './apache-weapons.js';
 import { createApacheRadar } from './apache-radar.js';
 import { createApacheHud } from './apache-hud.js';
+import { createKeyCard } from './key-card.js';
 
 // the code and its data in (index.html says so on the loading screen when they don't come)
 window.cityCodeLoaded = true;
@@ -1268,6 +1269,8 @@ async function initApp() {
     camera: () => (['chase', 'action', 'pov'].includes(cameraSystem.activePresetId) ? cameraSystem.camera : null),
     enabled: () => !split.drawn && !mapSystem.isFullMapOpen, radar: apacheRadar });
   const apacheHud = createApacheHud();
+  // the keys card on the left (key-card.js): this way of travelling's keys, the Apache's with what each is set to
+  const keyCard = createKeyCard(document.getElementById('hud-key-card'));
   // a cone, drum or barricade the player runs into: a knock, a bang (road-work.js)
   roadWork.onHit = (it, speed, who) => {
     audioSystem.cue(it.kind === 'cone' ? 'thud' : 'crash', { x: it.x, y: it.g, z: it.z }, Math.min(1, (it.kind === 'cone' ? 0.25 : 0.4) + speed * 0.02));
@@ -1778,14 +1781,20 @@ async function initApp() {
   }
 
   // Keys in the city's own keycaps; a controller's buttons as the runtime draws them for that controller.
-  function renderControlHints(mode, on = input()) {
-    if (!elControlsHint) return;
+  // the way of travelling the keys are for: the mode, or what the player does in it (the plane, the motorboat, a
+  // train's cab, a round of golf, fishing, a swing)
+  function hintMode(mode) {
     if (mode === 'helicopter' && controllerManager.entities.helicopter.craft === 'plane') mode = 'plane';
     if (mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat') mode = 'motorboat';
     if (mode === 'car' && controllerManager.entities.car.train) mode = 'train';
     if (mode === 'person' && golf.active) mode = 'golf';
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
+    return mode;
+  }
+  function renderControlHints(mode, on = input()) {
+    if (!elControlsHint) return;
+    mode = hintMode(mode);
     const pad = on.kind === 'controller';
     const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
       const item = document.createElement('span');
@@ -3058,6 +3067,9 @@ async function initApp() {
       case 'KeyL':
         toggleSiren();
         break;
+      case 'Slash':
+        keyCard.toggle();
+        break;
     }
   });
 
@@ -3579,7 +3591,13 @@ async function initApp() {
     // the Apache's weapons aim along the view just set, then their rounds and explosions move on (design.md P1)
     apacheWeapons.update(dt);
     explosions.update(dt, cameraSystem.camera);
-    apacheHud.draw(apacheWeapons.readout(), !document.body.classList.contains('hud-minimized'), cameraSystem.camera);
+    const apacheNow = apacheWeapons.readout();
+    apacheHud.draw(apacheNow, !document.body.classList.contains('hud-minimized'), cameraSystem.camera);
+    {
+      const mode = controllerManager.activeMode;
+      keyCard.update({ mode: hintMode(mode), camera: cameraSystem.activePresetId, apache: apacheNow.armed ? apacheNow : null,
+        getOut: mode === 'person' ? getInWords : jumpOut ? 'Jump out' : 'Get out' });
+    }
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);

@@ -23,7 +23,7 @@ import { TIER, XBOX } from './device-tier.js';
 // (as the H145's skids are), the main rotor's hub over the origin.
 
 const LOW = TIER.name === 'phone' || TIER.name === 'slow' || XBOX;
-const P = { PAINT: 0, GLASS: 1, DARK: 2, METAL: 3, TYRE: 4, RADOME: 5, STORE: 6 };
+const P = { PAINT: 0, GLASS: 1, DARK: 2, METAL: 3, TYRE: 4, RADOME: 5, STORE: 6, SCREEN: 7 };
 
 // the figures other code needs (design.md 3.1, 3.4): the hub and the radome's heights, the rotors, the wheels' contact
 // points [across, along] for landing (controllers.js helicopterFloor), the rotor's reach for flying into things, the
@@ -32,6 +32,8 @@ const APACHE = {
   hub: [0, 3.9, 0],
   tailHub: [0.26, 3.35, -9.05],
   contacts: [[0, 0], [-1.05, 1.75], [1.05, 1.75], [0, -8.35], [0, -4.2]],
+  // the pilot's eye in the back seat, for the cockpit view (cameras.js)
+  eye: [0, 2.7, 1.7],
   contactReach: 9,
   rotorRadius: 6,
   exitSide: 3.2,
@@ -102,14 +104,6 @@ function buildAirframeGeometry() {
   parts.push(part(new LoftGeometry(stations.map(([z, hw, b, t]) => boxy(z, hw, b, t)), { capStart: true, capEnd: true }), P.PAINT));
 
 
-  // 2. The canopies: the gunner's low in front, the pilot's stepped up behind, flat plates
-  parts.push(part(new LoftGeometry([
-    pane(4.78, 0.30, 1.56, 1.66, 0.18), pane(4.30, 0.47, 1.76, 2.17, 0.30), pane(3.05, 0.52, 1.82, 2.24, 0.32), pane(2.88, 0.52, 1.82, 2.22, 0.32)
-  ], { capStart: true, capEnd: true }), P.GLASS));
-  parts.push(part(new LoftGeometry([
-    pane(2.97, 0.42, 2.20, 2.30, 0.24), pane(2.55, 0.53, 2.26, 2.80, 0.32), pane(1.40, 0.55, 2.30, 2.84, 0.32), pane(1.02, 0.52, 2.40, 2.64, 0.30)
-  ], { capStart: true, capEnd: true }), P.GLASS));
-
   // 3. The TADS turret on the nose, its two sensor "ears" and their windows; the PNVS over it
   parts.push(part(new THREE.SphereGeometry(0.38, 14, 10).scale(1, 0.95, 1.05).translate(0, 1.05, 5.25), P.PAINT));
   for (const sx of [-1, 1]) {
@@ -169,6 +163,39 @@ function buildAirframeGeometry() {
     parts.push(box(0.02, 0.22, 0.1, 0, 2.34, -6.8, P.DARK));
   }
   return mergeGeometries(parts);
+}
+
+// The canopies, a mesh of their own (seen through from the cockpit view: attachApache setInside): the gunner's low in
+// front, the pilot's stepped up behind, flat plates
+function buildCanopyGeometry() {
+  return mergeGeometries([
+    part(new LoftGeometry([
+      pane(4.78, 0.30, 1.56, 1.66, 0.18), pane(4.30, 0.47, 1.76, 2.17, 0.30), pane(3.05, 0.52, 1.82, 2.24, 0.32), pane(2.88, 0.52, 1.82, 2.22, 0.32)
+    ], { capStart: true, capEnd: true }), P.GLASS),
+    part(new LoftGeometry([
+      pane(2.97, 0.42, 2.20, 2.30, 0.24), pane(2.55, 0.53, 2.26, 2.80, 0.32), pane(1.40, 0.55, 2.30, 2.84, 0.32), pane(1.02, 0.52, 2.40, 2.64, 0.30)
+    ], { capStart: true, capEnd: true }), P.GLASS)
+  ]);
+}
+
+// What the pilot sees of the cockpits from the back seat (only drawn in the cockpit view): both tubs dark inside, the
+// pilot's instrument panel tipped up toward them with its two display screens, and ahead and below, low in the front
+// cockpit, the gunner's seat back, shoulders and helmet
+function buildCockpitGeometry() {
+  const tipped = (w, h, d, x, y, z, id) => part(new THREE.BoxGeometry(w, h, d).rotateX(-0.3).translate(x, y, z), id);
+  return mergeGeometries([
+    // the tubs, just over the fuselage's top under each canopy
+    box(0.98, 0.04, 1.45, 0, 2.36, 2.15, P.DARK),
+    box(0.9, 0.04, 1.35, 0, 1.86, 3.65, P.DARK),
+    // the panel and its displays
+    tipped(0.8, 0.03, 0.22, 0, 2.39, 2.52, P.DARK),
+    tipped(0.17, 0.012, 0.12, 0.19, 2.408, 2.515, P.SCREEN),
+    tipped(0.17, 0.012, 0.12, -0.19, 2.408, 2.515, P.SCREEN),
+    // the gunner
+    box(0.5, 0.3, 0.08, 0, 1.97, 3.12, P.DARK),
+    box(0.42, 0.1, 0.2, 0, 1.98, 3.26, P.STORE),
+    part(new THREE.SphereGeometry(0.12, 12, 8).scale(1, 1.05, 1.1).translate(0, 2.09, 3.3), P.RADOME)
+  ]);
 }
 
 // The M230 in its chin turret: turned by `aimGun` (its pivot under the gunner's seat)
@@ -269,19 +296,32 @@ function createApacheMaterial() {
   const painted = mix(paint, color(0x0b0b09), letters);
 
   // the canopies: dark tinted flat glass in drab frames (the frame bars across, the roof's spine and the sills)
-  const bars = max(max(smoothstep(0.035, 0.02, abs(p.z.sub(4.3))), smoothstep(0.035, 0.02, abs(p.z.sub(2.55)))),
-    max(smoothstep(0.03, 0.015, abs(p.x)), smoothstep(0.04, 0.02, abs(p.z.sub(3.6)).mul(step(1.95, p.y)))));
+  const arches = max(max(smoothstep(0.035, 0.02, abs(p.z.sub(4.3))), smoothstep(0.035, 0.02, abs(p.z.sub(2.55)))),
+    smoothstep(0.04, 0.02, abs(p.z.sub(3.6)).mul(step(1.95, p.y))));
+  const spine = smoothstep(0.03, 0.015, abs(p.x));
   const sill = max(smoothstep(1.86, 1.84, p.y).mul(step(2.9, p.z)), smoothstep(2.34, 2.32, p.y).mul(step(p.z, 2.95)));
-  const frame = clamp(max(bars, sill), 0, 1);
+  const frame = clamp(max(max(arches, spine), sill), 0, 1);
   const glass = mix(mix(color(0x0e1719), color(0x1d2c2e), clamp(n.y.mul(0.5).add(0.5), 0, 1)), drab, frame);
 
   const radome = drab.mul(1.12);
   const store = color(0x41432f);
-  const col = mix(mix(mix(mix(mix(mix(painted, glass, isGlass), color(0x101211), isDark), color(0x2c2e2a), isMetal), color(0x161616), isTyre), radome, isRadome), store, isStore);
+  // (the cockpit's displays: dim green, lit from within)
+  const isScreen = is(P.SCREEN);
+  const col = mix(mix(mix(mix(mix(mix(mix(painted, glass, isGlass), color(0x101211), isDark), color(0x2c2e2a), isMetal), color(0x161616), isTyre), radome, isRadome), store, isStore), color(0x050a06), isScreen);
   mat.colorNode = col;
+  mat.emissiveNode = color(0x1d6b2e).mul(isScreen).mul(0.35);
   const glassFace = isGlass.mul(float(1).sub(frame));
   mat.roughnessNode = mix(mix(mix(float(0.86), float(0.5), isMetal), float(0.95), isTyre), float(0.07), glassFace);
   mat.metalnessNode = mix(mix(float(0.0), float(0.55), isMetal), float(0.5), glassFace);
+  // The canopies seen from inside (the cockpit view): the frames as they are but the roof's spine (a hand's width over
+  // the pilot's head, it would split the view), the panes nearly clear, a faint tint and their gloss left on them
+  const bare = clamp(max(arches, sill), 0, 1);
+  const inside = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false });
+  inside.colorNode = mix(mix(color(0x0e1719), color(0x1d2c2e), clamp(n.y.mul(0.5).add(0.5), 0, 1)), drab, bare);
+  inside.opacityNode = mix(float(0.1), float(1), bare);
+  inside.roughnessNode = mix(float(0.1), float(0.86), bare);
+  inside.metalnessNode = mix(float(0.4), float(0), bare);
+  mat.userData.inside = inside;
   _mat = mat;
   return mat;
 }
@@ -311,6 +351,14 @@ function attachApache(tiltPivot, stations = []) {
   body.castShadow = true;
   body.receiveShadow = true;
   root.add(body);
+  // the canopies (no shadow cast: glass) and the cockpits inside them, drawn only from the cockpit view
+  const canopy = new THREE.Mesh(buildCanopyGeometry(), mat);
+  canopy.receiveShadow = true;
+  root.add(canopy);
+  const cockpit = new THREE.Mesh(buildCockpitGeometry(), mat);
+  cockpit.receiveShadow = true;
+  cockpit.visible = false;
+  root.add(cockpit);
 
   const gun = new THREE.Mesh(buildGunGeometry(), mat);
   gun.position.set(...GUN_PIVOT);
@@ -346,6 +394,11 @@ function attachApache(tiltPivot, stations = []) {
   let storesKey = '';
   return {
     root, gun, mainRotorPivot, tailRotorPivot, mainRotorDisc, tailRotorDisc,
+    // the view from the pilot's seat (cameras.js) on or off: the canopies seen through, the cockpits drawn
+    setInside(on) {
+      canopy.material = on ? mat.userData.inside : mat;
+      cockpit.visible = on;
+    },
     // the stores the loadout's stations carry now (apache-weapons.js: a new loadout, missiles gone off the rails)
     setLoadout(loadout) {
       const key = loadout.stations.map((s) => `${s.store}${s.left}`).join(',');
@@ -379,10 +432,10 @@ function fitCraft(h, kind) {
   h.tailRotorDisc = from.tailRotorDisc;
   if (apache) {
     Object.assign(h, { contacts: APACHE.contacts, contactReach: APACHE.contactReach, rotorRadius: APACHE.rotorRadius, exitSide: APACHE.exitSide, exitEnd: APACHE.exitEnd,
-      chaseDistance: APACHE.chaseDistance, chaseHeight: APACHE.chaseHeight, label: 'Apache' });
+      chaseDistance: APACHE.chaseDistance, chaseHeight: APACHE.chaseHeight, label: 'Apache', povEye: APACHE.eye });
     h.cameraTargetOffset?.set(0, APACHE.cameraTarget, 0);
   } else {
-    for (const k of ['contacts', 'contactReach', 'rotorRadius', 'exitSide', 'exitEnd']) delete h[k];
+    for (const k of ['contacts', 'contactReach', 'rotorRadius', 'exitSide', 'exitEnd', 'povEye']) delete h[k];
     h.cameraTargetOffset?.set(0, 1.55, 0);
   }
 }

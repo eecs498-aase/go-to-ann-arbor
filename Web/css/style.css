@@ -1829,3 +1829,86 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* ------------------------------------------------------------------------------------------------------------------
+   Left: the keys card (key-card.js): the current way of travelling's keys, the Apache's weapons and radar with what
+   each is set to, the views; folded to its title with /. Not with a controller or on a touch screen, nor where the
+   window is too small to spare the room
+   ------------------------------------------------------------------------------------------------------------------ */
+.hud-keys {
+  left: max(var(--edge), env(safe-area-inset-left));
+  top: calc(max(var(--edge), env(safe-area-inset-top)) + 40px);
+}
+html.mac-window .hud-keys { top: 98px; }
+body.hud-minimized .hud-keys { transform: translateX(-10px); }
+/* (clear of the minimap under it: its 180 px, the gaps, the place name over it) */
+.key-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 244px;
+  max-height: calc(100vh - 300px);
+  overflow-y: auto;
+  padding: 8px 10px 10px;
+  font-size: 11.5px;
+  color: var(--text);
+  scrollbar-width: thin;
+}
+.key-card.folded { width: auto; padding: 4px 6px; }
+.key-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  text-align: left;
+}
+.key-card section { margin-top: 4px; }
+.key-card h3 {
+  margin: 0 0 1px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.key-card-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+}
+.key-card-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-width: 64px;
+  color: var(--text-3);
+}
+.key-card-does { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.key-card-now {
+  flex: none;
+  max-width: 82px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: #b8f5a0;
+}
+.key-card kbd.key-card-mouse { font-weight: 550; font-style: italic; }
+body[data-input="controller"] .hud-keys,
+body.touch-enabled .hud-keys { display: none; }
+/* (the hint bar names some of the same keys: it stands aside while the card is open, holding its place) */
+body.key-card-open:not([data-input="controller"]):not(.touch-enabled) .controls-hint { visibility: hidden; }
+@media (max-width: 760px), (max-height: 520px) {
+  .hud-keys { display: none; }
+  body.key-card-open .controls-hint { visibility: visible; }
+}
