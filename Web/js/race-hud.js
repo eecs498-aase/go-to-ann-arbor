@@ -19,26 +19,43 @@ export class RaceHud {
     row.append(this.yes, this.no);
     p.append(this.title, this.ask, row);
     document.body.appendChild(p);
-    // the race's own readout (design §8.2; plain text for now, the underground look is step 9): lap, time, speed, checkpoint.
-    // Each text is written only when it changes
+    // the race's own readout (design §8.2, the underground look of §8.1): lap and last lap top left; time, split and the guide
+    // arrow top centre; best and medal top right; speedo, speed bar and nitrous bottom right. Each text is written only when it
+    // changes, and the bars move by `transform` alone, so a frame of it lays nothing out
     const r = this.root = el('div'); r.id = 'race-hud';
-    this.lapEl = el('div', 'race-lap'); this.timeEl = el('div', 'race-time'); this.speedEl = el('div', 'race-speed'); this.cpEl = el('div', 'race-cp');
+    const panel = (cls, ...kids) => { const d = el('div', `rh-panel ${cls}`); d.append(...kids); return d; };
+    this.lapEl = el('div', 'race-lap'); this.lastEl = el('div', 'race-last');
+    this.timeEl = el('div', 'race-time'); this.splitEl = el('div', 'race-split');
+    this.bestEl = el('div', 'race-best'); this.medalEl = el('div', 'race-medal');
+    this.cpEl = el('div', 'race-cp');
+    this.speedEl = el('div', 'race-speed'); const unit = el('div', 'race-unit', 'MPH');
+    const bar = (cls) => { const b = el('div', `race-seg ${cls}`); const f = el('i'); b.append(f); return [b, f]; };
+    [this.spdBar, this.spdFill] = bar('spd'); [this.nosBar, this.nosFill] = bar('nos');
+    const nosTag = el('div', 'race-nostag', 'NOS');
     // the guide arrow (design §7.2): one SVG chevron turned to the next gate, the metres under it, a small turn marker for the
     // gate after, and a banner (WRONG WAY, MISSED CHECKPOINT, OFF ROUTE) under that. All pure DOM; each value written only on change
     const gd = this.guide = el('div', 'race-guide');
     gd.innerHTML = '<div class="race-turn"></div><svg class="race-chev" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><path d="M6 46 L32 12 L58 46 L45 46 L32 29 L19 46 Z" fill="currentColor" stroke="#000" stroke-opacity=".5" stroke-width="2" stroke-linejoin="round"/></svg>';
     this.chev = gd.querySelector('.race-chev'); this.turnEl = gd.querySelector('.race-turn');
     this.distEl = el('div', 'race-dist'); this.bannerEl = el('div', 'race-banner');
-    gd.append(this.distEl, this.bannerEl);
-    // where the next gate is when it is off the screen: a marker on the screen's edge
+    gd.append(this.distEl, this.cpEl, this.bannerEl);
+    const tc = el('div', 'rh-tc'); tc.append(panel('rh-time', this.timeEl, this.splitEl), gd);
+    // the big banner in the middle: 3 · 2 · 1 · GO, LAP 2, FINAL LAP, FINISH (slam)
+    this.slamEl = el('div', 'race-slam'); this.slamTxt = el('span'); this.slamEl.append(this.slamTxt);
+    this.slamAnim = null;
     this.edge = el('div'); this.edge.id = 'race-edge';
     document.body.appendChild(this.edge);
     // Reset to the last checkpoint (R / hold Y) as a button too, for touch
     this.resetBtn = el('button', 'race-reset', 'RESET  (R)'); this.resetBtn.type = 'button';
     this.resetBtn.addEventListener('click', () => this.onReset?.());
-    r.append(this.lapEl, this.timeEl, this.cpEl, gd, this.speedEl, this.resetBtn);
+    r.append(
+      panel('rh-tl', this.lapEl, this.lastEl), tc, panel('rh-tr', this.bestEl, this.medalEl),
+      panel('rh-br', el('div', 'race-spdrow', ''), this.spdBar, el('div', 'race-nosrow', ''), this.nosBar), this.slamEl, this.resetBtn);
+    const sr = r.querySelector('.race-spdrow'); sr.append(this.speedEl, unit);
+    r.querySelector('.race-nosrow').append(nosTag);
     document.body.appendChild(r);
-    this.shown = { lap: '', time: '', speed: '', cp: '', deg: 999, dist: '', col: '', turn: '', banner: '', guide: false, ex: -999, ey: -999, edge: false };
+    this.shown = { lap: '', last: '', time: '', split: '', best: '', medal: '', speed: '', cp: '', deg: 999, dist: '', col: '', turn: '', banner: '', guide: false, ex: -999, ey: -999, edge: false, spd: -1, nos: -1, nosOn: false };
+    this.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     // the black the screen fades through when a race is entered or left (the swaps happen behind it)
     this.black = el('div'); this.black.id = 'race-fade';
     document.body.appendChild(this.black);
@@ -178,7 +195,7 @@ export class RaceHud {
   // the readout on or off
   showRace(on) {
     this.root.classList.toggle('show', on);
-    if (!on) { const s = this.shown; s.lap = s.time = s.speed = s.cp = s.dist = s.col = s.turn = s.banner = ''; s.deg = 999; this.showGuide(false); }
+    if (!on) { const s = this.shown; s.lap = s.last = s.time = s.split = s.best = s.medal = s.speed = s.cp = s.dist = s.col = s.turn = s.banner = ''; s.deg = 999; s.spd = s.nos = -1; this.slamAnim?.cancel(); this.slamAnim = null; this.slamEl.classList.remove('show'); this.root.classList.remove('nos-on'); s.nosOn = false; this.showGuide(false); }
   }
 
   // the guide arrow: on while racing. `deg` is the turn from straight ahead to the next gate (+ left), `m` the metres to it,
@@ -210,10 +227,49 @@ export class RaceHud {
     if (lapT !== s.lap) this.lapEl.textContent = s.lap = lapT;
     const cs = Math.floor(ms / 10), timeT = clock(cs);
     if (timeT !== s.time) this.timeEl.textContent = s.time = timeT;
-    const spT = `${mph} MPH`;
+    const spT = String(mph);
     if (spT !== s.speed) this.speedEl.textContent = s.speed = spT;
     const cpT = `CHECKPOINT ${cp}/${cps}`;
     if (cpT !== s.cp) this.cpEl.textContent = s.cp = cpT;
+    // the speed bar: 14 steps up to 160 mph, moved by transform
+    const q = Math.min(28, Math.round(mph / 160 * 28));
+    if (q !== s.spd) { s.spd = q; this.spdFill.style.transform = `scaleX(${(q / 28).toFixed(3)})`; }
+  }
+  // the nitrous bottle (0..1) and whether it is open
+  setNos(left, on) {
+    const s = this.shown, q = Math.round(left * 28);
+    if (q !== s.nos) { s.nos = q; this.nosFill.style.transform = `scaleX(${(q / 28).toFixed(3)})`; }
+    if (on !== s.nosOn) { s.nosOn = on; this.root.classList.toggle('nos-on', on); }
+  }
+  // the last lap's time (ms), or null for none yet
+  setLast(ms) {
+    const t = ms == null ? '' : `LAST ${clock(Math.floor(ms / 10))}`;
+    if (t !== this.shown.last) this.lastEl.textContent = this.shown.last = t;
+  }
+  // the personal best (ms or null) and its medal ('' for none): step 15 feeds these
+  setBest(ms, medal) {
+    const s = this.shown, t = `BEST ${ms == null ? '--:--.--' : clock(Math.floor(ms / 10))}`;
+    if (t !== s.best) this.bestEl.textContent = s.best = t;
+    const m = medal ? medal.toUpperCase() : '';
+    if (m !== s.medal) { this.medalEl.textContent = s.medal = m; this.medalEl.dataset.medal = m.toLowerCase(); }
+  }
+  // the split against the best at a checkpoint (ms, + slower / - faster), or null for none
+  setSplit(ms) {
+    const s = this.shown, t = ms == null ? '' : `${ms > 0 ? '+' : '-'}${(Math.abs(ms) / 1000).toFixed(2)}`;
+    if (t !== s.split) { this.splitEl.textContent = s.split = t; this.splitEl.dataset.dir = ms == null ? '' : ms > 0 ? 'slow' : 'fast'; }
+  }
+  // a banner slams in from the side and fades (Web Animations: transform and opacity only, so no layout); `tone` is
+  // cyan | maize | red | white. Under reduced motion it only fades
+  slam(text, tone = 'white', secs = 1.2, pop = false) {
+    const e = this.slamEl;
+    this.slamAnim?.cancel();
+    this.slamTxt.textContent = text; e.dataset.tone = tone; e.classList.add('show');
+    const calm = this.reduced?.matches, ms = secs * 1000;
+    const kf = calm ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }]
+      : pop ? [{ opacity: 0, transform: 'scale(2.2)' }, { opacity: 1, transform: 'scale(1)', offset: 0.18 }, { opacity: 1, transform: 'scale(1)', offset: 0.7 }, { opacity: 0, transform: 'scale(0.9)' }]
+        : [{ opacity: 0, transform: 'translateX(-70vw)' }, { opacity: 1, transform: 'translateX(0)', offset: 0.14 }, { opacity: 1, transform: 'translateX(2vw)', offset: 0.8 }, { opacity: 0, transform: 'translateX(14vw)' }];
+    const a = this.slamAnim = e.animate(kf, { duration: ms, easing: 'ease-out', fill: 'both' });
+    a.onfinish = () => { if (this.slamAnim === a) { e.classList.remove('show'); this.slamAnim = null; } };
   }
 
   // to black (on = true) or back; `now` skips the fade

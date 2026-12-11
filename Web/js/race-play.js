@@ -163,15 +163,15 @@ export class RacePlay {
   countdown(dt) {
     this.count -= dt;
     const n = Math.ceil(this.count);
-    if (n !== this.shownCount && n > 0) { this.shownCount = n; this.notice(String(n), 1); }
+    if (n !== this.shownCount && n > 0) { this.shownCount = n; this.hud.slam(String(n), 'cyan', 0.9, true); }
     if (this.count <= 0) {
       this.cm.raceHold = false;
       this.state = 'racing';
       this.t0 = this.lapStart = performance.now();
-      this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hasPrev = false;
+      this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hud.setLast(null); this.hasPrev = false;
       this.arrow = 0; this.wrongT = 0; this.offT = 0; this.missedT = 0; this.holdY = 0;
       this.fx.showGates(0, 1 < this.g.n ? 1 : -1, RACE_DEV.debug);
-      this.notice('GO!', 1);
+      this.hud.slam('GO!', 'maize', 1, true);
       log(`[race] GO: ${this.track.name}, ${this.lapsOf(this.track)} laps, ${this.g.n} gates a lap`);
     }
   }
@@ -186,7 +186,7 @@ export class RacePlay {
       if (t >= 0) this.passed(i, performance.now() - (1 - t) * dt * 1000);
       else for (let j = i + 1; j < g.n && j <= i + 2; j++) {
         // a later gate crossed first: the lap doesn't count it, the arrow keeps on the one missed (design §13)
-        if (crossesGate(g, j, this.px, this.pz, x, z) >= 0) { if (this.missedT <= 0) this.notice('MISSED CHECKPOINT', 2); this.missedT = 3; break; }
+        if (crossesGate(g, j, this.px, this.pz, x, z) >= 0) { if (this.missedT <= 0) this.hud.slam('MISSED CHECKPOINT', 'red', 1.6); this.missedT = 3; break; }
       }
     }
     this.px = x; this.pz = z; this.hasPrev = true;
@@ -198,19 +198,19 @@ export class RacePlay {
     this.missedT = 0;
     if (i < g.n - 1) { this.next = i + 1; this.fx.showGates(this.next, this.next + 1 < g.n ? this.next + 1 : this.lap < laps ? 0 : -1, RACE_DEV.debug); return; }
     // the finish gate: the lap is done
-    this.lapTimes.push(at - this.lapStart);
+    this.lapTimes.push(at - this.lapStart); this.hud.setLast(at - this.lapStart);
     this.lapStart = at;
     if (this.lap >= laps) {
       this.tEnd = at;
       this.state = 'finished'; this.t = 0;
       this.fx.showGates(-1, -1, RACE_DEV.debug);
       log(`[race] FINISH ${((at - this.t0) / 1000).toFixed(2)} s, laps ${this.lapTimes.map((l) => (l / 1000).toFixed(2)).join(' ')}`);
-      this.notice('FINISH', 3);
+      this.hud.slam('FINISH', 'maize', 2.6);
       return;
     }
     this.lap++; this.next = 0;
     this.fx.showGates(0, g.n > 1 ? 1 : -1, RACE_DEV.debug);
-    this.notice(`LAP ${this.lap}`, 1.5);
+    this.hud.slam(this.lap >= laps ? 'FINAL LAP' : `LAP ${this.lap}`, this.lap >= laps ? 'red' : 'cyan', 1.5);
   }
 
   // racing, each frame: the arrow to the next gate, WRONG WAY, the off-screen marker, the reset from the pad (hold Y)
@@ -283,7 +283,7 @@ export class RacePlay {
     car.speed = 0; car.vx = car.vz = 0;
     this.t0 -= PENALTY; this.lapStart -= PENALTY; // (2 s on the lap and on the race)
     this.hasPrev = false; this.arrow = 0; this.wrongT = 0; this.offT = 0; this.missedT = 0;
-    this.notice('RESET  +2 s', 1.5);
+    this.hud.slam('RESET  +2 s', 'red', 1.2);
   }
 
   // the readout, at most 30 times a second (and only the texts that changed are written: race-hud.js)
@@ -295,6 +295,8 @@ export class RacePlay {
     const car = this.cm.entities.car, finished = this.state === 'finished';
     this.hud.setRace(finished ? this.lapsOf(this.track) : this.lap, this.lapsOf(this.track), ms, Math.round(Math.abs(car.speed) * 2.237),
       finished ? this.g.n : this.next, this.g.n);
+    this.hud.setNos(car.nos ? car.nos.left : 0, !!(car.nos && car.nos.on > 0.5));
+    this.hud.setBest(null, '');
   }
 
   // Restart: the car back on the line at rest with a full bottle, the gates and the clock reset, and 3-2-1 again. The race
@@ -308,7 +310,7 @@ export class RacePlay {
     car.speed = 0;
     if (car.nos) car.nos.left = 1;
     this.cm.raceHold = true;
-    this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hasPrev = false; this.tEnd = this.t0;
+    this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hud.setLast(null); this.hasPrev = false; this.tEnd = this.t0;
     this.fx.showGates(-1, -1, RACE_DEV.debug);
     this.state = 'grid'; this.t = 0;
     this.count = 3.99; this.shownCount = -1;
