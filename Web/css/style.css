@@ -100,8 +100,59 @@ button {
 
 .combat-meter progress { width: 100%; height: 8px; accent-color: var(--ok); }
 .combat-opponent progress { accent-color: var(--bad); }
+#combat-charge { color: var(--taxi); }
+#combat-charge progress { accent-color: var(--taxi); }
 #combat-pending { padding-top: 4px; font-size: 12px; color: var(--text-2); }
+#combat-trial { padding-bottom: 5px; color: var(--taxi); font-weight: 700; }
+#combat-stick { padding-bottom: 5px; color: var(--text-2); font-size: 11px; line-height: 1.55; }
+#combat-strength { padding-bottom: 4px; color: #dcc4ff; font-size: 12px; font-weight: 650; }
+#diag-shrine-prompt {
+  position: fixed;
+  bottom: 21%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-ctl);
+  background: var(--glass-strong);
+  white-space: nowrap;
+}
+#diag-shrine-prompt[hidden] { display: none; }
 .combat-hud[hidden], .combat-meter[hidden], #combat-knockout[hidden] { display: none; }
+
+#combat-damage {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+#combat-damage::before, #combat-damage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+#combat-damage::before {
+  background: radial-gradient(ellipse at center, #a91e364d, #a91e3673 65%, #a91e36);
+  opacity: var(--low-health-opacity, 0);
+  transition: opacity 0.25s ease-out;
+}
+
+#combat-damage::after {
+  background: radial-gradient(ellipse at center, #f46b701f 20%, #ef525c75 65%, #e53850);
+  opacity: 0;
+}
+
+#combat-damage.flash::after { animation: combat-impact 0.38s ease-out; }
+
+@keyframes combat-impact {
+  0%, 100% { opacity: 0; }
+  16% { opacity: min(var(--impact-opacity), var(--impact-cap, 1)); }
+}
 
 #combat-rating {
   position: fixed;
@@ -116,9 +167,9 @@ button {
 }
 
 #combat-rating.flash { animation: combat-rating 0.58s var(--ease-out); }
-#combat-rating[data-level="0"], #combat-rating[data-level="1"] { color: var(--text-2); }
-#combat-rating[data-level="3"], #combat-rating[data-level="4"] { color: var(--taxi); }
-#combat-rating[data-level="4"].flash { animation: combat-boom 0.9s var(--ease-out); }
+#combat-rating:is([data-level="0"], [data-level="1"], [data-level="2"]) { color: var(--text-2); }
+#combat-rating:is([data-level="4"], [data-level="5"], [data-level="6"]) { color: var(--taxi); }
+#combat-rating[data-level="6"].flash { animation: combat-boom 0.9s var(--ease-out); }
 
 @keyframes combat-rating {
   0% { opacity: 0; transform: translateY(6px) scale(0.86); }
@@ -160,7 +211,8 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #combat-rating.flash, #combat-rating[data-level="4"].flash { animation-name: combat-feedback-fade; }
+  #combat-damage { --impact-cap: 0.2; }
+  #combat-rating.flash, #combat-rating[data-level="6"].flash { animation-name: combat-feedback-fade; }
   #combat-knockout span { animation: none; }
 }
 @keyframes combat-feedback-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
@@ -219,6 +271,26 @@ kbd {
 #canvas-container:active {
   cursor: grabbing;
 }
+
+#mouse-look-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 16%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-ctl);
+  background: var(--glass-strong);
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#mouse-look-hint[hidden] { display: none; }
 
 /* Soft scrims behind the HUD: keep small type legible over a bright midday street */
 body::before,
@@ -1108,14 +1180,14 @@ body[data-mode='helicopter'] .gauge-alt {
 }
 
 /* A car's nitrous: its name and what's left in the bottle, lit while it's open */
-.gauge-nos {
+.gauge-nos, .gauge-sprint {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 8px;
 }
-.gauge-nos[hidden] { display: none; }
-.gauge-nos-label {
+.gauge-nos[hidden], .gauge-sprint[hidden] { display: none; }
+.gauge-nos-label, .gauge-sprint-label {
   font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.1em;
@@ -1141,6 +1213,9 @@ body[data-mode='helicopter'] .gauge-alt {
 }
 .gauge-nos.on .gauge-nos-label { color: #9fd4ff; }
 .gauge-nos.on #hud-nos-fill, .gauge-nos.on .p2-nos-fill { background: #9fd4ff; }
+.gauge-sprint progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--text-2); }
+.gauge-sprint.on .gauge-sprint-label { color: var(--taxi); }
+.gauge-sprint.on progress { accent-color: var(--taxi); }
 
 /* Speed as a share of the mode's top speed */
 #hud-speed-meter {

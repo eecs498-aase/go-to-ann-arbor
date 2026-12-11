@@ -137,7 +137,7 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
 
   // One instanced draw per level of detail; every pedestrian has a PersonRig that plants its footsteps on the
   // sidewalk (no sliding), with their own build, height, sex, hair, clothes and gait
-  const pedCrowd = new PersonCrowd(NUM_PEDS + 12);
+  const pedCrowd = new PersonCrowd(NUM_PEDS + 24);
   const combatOccupants = new Set();
   // Lamp: umbrellas in the rain (near people only) and dogs on the leash (none on the Xbox, where animals are left out)
   const UMBRELLA_RANGE = 70, DOG_RANGE = 90;
@@ -1466,6 +1466,29 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
     return p.combatFloor ? p.combatFloor(x, z) : ragGround(p, x, z);
   }
 
+  function addTrialFighter({ x, z, heading, seed, role }) {
+    const roll = (n) => (seed * n) % 1;
+    const size = role === 'giant' ? [1.78, 1.56] : role === 'runner' ? [0.74, 0.82]
+      : role === 'guardian' ? [1.14, 1.17] : role === 'athlete' ? [1.06, 1.08] : [0.94, 0.94];
+    const rig = new PersonRig({ seed, female: roll(0.382) < 0.42, hair: roll(0.27),
+      scale: size[0] + roll(0.62) * 0.09, girth: size[1] + roll(0.17) * 0.09 });
+    rig.yaw = heading;
+    const teamColors = role === 'guardian' || role === 'athlete' || role === 'giant';
+    rig.setStyle(PERSON_STYLE.CASUAL + PERSON_STYLE.NO_PACK + (teamColors ? PERSON_STYLE.MAIZE_BLUE : 0)
+      + (role === 'ninja' ? PERSON_STYLE.NINJA : 0));
+    const fighter = { x, z, rig, placed: true, trial: true, combatFloor: floorAt };
+    combatOccupants.add(fighter);
+    return fighter;
+  }
+
+  function removeTrialFighter(fighter) {
+    combatOccupants.delete(fighter);
+    fighter.placed = false;
+    fighter.combat = null;
+    fighter.rig.ragdolling = false;
+    fighter.rig.combatPose = null;
+  }
+
   function beginCombatPed(p) {
     if (p.seat) releaseSeat(p);
     if (p.conversation) endConversation(p.conversation);
@@ -1491,8 +1514,8 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
     p.restTime = Math.max(p.restTime, clock + 10);
   }
 
-  function knockOutCombatPed(p, vx, vy, vz) {
-    p.rig.startRagdoll(vx, vy, vz, 1.4, 0.7);
+  function knockDownCombatPed(p, vx, vy, vz, travelClear) {
+    p.rig.startRagdoll(vx, vy, vz, 0.28, 1.3, travelClear);
     p.ragdoll = true;
   }
 
@@ -1501,7 +1524,7 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
     const state = p.combat, rig = p.rig;
     const draw = !hasView || visible(p.x, p.z, 7);
     if (state.downUntil && state.getUp == null) {
-      if (!rig.rag.done) rig.rag.done = rig.stepRagdoll(dt, combatGround, p, draw);
+      if (!rig.rag.done) rig.rag.done = rig.stepRagdoll(dt, combatGround, p, draw, 0.35);
       p.x = rig.x;
       p.z = rig.z;
     } else {
@@ -1509,8 +1532,8 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
         state.heading = rig.yaw = rig.ragdollHeading();
         p.ragdoll = rig.ragdolling = false;
       }
-      const gettingUp = state.getUp == null ? -1 : 1.15 + state.getUp;
-      rig.update(dt, p.x, p.z, state.heading, combatGround, p, 0, draw, gettingUp);
+      const gettingUp = state.getUp == null ? -1 : 1.15 + state.getUp * (PEDESTRIAN_DIVE_DURATION - 1.15);
+      rig.update(dt, p.x, p.z, state.heading, combatGround, p, state.air ?? 0, draw, gettingUp);
     }
     if (draw) pedCrowd.add(rig, Math.hypot(p.x - focusX, p.z - focusZ));
   }
@@ -1851,7 +1874,7 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
   function setRailCrossings(list) { rails = list || []; }
 
   return { peds, meshes: [...pedCrowd.meshes, umbrellas.mesh, ...(dogs ? dogs.meshes : [])], update, setBusy, stats, setRailCrossings, setHitListener(fn) { onHit = fn; }, knockBy, onRiderHit: (x, z, speed) => onHit?.(x, z, speed),
-    combatGround, beginCombatPed, endCombatPed, knockOutCombatPed,
+    combatGround, beginCombatPed, endCombatPed, knockDownCombatPed, addTrialFighter, removeTrialFighter,
     *combatPeds() { yield* peds; yield* combatOccupants; },
     addCombatOccupant(p) { combatOccupants.add(p); },
     removeCombatOccupant(p) { combatOccupants.delete(p); } };

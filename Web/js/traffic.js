@@ -3575,19 +3575,21 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     && bowlSurface((c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2) !== null));
   // (`y`, the cruiser's own height: up a rollback's bed or a ramp, what's beside it below its wheels isn't in its way;
   // without it, the ground's)
-  function groundClear(x, z, clear, y = null) {
+  function groundClear(x, z, clear, y = null, projectile = false) {
     if (riverDepth(x, z) > 0.25) return false;
     const bowl = inBowl(x, z);
-    if (!bowl && !network.walkable(x - clear, x + clear, z - clear, z + clear) && !network.isRoadClear(x, z, clear)) return false;
+    if (!projectile && !bowl && !network.walkable(x - clear, x + clear, z - clear, z + clear) && !network.isRoadClear(x, z, clear)) return false;
     if (!colliderQuery) return true;
     const g = Number.isFinite(y) ? y : groundHeight(x, z);
+    const above = projectile ? g + clear : g + 2;
+    const below = projectile ? g - clear : g + 0.4;
     for (const c of colliderQuery(x, z, clear + 1)) {
       if (c.minX > x + clear || c.maxX < x - clear || c.minZ > z + clear || c.maxZ < z - clear) continue;
       // (not what's down already, nor overhead, nor what's flat to drive over: a curb, a bowl's floor)
-      if (c.knock?.down || (c.minY ?? -Infinity) > g + 2 || (c.maxY ?? Infinity) < g + 0.4) continue;
+      if (c.knock?.down || (c.minY ?? -Infinity) > above || (c.maxY ?? Infinity) < below) continue;
       if (bowl && stadiumCollider(c)) continue;
       // (nor a ramp, a bed or a roof whose top is what a car drives on there, and within a climb of where it is)
-      if (groundQuery && Number.isFinite(c.maxY)) { const top = groundQuery(x, z, g); if (Number.isFinite(top) && top > c.maxY - 0.5 && top < g + 1.5) continue; }
+      if (!projectile && groundQuery && Number.isFinite(c.maxY)) { const top = groundQuery(x, z, g); if (Number.isFinite(top) && top > c.maxY - 0.5 && top < g + 1.5) continue; }
       if (c.polygon && !polygonBoxOverlaps(c.polygon, x, z, clear, clear)) continue;
       // (a turned box by its own sides, not the square round it: a fence, a parked car, a trailer at an angle)
       const o = !c.polygon && c.obb;
@@ -4738,8 +4740,10 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
 
   function combatStep(p, x, z) {
     const y = pedestrianSystem.combatGround(p, x, z);
-    return Math.abs(y - p.combat.y) < 0.65 && combatClear(x, z, 0.24, y);
+    return Math.abs(y - p.combat.y) < 0.65 && combatClear(x, z, p.fighter?.type.radius ?? 0.24, y);
   }
+
+  const combatFallClear = (x, z, y) => combatClear(x, z, 0.45, y);
 
   function combatLine(x, z, toX, toZ, y) {
     const steps = Math.ceil(Math.hypot(toX - x, toZ - z) / 0.3);
@@ -4772,7 +4776,19 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     peds: pedestrianSystem.peds,
     combatPeds: pedestrianSystem.combatPeds, combatGround: pedestrianSystem.combatGround,
     beginCombatPed: pedestrianSystem.beginCombatPed, endCombatPed: pedestrianSystem.endCombatPed,
-    knockOutCombatPed: pedestrianSystem.knockOutCombatPed, combatStep, combatLine,
+    knockDownCombatPed: (p, vx, vy, vz) => pedestrianSystem.knockDownCombatPed(p, vx, vy, vz, combatFallClear),
+    combatStep, combatLine, combatFallClear,
+    addTrialFighter: pedestrianSystem.addTrialFighter, removeTrialFighter: pedestrianSystem.removeTrialFighter,
+    trialSpawnClear: (x, z, y, radius = 0) => combatClear(x, z, 0.52 + radius, y),
+    combatProjectileClear: (x, y, z, radius) => groundClear(x, z, radius, y, true)
+      && !vehicles.some((v) => {
+        if (!v.edge || Math.abs(v.x - x) > v.half + 1 || Math.abs(v.z - z) > v.half + 1) return false;
+        const bottom = rideHeight(v), height = v.bus ? 3.25 : 1.65;
+        if (y + radius < bottom || y - radius > bottom + height) return false;
+        const yaw = v.yaw + v.yawOffset, fx = Math.sin(yaw), fz = Math.cos(yaw);
+        return Math.abs((x - v.x) * fx + (z - v.z) * fz) < v.half + radius
+          && Math.abs((x - v.x) * fz - (z - v.z) * fx) < v.halfWidth + radius;
+      }),
     nearCombatVehicle, challengeCombatVehicle, combatVehicleOccupant, combatVehicleDoor, releaseCombatVehicle,
     setCrowdBusy: pedestrianSystem.setBusy,
     setTrafficShare,
