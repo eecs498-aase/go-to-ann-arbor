@@ -34,7 +34,7 @@ export class RacePlay {
     this.busy = busy; // true while something else has the screen (the full map)
     this.state = 'idle';
     this.fx = new RaceFx(scene, this.tracks);
-    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onLeave: () => this.exit() });
+    this.hud = new RaceHud({ onYes: () => this.answered(true), onNo: () => this.answered(false), onRestart: () => this.restart(), onExit: () => this.exit() });
     this.saved = null; // free roam as it was when the race began (enter, leave)
     this.frozen = null; // the game's snapshot() from then: what a close mid-race saves, so the race car is never kept as theirs
     this.track = null; // the race on
@@ -112,6 +112,7 @@ export class RacePlay {
   exit() {
     if (this.state !== 'grid' && this.state !== 'racing' && this.state !== 'finished') return;
     log(`[race] exit ${this.track?.id}`);
+    this.hud.hideFinish();
     this.state = 'leaving';
     this.t = 0;
     this.hud.fade(true);
@@ -130,7 +131,11 @@ export class RacePlay {
       if (this.state === 'grid') this.countdown(dt);
       else if (this.state === 'racing') this.drive(dt);
       this.readout(false);
-      if (pad && pad.pressed & BUTTON.B) this.exit(); // (temporary: the pause menu replaces it, step 14)
+      // the finish menu opens a moment after the line (design §8.4); A restarts it, B leaves
+      if (this.state === 'finished') {
+        if (!this.hud.finishOpen && this.t >= 1.5) this.hud.showFinish(this.track, this.tEnd - this.t0, this.lapTimes);
+        else if (this.hud.finishOpen && pad && pad.pressed & (BUTTON.A | BUTTON.B)) this.hud.choose(!!(pad.pressed & BUTTON.A));
+      }
     }
   }
 
@@ -171,7 +176,7 @@ export class RacePlay {
     this.lapStart = at;
     if (this.lap >= laps) {
       this.tEnd = at;
-      this.state = 'finished';
+      this.state = 'finished'; this.t = 0;
       this.fx.showGates(-1, -1, RACE_DEV.debug);
       log(`[race] FINISH ${((at - this.t0) / 1000).toFixed(2)} s, laps ${this.lapTimes.map((l) => (l / 1000).toFixed(2)).join(' ')}`);
       this.notice('FINISH', 3);
@@ -191,6 +196,24 @@ export class RacePlay {
     const car = this.cm.entities.car, finished = this.state === 'finished';
     this.hud.setRace(finished ? this.lapsOf(this.track) : this.lap, this.lapsOf(this.track), ms, Math.round(Math.abs(car.speed) * 2.237),
       finished ? this.g.n : this.next, this.g.n);
+  }
+
+  // Restart: the car back on the line at rest with a full bottle, the gates and the clock reset, and 3-2-1 again. The race
+  // environment stays as it is: no fade, no NPCs back
+  restart() {
+    if (this.state !== 'finished') return;
+    const car = this.cm.entities.car, s = this.track.start;
+    log(`[race] restart ${this.track.id}`);
+    this.hud.hideFinish();
+    this.bridge.teleport(s.x, s.z, s.heading);
+    car.speed = 0;
+    if (car.nos) car.nos.left = 1;
+    this.cm.raceHold = true;
+    this.next = 0; this.lap = 1; this.lapTimes.length = 0; this.hasPrev = false; this.tEnd = this.t0;
+    this.fx.showGates(-1, -1, RACE_DEV.debug);
+    this.state = 'grid'; this.t = 0;
+    this.count = 3.99; this.shownCount = -1;
+    this.readout(true);
   }
 
   // Free roam saved, the NPC systems suspended, the player put in the race car on the start line
@@ -233,6 +256,7 @@ export class RacePlay {
     document.body.classList.remove('racing');
     this.hud.setRacing(false);
     this.hud.showRace(false);
+    this.hud.hideFinish();
     this.fx.clearGates();
     cm.raceHold = false;
     b.npcs(false);

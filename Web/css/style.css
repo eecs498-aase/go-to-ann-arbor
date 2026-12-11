@@ -1831,17 +1831,19 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
 
 /* Street Races: the "Enter race?" prompt (race-hud.js). Placeholder styling until the underground look. */
-#race-prompt { display: none; position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 60;
+#race-prompt, #race-finish { display: none; position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 60;
   flex-direction: column; align-items: center; gap: 14px; padding: 18px 26px; min-width: 280px; max-width: calc(100% - 32px);
   background: rgba(0, 20, 40, 0.88); border: 2px solid #19d9ff; border-radius: 6px; color: #fff; text-align: center;
   font: 700 15px/1.2 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.08em; }
-#race-prompt.show { display: flex; }
-#race-prompt .race-ask { font-size: 26px; font-style: italic; color: #ffcb05; }
-#race-prompt .race-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
-#race-prompt button { font: inherit; letter-spacing: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid #19d9ff;
+#race-prompt.show, #race-finish.show { display: flex; }
+#race-prompt .race-ask, #race-finish .race-ftime { font-size: 26px; font-style: italic; color: #ffcb05; }
+#race-finish .race-ftime { font-size: 48px; }
+#race-finish .race-flaps { display: flex; flex-direction: column; gap: 4px; font-size: 15px; color: #cfe9ff; }
+#race-prompt .race-row, #race-finish .race-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+#race-prompt button, #race-finish button { font: inherit; letter-spacing: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid #19d9ff;
   border-radius: 4px; padding: 10px 16px; cursor: pointer; min-height: 44px; }
-#race-prompt button.race-yes { background: #19d9ff; color: #00274c; }
-#race-prompt button:hover, #race-prompt button:focus-visible { filter: brightness(1.25); outline: none; }
+#race-prompt button.race-yes, #race-finish button.race-yes { background: #19d9ff; color: #00274c; }
+#race-prompt button:hover, #race-prompt button:focus-visible, #race-finish button:hover, #race-finish button:focus-visible { filter: brightness(1.25); outline: none; }
 
 /* Street Races: the screen fades through black round entering and leaving a race (race-hud.js), and the free-roam HUD
    is gone while racing (touch controls stay: they drive the car) */
