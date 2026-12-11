@@ -16,9 +16,9 @@ Implementation follows the design's file list in dependency order: add the panel
 
 | path | change | status |
 |---|---|---|
-| `Web/index.html` | Add Quest toolbar button and accessible panel actions | done |
-| `Web/css/style.css` | Style responsive quest panel and hidden states | done |
-| `Web/js/quests.js` | Implement selection, verification, persistence, and panel behavior | done |
+| `Web/index.html` | Add Quest toolbar button, panel actions, and score display | done |
+| `Web/css/style.css` | Style responsive quest panel and score display | done |
+| `Web/js/quests.js` | Implement selection, scoring, timing, verification, persistence, and panel behavior | done |
 | `Web/js/main.js` | Create/update manager and connect rendering, camera, HUD/map, and reset lifecycle | done |
 
 ## Drift
@@ -41,10 +41,22 @@ Implementation follows the design's file list in dependency order: add the panel
 - proposed resolution: Specify the world-space matrix product `projectionMatrix * matrixWorldInverse` before calling `setFromProjectionMatrix`.
 - status: resolved: doc edited in place at `docs/designs/quests.md`
 
+## Score iteration
+
+- date: 2026-12-10
+- change: Add a cumulative score with a fixed completion award and elapsed-time bonus; self-reported completions score, skips do not.
+- files: `Web/index.html`, `Web/css/style.css`, `Web/js/quests.js`, and `docs/designs/quests.md`
+- status: done
+
 ## Verification
 
 - step: JavaScript syntax checks and whitespace/error-marker check
 - command: `node --check Web/js/quests.js && node --check Web/js/main.js && git diff --check`
 - result: pass
 - notes: All three commands exited successfully. Browser interaction and visual layout were not exercised in this session.
+
+- step: Quest Score iteration syntax checks and whitespace check
+- command: `node --check Web/js/quests.js && git diff --check`
+- result: pass
+- notes: Score timing, points, persistence migration, and display were not exercised in a browser.
 

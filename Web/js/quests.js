@@ -18,7 +18,7 @@ let memoryOnly = false;
 let memoryState = null;
 let storageWarningAnnounced = false;
 
-const emptyState = () => ({ currentQuestId: null, status: 'empty', usedQuestIds: [] });
+const emptyState = (questScore = 0) => ({ currentQuestId: null, status: 'empty', usedQuestIds: [], questScore, activeStartedAt: null });
 const copyState = (state) => ({ ...state, usedQuestIds: [...state.usedQuestIds] });
 
 function eligibleTargets(landmarks, groundHeight) {
@@ -51,13 +51,14 @@ export function createQuestManager({ button, panel, landmarks, groundHeight, ann
   const actions = Object.fromEntries(actionElements
     .map((element) => [element.dataset.questAction, element]));
   const prompt = panel?.querySelector('[data-quest-prompt]');
+  const scoreDisplay = panel?.querySelector('[data-quest-score]');
   const statusEl = panel?.querySelector('[data-quest-status]');
   const heading = panel?.querySelector('#quest-heading');
   const targets = eligibleTargets(landmarks, groundHeight || (() => NaN));
   const eligibleIds = [...targets.keys()];
   const canOpen = () => !document.body.classList.contains('hud-minimized')
     && document.getElementById('fullmap-modal')?.classList.contains('hidden') !== false;
-  if (!button || !panel || !prompt || !statusEl || !heading
+  if (!button || !panel || !prompt || !scoreDisplay || !statusEl || !heading
     || !['get', 'photo', 'done', 'skip', 'next', 'close'].every((key) => actions[key])) {
     if (button) button.disabled = true;
     announce?.('Quests are unavailable');
@@ -80,27 +81,45 @@ export function createQuestManager({ button, panel, landmarks, groundHeight, ann
   };
   function normalize(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyState();
+    const questScore = Number.isSafeInteger(raw.questScore) && raw.questScore >= 0 ? raw.questScore : 0;
     const allowedStatuses = new Set(['empty', 'active', 'verified', 'self-reported']);
-    if (!allowedStatuses.has(raw.status) || !Array.isArray(raw.usedQuestIds)) return emptyState();
+    if (!allowedStatuses.has(raw.status) || !Array.isArray(raw.usedQuestIds)) return emptyState(questScore);
     const used = [...new Set(raw.usedQuestIds.filter((id) => typeof id === 'string' && validId(id)))];
     const id = typeof raw.currentQuestId === 'string' ? raw.currentQuestId : null;
-    if (raw.status === 'empty') return id === null ? { currentQuestId: null, status: 'empty', usedQuestIds: used } : emptyState();
-    if (!validId(id)) return emptyState();
-    if (raw.status === 'active' && used.includes(id)) return emptyState();
-    if ((raw.status === 'verified' || raw.status === 'self-reported') && !used.includes(id)) return emptyState();
-    return { currentQuestId: id, status: raw.status, usedQuestIds: used };
+    if (raw.status === 'empty') return id === null
+      ? { currentQuestId: null, status: 'empty', usedQuestIds: used, questScore, activeStartedAt: null }
+      : emptyState(questScore);
+    if (!validId(id)) return emptyState(questScore);
+    if (raw.status === 'active' && used.includes(id)) return emptyState(questScore);
+    if ((raw.status === 'verified' || raw.status === 'self-reported') && !used.includes(id)) return emptyState(questScore);
+    if (raw.status !== 'active' && raw.activeStartedAt != null) return emptyState(questScore);
+    const activeStartedAt = raw.status === 'active'
+      ? (Number.isFinite(raw.activeStartedAt) && raw.activeStartedAt > 0 ? raw.activeStartedAt : Date.now())
+      : null;
+    return { currentQuestId: id, status: raw.status, usedQuestIds: used, questScore, activeStartedAt };
   }
   function loadState() {
     if (memoryOnly) return normalize(memoryState || emptyState());
+    let raw;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw == null ? emptyState() : normalize(JSON.parse(raw));
+      raw = localStorage.getItem(STORAGE_KEY);
     } catch {
       memoryOnly = true;
       memoryState = emptyState();
       warnStorage();
       return emptyState();
     }
+    if (raw == null) return emptyState();
+    let restored;
+    try { restored = normalize(JSON.parse(raw)); }
+    catch { restored = emptyState(); }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(restored)); }
+    catch {
+      memoryOnly = true;
+      memoryState = copyState(restored);
+      warnStorage();
+    }
+    return restored;
   }
   function saveState() {
     memoryState = copyState(state);
@@ -128,6 +147,7 @@ export function createQuestManager({ button, panel, landmarks, groundHeight, ann
     const quest = activeQuest();
     button.disabled = eligibleIds.length === 0;
     button.setAttribute('aria-expanded', String(!panel.hidden));
+    scoreDisplay.textContent = `Quest Score: ${state.questScore.toLocaleString('en-US')}`;
     if (state.status === 'empty') prompt.textContent = eligibleIds.length ? 'Choose a quest to explore the city.' : 'No quests available.';
     else if (quest && state.status === 'active') prompt.textContent = questText(quest);
     else if (quest && state.status === 'verified') prompt.textContent = `Completed: ${questText(quest)}`;
@@ -161,6 +181,10 @@ export function createQuestManager({ button, panel, landmarks, groundHeight, ann
     if (!validId(id) || state.status !== 'active') return;
     invalidateInstance();
     if (!state.usedQuestIds.includes(id)) state.usedQuestIds.push(id);
+    const elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.activeStartedAt) / 1000));
+    const speedBonus = Math.max(0, 60 - elapsedSeconds);
+    state.questScore = Math.min(Number.MAX_SAFE_INTEGER, state.questScore + 100 + speedBonus);
+    state.activeStartedAt = null;
     state.status = status;
     saveAndRender();
     announceMessage(status === 'verified' ? 'Quest verified' : 'Marked done by you');
@@ -186,6 +210,7 @@ export function createQuestManager({ button, panel, landmarks, groundHeight, ann
     const selected = available[Math.floor(Math.random() * available.length)];
     state.currentQuestId = selected;
     state.status = 'active';
+    state.activeStartedAt = Date.now();
     saveAndRender();
   }
   function startQuest() {
