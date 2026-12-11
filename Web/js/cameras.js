@@ -26,6 +26,8 @@ const clamp01 = (t) => Math.max(0, Math.min(1, t));
 // and it leans a touch into a bend. The shake, hum and lean are left out for a player who asks their system for
 // reduced motion
 const SPEED_FOV = XBOX ? 5 : 10, NOS_FOV = XBOX ? 2 : 4;
+// races (`raceFeel`, set by race-play.js): the view opens further with speed and the nitrous, and hums harder; a burst when it fires
+const RACE_SPEED_FOV = XBOX ? 7 : 14, RACE_NOS_FOV = XBOX ? 2 : 6;
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 const STREET_VIEWS = new Set(['diag', 'mainStreet', 'stateLiberty', 'burtonTower', 'burtonTop', 'bigHouse', 'arbRiver']);
@@ -923,7 +925,8 @@ class CameraSystem {
     const riding = entity.type === 'car' || entity.type === 'cyclist';
     // (and a few degrees more with the nitrous open, as it eases open and shut: none for reduced motion)
     const nos = follow && riding && !reducedMotion?.matches ? entity.nos?.on || 0 : 0;
-    const extra = follow && riding ? SPEED_FOV * clamp01((this.smoothedSpeed - 8) / 22) + NOS_FOV * nos : 0;
+    const race = this.raceFeel && !reducedMotion?.matches;
+    const extra = follow && riding ? race ? RACE_SPEED_FOV * clamp01((this.smoothedSpeed - 8) / 32) + RACE_NOS_FOV * nos : SPEED_FOV * clamp01((this.smoothedSpeed - 8) / 22) + NOS_FOV * nos : 0;
     if (Math.abs(extra - (this.fovExtra || 0)) > 0.05 || (extra === 0 && this.fovExtra)) {
       this.fovExtra = extra;
       this.projectFov();
@@ -936,7 +939,11 @@ class CameraSystem {
     this._turn = (this._turn || 0) + (turn - (this._turn || 0)) * (1 - Math.exp(-dt * 4));
     if (reducedMotion?.matches || !(follow || this.activePresetId === 'pov') || !riding) { this._shake = 0; return; }
     const shake = this._shake, v = Math.abs(entity.speed || 0);
-    const hum = entity.type === 'car' ? 0.004 * clamp01((v - 25) / 20) : 0;
+    // (races: the hum starts at about 40 mph and grows to the top speed, and the nitrous opening gives one sharper kick)
+    const fire = race && entity.nos?.wanted && !this._nosWas;
+    this._nosWas = !!entity.nos?.wanted;
+    if (fire) this._shake = Math.max(this._shake, 0.35);
+    const hum = entity.type === 'car' ? race ? 0.006 * clamp01((v - 18) / 32) : 0.004 * clamp01((v - 25) / 20) : 0;
     const a = shake * 0.05 + hum;
     if (a > 1e-4) {
       this.camera.position.x += (Math.sin(elapsed * 71) + Math.sin(elapsed * 113) * 0.5) * a;

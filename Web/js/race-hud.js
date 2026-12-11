@@ -55,6 +55,8 @@ export class RaceHud {
     const sr = r.querySelector('.race-spdrow'); sr.append(this.speedEl, unit);
     r.querySelector('.race-nosrow').append(nosTag);
     document.body.appendChild(r);
+    // the speed vignette for the tiers with no post pass: a radial gradient whose opacity follows the speed
+    this.vig = el('div'); this.vig.id = 'race-vig'; document.body.appendChild(this.vig); this.vigAt = 0;
     this.shown = { lap: '', last: '', time: '', split: '', best: '', medal: '', speed: '', cp: '', deg: 999, dist: '', col: '', turn: '', banner: '', guide: false, ex: -999, ey: -999, edge: false, spd: -1, nos: -1, nosOn: false };
     this.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     // the black the screen fades through when a race is entered or left (the swaps happen behind it)
@@ -242,6 +244,8 @@ export class RaceHud {
     if (q !== s.nos) { s.nos = q; this.nosFill.style.transform = `scaleX(${(q / 28).toFixed(3)})`; }
     if (on !== s.nosOn) { s.nosOn = on; this.root.classList.toggle('nos-on', on); }
   }
+  // the CSS speed vignette, 0..1 (opacity only)
+  setVig(a) { if (Math.abs(a - this.vigAt) > 0.02 || (a === 0 && this.vigAt)) { this.vigAt = a; this.vig.style.opacity = a.toFixed(2); } }
   // a slice of nitrous earned: the bar flashes and the tag says why for a moment (opacity only)
   nosFlash(label) {
     this.nosBar.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 320 });
@@ -295,7 +299,7 @@ export class RaceHud {
     this.hidePrompt();
     this.hideFinish();
     this.hideSelect();
-    this.select.remove();
+    this.select.remove(); this.vig.remove();
     this.setRacing(false);
     this.finish.remove();
     this.root.remove();

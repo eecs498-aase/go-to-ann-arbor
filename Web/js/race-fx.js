@@ -4,7 +4,7 @@
 // so nothing is written per frame but the mesh's place, and only when the nearest spot changes.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, float, vec3, sin, time, length, positionLocal, smoothstep, uv, mix, floor, mod, abs } from 'three/tsl';
+import { attribute, float, vec3, sin, time, length, positionLocal, smoothstep, uv, mix, floor, mod, abs, uniform } from 'three/tsl';
 import { groundHeight } from './terrain.js';
 
 const _o = new THREE.Euler(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1);
@@ -17,6 +17,7 @@ function tag(g, side, part) {
   g.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1));
   return g;
 }
+const _p2 = new THREE.Vector3(), _Z = new THREE.Vector3(0, 0, 1);
 const SHOW_M = 300; // the circle is drawn (and its place worked out) only this close to a spot
 const COLUMN_H = 14;
 
@@ -144,7 +145,41 @@ export class RaceFx {
     this.gates = null;
   }
 
+  // Speed lines (design §10): 40 thin streaks in ONE instanced mesh, in front of the camera and flying out from its centre, faded in
+  // by the nitrous. Built when first wanted; hidden (not drawn at all) at 0. Only on the tiers with the post pass (race-play.js)
+  buildLines() {
+    const N = 40;
+    this.lineA = uniform(0);
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false });
+    mat.blending = THREE.AdditiveBlending; mat.toneMapped = false;
+    mat.colorNode = vec3(0.7, 0.95, 1.0).mul(this.lineA);
+    this.lines = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, N);
+    this.lines.frustumCulled = false; this.lines.renderOrder = 20; this.lines.visible = false; this.lines.name = 'RaceSpeedLines';
+    this.lineS = Array.from({ length: N }, () => ({ a: Math.random() * Math.PI * 2, ph: Math.random(), v: 1.6 + Math.random() * 1.4, len: 0.5 + Math.random() * 0.7 }));
+    this.scene.add(this.lines);
+  }
+  // `amt` 0..1 (the nitrous); the camera the streaks sit in front of
+  updateLines(camera, amt, dt) {
+    if (amt < 0.02) { if (this.lines) this.lines.visible = false; return; }
+    if (!this.lines) this.buildLines();
+    const L = this.lines; L.visible = true;
+    this.lineA.value = 0.55 * amt;
+    L.position.copy(camera.position); L.quaternion.copy(camera.quaternion);
+    const asp = camera.aspect || 1.6, z = -1.2, half = Math.tan(camera.fov * Math.PI / 360) * 1.2;
+    for (let i = 0; i < this.lineS.length; i++) {
+      const s = this.lineS[i];
+      s.ph += dt * s.v; if (s.ph > 1) { s.ph -= 1; s.a = Math.random() * Math.PI * 2; }
+      const r = 0.45 + 0.75 * s.ph, len = s.len * (0.12 + 0.5 * s.ph);
+      _p.set(Math.cos(s.a) * r * half * asp, Math.sin(s.a) * r * half, z);
+      _q.setFromAxisAngle(_Z, s.a);
+      _m.compose(_p, _q, _p2.set(len * half, 0.010 + 0.012 * s.ph, 1));
+      L.setMatrixAt(i, _m);
+    }
+    L.instanceMatrix.needsUpdate = true;
+  }
+
   dispose() {
+    if (this.lines) { this.scene.remove(this.lines); this.lines.geometry.dispose(); this.lines.material.dispose(); this.lines.dispose(); this.lines = null; }
     this.clearGates();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();

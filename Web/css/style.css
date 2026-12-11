@@ -1977,3 +1977,7 @@ html.flat-glass #race-prompt::after, html.flat-glass #race-finish::after, html.f
 #race-hud .race-mini { display: block; width: 100%; height: 100%; }
 @media (max-width: 640px) { #race-hud .race-minicard { left: 8px; bottom: 8px; width: 120px; height: 120px; } #race-hud .race-reset { left: 136px; right: auto; } }
 @media (max-height: 460px) { #race-hud .race-minicard { width: 120px; height: 120px; } }
+
+/* Street Races: the speed vignette on the tiers that have no post pass (phone, slow, Xbox): a gradient over the picture, opacity only */
+#race-vig { position: fixed; inset: 0; z-index: 54; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 10, 25, 0.55) 100%); }

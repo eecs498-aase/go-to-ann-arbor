@@ -58,6 +58,7 @@ export class RacePlay {
     // the race itself: gates, the car's last place, which gate is next, the lap, the clock (nothing here is allocated per frame)
     this.g = null; this.next = 0; this.lap = 1; this.t0 = 0; this.tEnd = 0; this.lapStart = 0; this.lapTimes = []; this.hudAt = 0;
     this.px = 0; this.pz = 0; this.hasPrev = false; this.count = 0; this.shownCount = -1;
+    this.fxS = 0; this.fxN = 0; this.fxSent = [0, 0]; this.reduced = matchMedia('(prefers-reduced-motion: reduce)'); this.post = false;
     this.hitsAt = 0; this.hitsSeen = 0; this.driftGain = 0; this.airT = 0; this.nearT = 0; this.nearCool = 0;
     // the guide: the arrow's eased angle, how long the car has headed the wrong way / been off the line, the missed gate, the banner
     this.arrow = 0; this.wrongT = 0; this.offT = 0; this.offChk = 0; this.missedT = 0; this.holdY = 0; this.resetAt = 0;
@@ -152,6 +153,7 @@ export class RacePlay {
       if (this.state === 'select') { if (pad) this.selectPad(pad); return; }
       if (this.state === 'grid') this.countdown(dt);
       else if (this.state === 'racing') { this.drive(dt); this.guide(dt, pad); }
+      this.speedFx(dt);
       this.hud.showGuide(this.state === 'racing');
       this.readout(false);
       // the finish menu opens a moment after the line (design §8.4); A restarts it, B leaves
@@ -218,6 +220,27 @@ export class RacePlay {
       if (d < 1.1 || d > 2.4 || Math.abs((dx * fx + dz * fz) / d) > 0.6) continue; // (close, but alongside: not one dead ahead)
       this.nearCool = 1.2; this.award(NOS_NEAR, 'NEAR MISS'); break;
     }
+  }
+
+  // The speed effects (design §10), each frame of a race: from about 40 mph (18 m/s) up to the car's top, the blur, vignette and
+  // desaturation of the post pass grow; the nitrous adds the fringe, the streaks and the glow. The tiers without the pass get a CSS
+  // vignette (race-hud.js). A player who asks for reduced motion gets none of it
+  speedFx(dt) {
+    const car = this.cm.entities.car;
+    const calm = this.reduced.matches;
+    const tS = calm || this.state === 'select' ? 0 : Math.max(0, Math.min(1, (Math.abs(car.speed) - 18) / 32));
+    const tN = calm ? 0 : car.nos?.on || 0;
+    const k = 1 - Math.exp(-dt * 4);
+    this.fxS += (tS - this.fxS) * k; this.fxN = tN;
+    const s = this.fxS < 0.005 ? 0 : this.fxS, n = this.fxN < 0.01 ? 0 : this.fxN;
+    if (this.post) {
+      if (Math.abs(s - this.fxSent[0]) > 0.004 || Math.abs(n - this.fxSent[1]) > 0.01 || (s === 0 && this.fxSent[0] !== 0) || (n === 0 && this.fxSent[1] !== 0)) { this.fxSent[0] = s; this.fxSent[1] = n; this.bridge.fx(s, n); }
+      this.fx.updateLines(this.cameraSystem.camera, n, dt);
+    } else this.hud.setVig(Math.min(1, s + n * 0.4));
+  }
+  speedFxOff() {
+    this.fxS = 0; this.fxN = 0; this.fxSent[0] = this.fxSent[1] = 0;
+    this.bridge.fx(0, 0); this.fx.updateLines(this.cameraSystem.camera, 0, 0); this.hud.setVig(0);
   }
 
   drive(dt) {
@@ -375,6 +398,7 @@ export class RacePlay {
       camera: b.cameraId(), split: b.split(), carNos: car.nos ? { ...car.nos } : null };
     b.npcs(true);
     raceNos(true);
+    this.post = b.fxPost(); this.cameraSystem.raceFeel = true;
     b.parkedClear(track.hide); // (the parked cars on the line)
     b.split(false);
     document.body.classList.add('racing');
@@ -481,6 +505,7 @@ export class RacePlay {
     cm.raceHold = false;
     b.npcs(false);
     raceNos(false);
+    this.cameraSystem.raceFeel = false; this.speedFxOff();
     b.parkedClear(null);
     this.orbitOff();
     if (this.timeSet) { b.setTime(this.savedTime, 0); this.timeSet = false; }

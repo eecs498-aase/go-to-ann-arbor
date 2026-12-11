@@ -1254,6 +1254,8 @@ async function initApp() {
     timeId: () => document.querySelector('.time-btn.active')?.getAttribute('data-time') || 'now',
     setTime: (id, secs) => selectTime(id, secs),
     parkedClear: (lines) => parkedCars.raceClear?.(lines),
+    fx: (speed, nos) => colorGrade.speedFx?.(speed, nos), // races: the speed effects in the post pass (null where the tier has none)
+    fxPost: () => !!colorGrade.speedFx,
     radar: (canvas, race) => mapSystem.addRadar(canvas, null, controllerManager, cameraSystem, race), // races: the race minimap
     saveNow: () => savePlayerState(),
     snapshot: () => snapshot(),
@@ -1513,7 +1515,7 @@ async function initApp() {
       aoPass.radius.value = 2.0;
       aoPass.scale.value = 2.5;
     }
-    colorGrade = createPostProcessing(renderer, upscaled(scenePass.getTextureNode('output')), vec3(0), { bloom: QUALITY.bloom, ao: aoPass });
+    colorGrade = createPostProcessing(renderer, upscaled(scenePass.getTextureNode('output')), vec3(0), { bloom: QUALITY.bloom, ao: aoPass, speedFx: QUALITY.bloom && !XBOX }); // (races: the speed effects, on the tiers with bloom)
     renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
   } else {
   scenePass = pass(scene, cameraSystem.camera);
@@ -1556,7 +1558,7 @@ async function initApp() {
   // Roughness mip blur must not spread reflections back onto matte or nonreflective surfaces.
   const reflectionMask = scenePassMetalRough.r.greaterThan(0).select(smoothstep(maxSSRRoughness, 0.55, scenePassMetalRough.g), 0);
   const reflections = ssrPass.mul(reflectionMask);
-  colorGrade = createPostProcessing(renderer, upscaled(scenePassColor), reflections);
+  colorGrade = createPostProcessing(renderer, upscaled(scenePassColor), reflections, { speedFx: QUALITY.bloom && !XBOX });
   renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
   }
 
