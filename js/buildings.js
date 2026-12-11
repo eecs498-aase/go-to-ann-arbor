@@ -33,6 +33,13 @@ import {
 } from './tsl-materials.js';
 import { GEO } from './city-geodata.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
+
+// Lamp: the University's old collegiate core, 600 m round the Diag (State St to Washtenaw, the Law Quad to the Union
+// and Angell), where its own buildings are red-brown collegiate brick and limestone. Its other buildings (North
+// Campus, the medical campus, athletics, Wall St, south campus) are mostly from the 1950s on: tan-orange brick with
+// wide windows, gray metal panel, red brick on some, and curtain-wall glass on the taller ones (a low one is glass
+// only where its photo says: one at random put a blue glass front on a block service building on Hill St)
+const collegiateCore = (x, z) => Math.hypot(x - 848, z - 317) < 600;
 import { createBuildingFootprints } from './building-footprints.js';
 import { beginShopBays, shopBayStats, setShopOutlines, setShopAwnings } from './shop-types.js';
 import { buildHouses, streamHouses, shopLook } from './houses.js';
@@ -42,6 +49,9 @@ import { buildChurches, churchPlan, churchLayout } from './churches.js';
 import { log } from '../lamp-game.js';
 import { buildGasStations, canopyFootprints, insideCanopy } from './gas-stations.js';
 import { landUseAt, historicDistrictAt, LAND_USE } from './districts.js';
+// Lamp: the downtown core and central campus (x east and z south of Main & Liberty, m: as utility-poles.js UNDERGROUND)
+const CORE = [[-300, 700, -170, 300], [700, 1450, -250, 820], [-120, 420, 1250, 1900]];
+const inCore = (x, z) => CORE.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
 import { groundHeight } from './terrain.js';
 import { polygonContains, polygonBoxOverlaps } from './building-collision.js';
 import { pavedPlazaRects, parkTreeSites, sidewalkBlocks } from './city-grid.js';
@@ -177,8 +187,11 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
       stoneColor: 0xd8cdb8,
       trimColor: 0x9e937f,
       windowGlassColor: 0x1a2836,
-      windowWidth: 2.6,
-      floorHeight: 3.7,
+      windowWidth: 2.0,
+      lotFronts: true,
+      floorHeight: 4.0,
+      windowRatioX: 0.46,
+      windowRatioY: 0.64,
       litProbability: 0.54,
       warmth: 0.80,
       seed: 12.4
@@ -188,8 +201,11 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
       stoneColor: 0xa45a45,
       trimColor: 0xcab9a0,
       windowGlassColor: 0x16222e,
-      windowWidth: 2.4,
-      floorHeight: 3.5,
+      windowWidth: 2.0,
+      lotFronts: true,
+      floorHeight: 4.0,
+      windowRatioX: 0.46,
+      windowRatioY: 0.64,
       litProbability: 0.56,
       warmth: 0.86,
       seed: 27.8
@@ -259,6 +275,38 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     [createPreWarBuildingMaterial, {
       stoneColor: 0xb27a52, trimColor: 0xbdb7a8, windowGlassColor: 0x16222c,
       windowWidth: 3.0, floorHeight: 3.8, litProbability: 0.48, warmth: 0.75, seed: 117.3
+    }],
+    // 11: Tan and cream common brick: downtown's 1900s commercial blocks and the 1960s-80s apartment slabs
+    [createPreWarBuildingMaterial, {
+      stoneColor: 0xc0a27a, trimColor: 0xe0d6c0, windowGlassColor: 0x18242e,
+      lotFronts: true, windowWidth: 2.5, floorHeight: 3.6, litProbability: 0.5, warmth: 0.82, seed: 131.9
+    }],
+    // 12: Painted brick, white and pale gray, with dark trim: Main Street's Italianate fronts
+    [createPreWarBuildingMaterial, {
+      stoneColor: 0xe2ded4, trimColor: 0x45484b, windowGlassColor: 0x18222c,
+      lotFronts: true, windowWidth: 1.9, floorHeight: 4.2, windowRatioX: 0.46, windowRatioY: 0.66, litProbability: 0.5, warmth: 0.85, seed: 149.2
+    }],
+    // 13: Dark brown and plum brick: the 1910s-20s blocks and newer infill
+    [createPreWarBuildingMaterial, {
+      stoneColor: 0x6b4536, trimColor: 0xcfc4ac, windowGlassColor: 0x141e28,
+      lotFronts: true, windowWidth: 2.0, floorHeight: 3.9, windowRatioX: 0.46, windowRatioY: 0.62, litProbability: 0.52, warmth: 0.8, seed: 163.4
+    }],
+    // 14: Gray metal and fibre-cement panel with wide windows: the 2000s-20s towers downtown and by campus
+    [createPreWarBuildingMaterial, {
+      stoneColor: 0x6a6e71, trimColor: 0x9ca2a6, windowGlassColor: 0x1a2630,
+      windowWidth: 3.4, floorHeight: 3.3, windowRatioX: 0.62, litProbability: 0.6, warmth: 0.7, seed: 177.7
+    }],
+    // 15: The shopping centres' and big boxes' pale split-face block and painted panel: blank walls, their glass at the
+    // shopfronts and none above (Maple Village, Arborland, Westgate, the Plymouth and Packard strips)
+    [createPreWarBuildingMaterial, {
+      stoneColor: 0xcfc8b8, trimColor: 0x8a8478, windowGlassColor: 0x1a2630,
+      windowWidth: 4.0, floorHeight: 5.0, windowRatioX: 0.0, windowRatioY: 0.0, litProbability: 0.3, warmth: 0.75, seed: 191.3
+    }],
+    // 16: The 1990s-2020s blocks downtown and by campus: red-brown face brick with wide modern windows, no 1900s lots
+    // (W Madison's and N Ashley's apartments and hotels)
+    [createPreWarBuildingMaterial, {
+      stoneColor: 0x8c4c38, trimColor: 0xc9c4ba, windowGlassColor: 0x1a2630,
+      windowWidth: 3.2, floorHeight: 3.3, windowRatioX: 0.6, windowRatioY: 0.62, litProbability: 0.55, warmth: 0.78, seed: 205.9
     }]
   );
   const materials = facades.map(([create, opts]) => create({ ...opts, footprintLocal: true }));
@@ -388,7 +436,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
       const ground = maxGround + LAWN_Y;
       b.ground = ground;
       b.minGround = minGround;
-      const church = { ...b, tone, ground, minGround, plan };
+      const church = { ...b, tone, ground, minGround, plan, facade: shopLook(b) & 7 };
       churches.push(church);
       const detail = { cx: b.cx, cz: b.cz, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, cornices: [],
         waterTowers: [], hvacUnits: [], fireEscapes: [], awnings: [], scaffoldSheds: [], footprints: [] };
@@ -399,7 +447,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
       const box = (cx, cz, hx, hz, minY, maxY, roofs) => {
         const ex = Math.abs(ax) * hx + Math.abs(az) * hz, ez = Math.abs(az) * hx + Math.abs(ax) * hz;
         colliders.push({ minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez, minY, maxY,
-          obb: { cx, cz, hx, hz, cs: ax, sn: -az }, roofs });
+          obb: { cx, cz, hx, hz, cs: ax, sn: -az }, roofs, wall: { look: 'stone' } });
       };
       if (lay.rect) {
         box(plan.cx, plan.cz, lay.hl, lay.hw, minGround, lay.ridge, [{ cx: plan.cx, cz: plan.cz, ax, az, bx: -az, bz: ax,
@@ -409,7 +457,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
         const xs = polygon.outer.map((p) => p.x), zs = polygon.outer.map((p) => p.z);
         if (!lay.rect) {
           colliders.push({ minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
-            minY: minGround, maxY: ground + b.height + 0.22, polygon });
+            minY: minGround, maxY: ground + b.height + 0.22, polygon, wall: { look: 'stone' } });
         }
         detail.footprints.push({ h: b.height + 0.22, pts: polygon.outer, holes: polygon.holes });
       }
@@ -424,7 +472,14 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
       continue;
     }
     const smallShed = polyArea < 70 && b.height < 6;
-    if (((b.kind || 1) === 1 && b.height < 14 && polyArea < 900) || smallShed) {
+    // (Lamp: and out past the town that stood by 1950, a low residential building up to 3,000 m² is a townhouse row or
+    // garden apartments, drawn as houses are, with their pitched roofs, siding and garages, not a downtown block)
+    const gardenApts = (b.kind || 1) === 1 && b.height < 14 && polyArea < 3000 && Math.hypot(b.cx, b.cz) > 2300;
+    // (and a small shop or office building on a house lot out of the downtown core and central campus is a house
+    // turned to business, a dentist's or an insurance office: drawn as one, not as a little downtown block)
+    const convertedHouse = ![1, 5].includes(b.kind || 1) && polyArea >= 60 && polyArea < 250 && b.height < 10
+      && !inCore(b.cx, b.cz) && [LAND_USE.SINGLE_FAMILY, LAND_USE.TWO_FAMILY, LAND_USE.APARTMENTS].includes(landUseAt(b.cx, b.cz));
+    if (((b.kind || 1) === 1 && b.height < 14 && polyArea < 900) || gardenApts || smallShed || convertedHouse) {
       const ground = maxGround + LAWN_Y;
       b.ground = ground;
       b.minGround = minGround;
@@ -433,7 +488,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
       for (const polygon of b.polygons) {
         const xs = polygon.outer.map((p) => p.x), zs = polygon.outer.map((p) => p.z);
         const collider = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
-          minY: minGround, maxY: ground + b.height + 0.22, polygon };
+          minY: minGround, maxY: ground + b.height + 0.22, polygon, wall: { look: 'siding' } };
         record.collider ||= collider; // houses.js gives it its roofs' shapes, for the helicopter to land on
         colliders.push(collider);
       }
@@ -445,18 +500,34 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     // Lamp: Ann Arbor's survey says what each building is (1 house or apartments, 2 shops, 3 offices, 4 public) and
     // who owns it (5 the University, 6 the city, county, schools or federal government), not when it was built
     const kind = b.kind || 1;
-    let mat = kind === 1 ? (b.height < 13 ? (tone < 0.18 ? 1 : 5 + Math.floor(rand() * 3)) : (tone < 0.7 ? 1 : 0))
-      : kind === 2 ? (b.height < 16 ? (tone < 0.65 ? 1 : 0) : (tone < 0.5 ? 2 : 3))
-        : kind === 3 ? (b.height < 14 ? (tone < 0.5 ? 1 : 3) : (tone < 0.6 ? 2 : 4))
-          : kind === 5 ? (b.height > 30 && tone < 0.45 ? 2 : tone < 0.62 ? 8 : 9)
+    // (Ann Arbor's walls are red brick far less than half the time: tan, cream and painted brick, dark brick, and the
+    // gray panel of the newer towers share them)
+    const brickOf = (t) => (t < 0.36 ? 1 : t < 0.54 ? 0 : t < 0.7 ? 11 : t < 0.84 ? 12 : 13);
+    let mat = kind === 1 ? (b.height < 13 ? (tone < 0.18 ? 1 : 5 + Math.floor(rand() * 3))
+      : b.height > 28 ? (tone < 0.45 ? 14 : tone < 0.7 ? 11 : 13) : (tone < 0.3 ? 1 : tone < 0.5 ? 11 : tone < 0.7 ? 13 : tone < 0.85 ? 14 : 0))
+      // (Lamp: a taller shop or office block is glass now and then, more often brick, limestone or panel: N Ashley's
+      // and Liberty's mid-rises are brick over a limestone base, and the town's blue curtain-wall towers are few)
+      : kind === 2 ? (b.height < 16 ? brickOf(tone) : (tone < 0.3 ? 14 : tone < 0.55 ? brickOf(tone * 0.84) : tone < 0.8 ? 0 : 3))
+        : kind === 3 ? (b.height < 14 ? (tone < 0.5 ? 1 : 3) : (tone < 0.25 ? 2 : tone < 0.45 ? 14 : tone < 0.6 ? 3 : tone < 0.8 ? 1 : 0))
+          : kind === 5 ? (collegiateCore(b.cx, b.cz) ? (b.height > 30 && tone < 0.45 ? 2 : tone < 0.62 ? 8 : 9)
+            : b.height > 25 ? (tone < 0.35 ? 2 : tone < 0.6 ? 14 : 10)
+              : (tone < 0.55 ? 10 : tone < 0.8 ? 14 : 8))
             : kind === 6 ? (tone < 0.6 ? 10 : 9)
               : (b.height < 40 ? (tone < 0.55 ? 1 : 0) : (tone < 0.5 ? 0 : 3));
     // Lamp: the city's land use and historic districts: old brick and stone in a historic district (the University's
     // own buildings keep theirs), stone or brick for churches, plain tan brick for industry and research
     const use = landUseAt(b.cx, b.cz);
-    if (kind !== 5 && historicDistrictAt(b.cx, b.cz) && b.height < 30) mat = tone < 0.68 ? 1 : 0;
+    if (kind !== 5 && historicDistrictAt(b.cx, b.cz) && b.height < 30) mat = brickOf(tone);
     else if (use === LAND_USE.RELIGIOUS && kind !== 5) mat = tone < 0.5 ? 0 : 1;
     else if (use === LAND_USE.INDUSTRY && kind !== 5 && b.height < 20) mat = tone < 0.7 ? 10 : 3;
+    // Lamp: a smaller shop or office building out past the town that stood by 1950 (Packard, Plymouth, Stadium,
+    // Washtenaw, the office parks) is a postwar one: tan-orange brick with wide windows or gray panel,
+    // not downtown's narrow 1900s lot fronts (materials 0, 1, 11-13)
+    else if ((kind === 2 || kind === 3) && b.height < 14 && !inCore(b.cx, b.cz) && Math.hypot(b.cx, b.cz) > 2000
+      && [0, 1, 11, 12, 13].includes(mat)) mat = tone < 0.72 ? 10 : 14;
+    // Lamp: a big low shop building out past downtown and the campus is a shopping centre's or a big box's, not a
+    // downtown block: one tall storey of pale block with its glass at the shopfronts (15)
+    if ((kind === 2 || use === LAND_USE.SHOPS) && polyArea > 1500 && b.height < 17 && !inCore(b.cx, b.cz)) mat = 15;
     // Lamp: the building's first-floor doors and windows sit above the uphill grade (`maxGround`), while its foundation
     // base extends below `minGround` so hillside walls never sink doors underground or float in mid-air
     const ground = maxGround + 0.08;
@@ -467,10 +538,21 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     const storefronts = b.height >= 6 && kind !== 5 && (mat < 5 || mat > 7)
       && (kind === 2 || use === LAND_USE.SHOPS || use === LAND_USE.MIXED_USE);
     // Lamp: a shop building's facade, display windows and shopfront color as its street photo shows them
-    // (data/building-looks.json): red brick, buff brick and stone, painted (kept), glass and metal
-    const look = storefronts ? shopLook(b) : 0;
-    if (look & 7) mat = [mat, 1, 0, 0, mat, 3][look & 7];
-    const record = { ...b, tone, ground, minGround, storefronts, shopLook: look };
+    // (data/building-looks.json): red brick, buff brick and stone, painted (kept), glass and metal. The facade is any
+    // photographed building's, shops or not (E Huron's glass and metal by Fifth was tan brick), the
+    // University's in their own materials; the display windows and colors are only a storefront's
+    const look = shopLook(b);
+    // (the University's own as their photos show them too, in its own materials: collegiate red-brown brick, the civic
+    // tan brick, limestone, or curtain-wall glass; data/building-looks.json has 62 of them)
+    if (look & 7) mat = kind === 5 ? [mat, 8, 10, 9, mat, 2][look & 7] : [mat, 1, 0, 0, mat, 3][look & 7];
+    // (Lamp: and where no photo says, the assessor's year: a building from 1950 on is no 1900s front of narrow lots,
+    // outside the historic districts: 1950 to 1989 the postwar tan-orange brick with wide windows, from 1990 red-brown
+    // face brick with wide windows (16) or gray panel; W Madison's 2010s apartments were downtown's old brick lots)
+    const builtIn = (look >> 11 & 127) ? (look >> 11 & 127) * 2 + 1800 : 0;
+    if (!(look & 7) && builtIn >= 1950 && [0, 1, 11, 12, 13].includes(mat) && !historicDistrictAt(b.cx, b.cz)) {
+      mat = builtIn < 1990 ? 10 : tone < 0.7 ? 16 : 14;
+    }
+    const record = { ...b, tone, ground, minGround, storefronts, shopLook: storefronts ? look : 0 };
     surveyedBuckets[mat].push(record);
     const detail = {
       cx: b.cx, cz: b.cz, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ,
@@ -480,7 +562,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     for (const polygon of b.polygons) {
       const xs = polygon.outer.map((p) => p.x), zs = polygon.outer.map((p) => p.z);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-      colliders.push({ minX, maxX, minZ, maxZ, minY: minGround, maxY: ground + top, polygon });
+      colliders.push({ minX, maxX, minZ, maxZ, minY: minGround, maxY: ground + top, polygon, wall: { look: 'block' } });
       detail.footprints.push({ h: top, pts: polygon.outer, holes: polygon.holes });
     }
     // (no fire escapes: the survey gives no building's year to tell a pre-war walk-up by, so none was ever placed)
@@ -523,6 +605,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
   surveyedBuckets.forEach((items, i) => {
     if (!items.length) return;
     for (const r of items) r.signFronts = !r.storefronts && r.kind !== 5 && r.kind !== 6 && (i < 5 || i > 7) && r.height >= 3.1;
+    for (const r of items) r.facade = i; // (its look, for the far city's block: far-city.js)
     group.add(createBuildingFootprints(materials[i], items, i < 2 || i >= 5 ? b => nearbyReserves(b, 2) : undefined));
   });
   {
@@ -942,7 +1025,9 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     group,
     colliders,
     allBlocks,
-    update
+    update,
+    // Lamp: what the far city (far-city.js) draws as plain blocks beyond the detailed buildings' reach
+    farRecords: { surveyed: surveyedBuckets.flat(), houses: houseRecords, churches }
   };
 }
 

@@ -1,13 +1,16 @@
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
 import { game, hot, save, load, log, asset, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
+import { BIKE_OFF_DV, bikeOnCar } from './car-bikes.js';
+import { sunShadowPass } from './shadow-cadence.js';
 import * as THREE from 'three/webgpu';
 import { pass, mrt, output, normalView, positionView, metalness, roughness, vec2, vec3, smoothstep } from 'three/tsl';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { fsr1 } from 'three/addons/tsl/display/FSR1Node.js';
 import { createPostProcessing } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
-import { CAR_RATIOS, newGearState, shiftGear, engineRPM } from './gearbox.js';
+import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
 import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
@@ -15,7 +18,7 @@ import { buildCityGrid, restoreCityGrid } from './city-grid.js';
 import { buildOutskirts, paintTown } from './outskirts.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildRailways } from './railways.js';
-import { pumpSpots } from './gas-stations.js';
+import { pumpSpots, canopyFootprints, insideCanopy } from './gas-stations.js';
 import { buildParkedCars } from './parked-cars.js';
 import { buildCityBlocks } from './buildings.js';
 import { setDistricts, setNeighborhoods } from './districts.js';
@@ -25,17 +28,23 @@ import { createTrafficSystem, createHighwayTraffic, freewayLanes, VEHICLE_RADIUS
 import { loadCityClosures } from './city-closures.js';
 import { buildRoadPaint } from './road-paint.js';
 import { buildTrafficControls } from './traffic-controls.js';
+import { buildPedSignals } from './ped-signals.js';
+import { buildMidblockBeacons } from './midblock-crossings.js';
 import { buildShopSigns } from './shop-signs.js';
 import { setShopTypes } from './shop-types.js';
 import { createShopInteriors } from './shop-interiors.js';
-import { ThirdPersonControllerManager } from './controllers.js';
+import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js';
+import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
+import { createFlyingTrees, TREE_OFF_DV } from './holidays.js';
 import { TouchControls } from './touch-controls.js';
 import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
 import { gpuOnly, releaseUploaded, useRenderer } from './gpu-only.js';
+import { multiRange, setMultiRangeRenderer } from './multi-range.js';
 import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
-import { FILLS, fillWindow, stageSize } from './stage.js';
+import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
+import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -44,10 +53,15 @@ import { createKnockdowns } from './knockdowns.js';
 import { createHydrantSpray } from './hydrant-spray.js';
 import { createWaterSplash } from './water-splash.js';
 import { createSkidEffects } from './skid-effects.js';
+import { createWireSparks } from './wire-sparks.js';
+import { createWallDebris } from './wall-debris.js';
+import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem } from './city-map.js';
 import { setupSceneCulling, updateSceneCulling, cullAlso, showShadowStandIns } from './scene-culling.js';
+import { installNodeFrameIds } from './node-frame-ids.js';
 import { loadTerrain, setPools, setOnTerrain, groundHeight, waterLevel, riverDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter } from './terrain.js';
-import { loadYardData, allYards } from './yards.js';
+import { loadYardData, allYards, squareYards } from './yards.js';
+import { LIFT } from './ground-lifts.js';
 import { buildCascades, CASCADE_START } from './cascades.js';
 import { buildRiverPeople } from './river-people.js';
 import { buildAnimals } from './animals.js';
@@ -66,7 +80,7 @@ import { createOutdoors } from './outdoors.js';
 import { fetchRiverFlow } from './river-gauge.js';
 import { fetchRiverPfas } from './river-pfas.js';
 import { createPlanes } from './planes.js';
-import { createAirport, onAirfield, PAVE } from './airport.js';
+import { createAirport, onAirfield, PAVE, GROUND_KINDS } from './airport.js';
 import { createScooters } from './scooters.js';
 import { buildBikeRacks } from './bike-racks.js';
 import { probe, gpuTimer } from './gpu-probe.js';
@@ -77,13 +91,18 @@ import { setSitSpots } from './pedestrian-system.js';
 import { buildBallDiamonds } from './ball-diamonds.js';
 import { buildFootballFields } from './football-fields.js';
 import { buildBleachers } from './bleachers.js';
+import { buildRoundabouts } from './roundabouts.js';
 import { buildFreewayBarriers } from './freeway-barriers.js';
 import { buildBoatDocks } from './boat-docks.js';
+import { buildTruckRigs } from './trailers.js';
+import { buildSpecialVehicles, liftCar, lowerCar } from './special-vehicles.js';
 import { buildSkatePark } from './skate-park.js';
 import { buildParkingStructures } from './parking-structures.js';
 import { buildMtbTrails } from './mtb-trails.js';
 import { buildBikeRoutes } from './bike-routes.js';
 import { buildB2BTrail } from './b2b-trail.js';
+import { buildBrickStreets } from './brick-streets.js';
+import { buildUtilityPoles } from './utility-poles.js';
 import { B2B_NAME, onB2B } from './b2b-route.js';
 import { dressForSnow, loadSnowCover } from './snow-cover.js';
 import { createMoon } from './moon.js';
@@ -97,6 +116,8 @@ import { buildCurbCarts, cartDay } from './curb-carts.js';
 import { CHAMPION_TREES } from './champion-trees.js';
 import { VideoRecorder } from './recorder.js';
 import { createGroundShade } from './ground-shade.js';
+import { buildFarCity } from './far-city.js';
+import { createFarArterials } from './far-traffic.js';
 
 // the code and its data in (index.html says so on the loading screen when they don't come)
 window.cityCodeLoaded = true;
@@ -125,6 +146,11 @@ const BUILDING_DATA = ['js/building-geodata.js', 'js/building-geodata.bin.gz'];
 const TREE_DATA = ['js/tree-geodata.js', 'js/tree-geodata.bin.gz', 'js/tree-placements.js'];
 
 async function initApp() {
+  // where an uncaught error came from, for the log (Lamp's loop rethrows it, so the log's own line names only the loop)
+  if (!window.__stackLogged) {
+    window.__stackLogged = true;
+    window.addEventListener('error', (e) => { if (e.error?.stack) console.error(`[stack] ${e.error.stack.split('\n').slice(0, 8).join(' | ')}`); });
+  }
   const container = document.getElementById('canvas-container');
   const loadingOverlay = document.getElementById('loading-overlay');
   const loadingStatus = document.getElementById('loading-status');
@@ -155,10 +181,17 @@ async function initApp() {
   // Lamp: a start with the renderer kept (see the top of this file) shows no loading screen and doesn't wait for it
   let warmStart = false;
   let paintedAt = -Infinity;
+  const LAST_STAGE = 'Preparing shadows and the first frame...';
   async function showLoadingStage(message) {
     if (loadingStatus) loadingStatus.textContent = message;
     if (loadingTrack) loadingTrack.classList.add('is-indeterminate');
     if (document.hidden || warmStart) return;
+    // (on a phone, a quarter second idle first: Safari's engine collects what the stage before let go only when the page
+    // is idle that long, and without it the start's leftovers pile up to a peak the phone stops the page at: about
+    // 2.8 GB to 2.45 GB at its worst, with the road markings cut a batch at a time (terrain.js), for three seconds more)
+    // (and a second and a half before the last stage, with the city built: what the whole build let go is collected then,
+    // not left in the page as it plays, about 110 MB on average there, and no start left holding 1.9 GB)
+    if (TIER.name === 'phone') await new Promise((resolve) => setTimeout(resolve, message === LAST_STAGE ? 1500 : 250));
     // (a frame waited for only when the last label has been up a while: each wait is a frame and a timer, and a
     // label shown for less than that isn't read)
     if (performance.now() - paintedAt < 150) return;
@@ -209,12 +242,38 @@ async function initApp() {
   // says so on screen.
   renderer.onDeviceLost = (info) => { renderer._isDeviceLost = true; graphicsGone(info?.message || 'no reason given'); };
   if (renderer._isDeviceLost) graphicsGone('lost before this change');
-  useRenderer(renderer);
+  useRenderer(renderer); setMultiRangeRenderer(renderer);
+  installNodeFrameIds(renderer);
   // once a page: which GPU WebGL draws with and how fast its JavaScript runs (gpu-probe.js)
   probe(renderer);
   const gpuTime = gpuTimer(renderer);
   // Lamp's runtime draws it at 1920x1080 and fits that to the window (game() below).
   renderer.shadowMap.enabled = QUALITY.shadows;
+  // A shadow is drawn from an opaque material's shape alone, but three.js reads its colour's alpha into the shadow
+  // shader all the same, and so builds and compiles the whole colour (a building's facade: ~115 KB of shader for each
+  // of its shadows). An opaque material's shadow is made as if it had no colour; one that's see-through or cut out by
+  // its alpha keeps it, and so does one marked `userData.shadowFromColor`.
+  if (typeof renderer._getShadowNodes === 'function' && !renderer._getShadowNodes.shapeOnly) {
+    const ownShadowNodes = renderer._getShadowNodes.bind(renderer), shapeOnly = new WeakMap();
+    renderer._getShadowNodes = (m) => {
+      if (!m.colorNode || m.transparent || m.alphaTest > 0 || m.alphaTestNode || m.userData.shadowFromColor) return ownShadowNodes(m);
+      let shape = shapeOnly.get(m);
+      if (!shape) shapeOnly.set(m, (shape = Object.create(m, { colorNode: { value: null } })));
+      return ownShadowNodes(shape);
+    };
+    renderer._getShadowNodes.shapeOnly = true;
+  }
+  // An instanced mesh with none of its places in use (a splash, the rigs not towing, the far ducks while none are far)
+  // is a draw of nothing, in the view and both shadow cascades: about 70 a frame. Not drawn (three's own culling hook;
+  // a render bundle's objects are left to it, recorded once for whatever they hold later)
+  const drawing = renderer.drawingPipeline;
+  if (drawing?.isCulled && !drawing.isCulled.skipsEmpty) {
+    const culled = drawing.isCulled;
+    drawing.isCulled = function (object, camera) {
+      return (object.isInstancedMesh && object.count === 0 && !(this._bundleDepth > 0)) || culled.call(this, object, camera);
+    };
+    drawing.isCulled.skipsEmpty = true;
+  }
   if (QUALITY.streetLights) renderer.lighting = new ClusteredLighting(256, 32, 28, 48);
 
   // Start-up phase timings (logged once as "[init] ...") to keep load-time regressions traceable
@@ -287,12 +346,19 @@ async function initApp() {
     // Island-wide static geometry: chunk & distance-cull the small props, shadow stand-ins for the big casters
     // (scene-culling.js)
     const culled = cull ? cull(group, [group], QUALITY.shadows) : []; // no stand-ins without shadows
-    if (still) gpuOnly(group);
+    // (on a phone, its triangles' shared corners shared first: gpu-only.js compactVertices)
+    // (its still meshes that share a material drawn as one, each still culled on its own: multi-range.js. Not on a
+    // phone, where memory is short: the merge holds a second copy of the part's vertices while it's made, and comes
+    // before the shared corners above could shrink them)
+    const merged = still && TIER.name !== 'phone' ? multiRange(group, renderer) : [];
+    if (still) gpuOnly(group, { compact: TIER.name === 'phone' });
+    for (const m of merged) gpuOnly(m);
     return {
       group, made, culled,
       dispose() {
         group.removeFromParent();
         group.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) m?.dispose?.(); });
+        for (const m of merged) m.geometry.dispose();
       }
     };
   }
@@ -322,7 +388,7 @@ async function initApp() {
   // the bike racks round town with bicycles locked to them, and the e-bike docks by the Diag, to borrow from (bike-racks.js)
   const racksPart = await live.keep('bikeRacks', () => cityPart((g) => buildBikeRacks(g), { cull: setupSceneCulling }), { inputs: [heights], from: ['js/bike-racks.js', 'data/bike-racks.json'] });
   // the town's outdoor swimming pools, to swim in, and to sink a car in (pools.js); their water is the river's kind
-  const poolsPart = await live.keep('pools', () => cityPart((g) => buildPools(g), { cull: setupSceneCulling }), { inputs: [heights], from: ['js/pools.js', 'data/pools.json'] });
+  const poolsPart = await live.keep('pools', () => cityPart((g) => buildPools(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/pools.js', 'data/pools.json'] });
   setPools(poolsPart.made);
   // the tables and chairs out on the patios and the sidewalks in front of the cafes, restaurants and bars (outdoor-seating.js)
   const seatingPart = await live.keep('outdoorSeating', () => cityPart((g) => buildOutdoorSeating(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/outdoor-seating.js', 'data/outdoor-seating.json'] });
@@ -332,6 +398,8 @@ async function initApp() {
   // the bleachers by the fields and tracks (bleachers.js)
   // the freeways' guardrails, cable and concrete median barriers (freeway-barriers.js)
   const barriersPart = await live.keep('freewayBarriers', () => cityPart((g) => buildFreewayBarriers(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/freeway-barriers.js', 'js/overpass-data.js'] });
+  // the roundabouts' central islands (roundabouts.js)
+  const roundaboutsPart = await live.keep('roundabouts', () => cityPart((g) => buildRoundabouts(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/roundabouts.js', 'js/roundabout-data.js'] });
   const bleachersPart = await live.keep('bleachers', () => cityPart((g) => buildBleachers(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/bleachers.js', 'data/bleachers.json'] });
   // the docks and boat launches on the river and its ponds, with boats tied up (boat-docks.js)
   const docksPart = await live.keep('boatDocks', () => cityPart((g) => buildBoatDocks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/boat-docks.js', 'data/boat-docks.json'] });
@@ -341,6 +409,14 @@ async function initApp() {
   const mtbPart = await live.keep('mtbTrails', () => cityPart((g) => buildMtbTrails(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/mtb-trails.js', 'data/mtb-trails.json'] });
   // the Border to Border Trail's fresh asphalt and centre line, its wayfinding signs and markers (b2b-trail.js)
   const b2bPart = await live.keep('b2bTrail', () => cityPart((g) => buildB2BTrail(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/b2b-trail.js', 'js/b2b-route.js', 'js/b2b-data.js'] });
+  // Ann Arbor's brick streets by Kerrytown and the Old Fourth Ward, paved over the asphalt (brick-streets.js)
+  const brickPart = await live.keep('brickStreets', () => cityPart(async (g) => {
+    const made = buildBrickStreets(g);
+    await setOnTerrain(g); // cut along the road's own triangles, 3 mm over it (brick-streets.js)
+    return made;
+  }, { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/brick-streets.js', 'js/brick-streets-data.js'] });
+  // the overhead wires of the older neighbourhoods and arterials: wooden poles, crossarms, sagging lines (utility-poles.js)
+  const polesPart = live.keep('utilityPoles', () => cityPart((g) => buildUtilityPoles(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/utility-poles.js'] });
   // Ann Arbor Municipal Airport south of town, with helicopters parked by the FBO to fly (airport.js)
   const airportPart = live.keep('airport', () => cityPart((g) => createAirport(g)), { inputs: [heights], from: ['js/airport.js', 'js/airport-data.js'] });
   // Lamp: the moon in its real phase (moon.js)
@@ -383,6 +459,8 @@ async function initApp() {
   const addresses = addressBytes ? JSON.parse(new TextDecoder().decode(addressBytes)) : null;
   const gasBytes = await asset('data/gas-stations.json');
   const gasStations = gasBytes ? JSON.parse(new TextDecoder().decode(gasBytes)) : null;
+  // (under one, a car's nitrous bottle is filled: below)
+  const gasCanopies = canopyFootprints(gasStations, true);
   // the roof shapes OpenStreetMap's mappers tagged (build-roof-shapes.py), for the houses that have one
   const roofBytes = await asset('data/roof-shapes.json');
   setRoofShapes(roofBytes ? JSON.parse(new TextDecoder().decode(roofBytes)) : null);
@@ -396,6 +474,10 @@ async function initApp() {
     { inputs: [heights, landmarks, parkingPart, bandShellPart, restroomsPart, draftedPart], from: [CITY_MAP, ...BUILDING_DATA, 'data/addresses.json', 'data/districts.json', 'data/gas-stations.json', 'data/roof-shapes.json', 'data/building-looks.json', 'data/shop-types.json', 'js/shop-types.js', 'js/building-footprints.js', 'js/houses.js', 'js/trees.js'] });
   const cityBlocks = blocks.made;
   markInit('blocks');
+  // Lamp: the far city, every building and house past the detailed ones' reach as a plain block (far-city.js)
+  const farCityPart = live.keep('farCity', () => cityPart((g) => buildFarCity(g, cityBlocks.farRecords,
+    blocks.group.getObjectByName('AnnArborHouses')?.userData.stream), { still: true }),
+  { inputs: [heights, blocks], from: ['js/far-city.js', 'js/houses.js'] });
   const allColliders = [...landmarkColliders, ...cityBlocks.colliders, ...outskirts.colliders, ...(cityGrid.colliders || [])];
 
   await showLoadingStage('Placing trees, streetlights and street furniture...');
@@ -405,10 +487,10 @@ async function initApp() {
   const furnitureBytes = await asset('data/street-furniture.json');
   const streetFurniture = furnitureBytes ? JSON.parse(new TextDecoder().decode(furnitureBytes)) : null;
   const details = await live.keep('streetDetails', () => cityPart(async (g) => {
-    const made = buildStreetDetails(g, allColliders, streetFurniture, parkingPart.made.inside, draftedPart.made.yard || []);
+    const made = buildStreetDetails(g, allColliders, streetFurniture, parkingPart.made.inside, draftedPart.made.yard || [], bleachersPart.made.colliders || []);
     await setOnTerrain(g.getObjectByName('StreetDetails'));
     return made;
-  }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/champion-trees.js'] });
+  }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/champion-trees.js'] });
   const streetDetails = details.made;
   markInit('streetDetails');
   await showLoadingStage('Creating traffic and pedestrian routes...');
@@ -437,6 +519,11 @@ async function initApp() {
     farCull: 1600 * Math.max(0.5, TIER.farCut)
   })), { inputs: [grid, traffic], from: [CITY_MAP, 'js/road-network.js'] });
   const highwayTraffic = highway.made;
+  // Lamp: and the far fleet on the arterials, beyond the near traffic's reach (far-traffic.js)
+  const arterial = live.keep('arterialTraffic', () => cityPart((g) => createFarArterials(g, traffic.made.network, {
+    hideNear: VEHICLE_RADIUS - 20
+  })), { inputs: [grid, traffic], from: [CITY_MAP, 'js/road-network.js', 'js/far-traffic.js'] });
+  const arterialTraffic = arterial.made;
   await showLoadingStage('Adding road markings...');
   const roadPaint = await live.keep('roadPaint', () => cityPart(async (g) => {
     const made = buildRoadPaint(g, traffic.made.network);
@@ -455,6 +542,13 @@ async function initApp() {
   const bikeRoutesPart = await live.keep('bikeRoutes', () => cityPart((g) => buildBikeRoutes(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic], from: [CITY_MAP, 'js/bike-routes.js'] });
   // Traffic lights and stop & yield signs where the road network put them (traffic-controls.js)
   const controlsPart = live.keep('trafficControls', () => cityPart((g) => buildTrafficControls(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic, details], from: ['js/traffic-controls.js'] });
+  // the crosswalks between junctions, with their flashing beacons and hybrid beacons where the map has them
+  // (midblock-crossings.js, data/ped-beacons.json): found on the road network, then drawn
+  const beaconBytes = await asset('data/ped-beacons.json');
+  trafficSystem.setPedBeacons?.(beaconBytes ? JSON.parse(new TextDecoder().decode(beaconBytes)).beacons : []);
+  const midblockPart = live.keep('midblockBeacons', () => cityPart((g) => buildMidblockBeacons(g, traffic.made.network.mids || [])), { inputs: [heights, traffic], from: ['js/midblock-crossings.js', 'data/ped-beacons.json'] });
+  // the pedestrian signals at the lights' crosswalks, on the walkers' own timing (ped-signals.js)
+  const pedSignalsPart = live.keep('pedSignals', () => cityPart((g) => buildPedSignals(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic], from: ['js/ped-signals.js', 'js/pedestrian-routes.js'] });
   // Signs over the real shops, restaurants and cafes (shop-signs.js, from OpenStreetMap)
   const signsPart = live.keep('shopSigns', () => cityPart((g) => buildShopSigns(g), { cull: setupSceneCulling, still: true }), { inputs: [heights, blocks], from: ['js/shop-signs.js', 'js/shop-types.js', 'data/shop-types.json'] });
   await showLoadingStage('Laying the railroads...');
@@ -479,11 +573,25 @@ async function initApp() {
   // traffic and walkers stop at the crossings' gates while their lamps flash (traffic.js); handed over again on each
   // run of this file, as either part may have been made again by a change
   trafficSystem.setRailCrossings?.(railways.crossings || []);
+  // Semis backed up to the loading docks, and pickups with their boats or cargo trailers parked (trailers.js): before
+  // the parked cars, which keep off them and park the pickups that tow the trailers
+  // (kept off the posts along the curbs and the blocks shut for road work, whose boxes are added after them)
+  const curbKeep = { closures: traffic.made.closures || [], posts: [...(details.made.obstacles || []), ...(controlsPart.made?.obstacles || []),
+    ...(pedSignalsPart.made?.obstacles || []), ...(polesPart.made?.obstacles || [])] };
+  const rigsPart = await live.keep('truckRigs', () => cityPart((g) => buildTruckRigs(g, railways.nearTrack, allColliders, curbKeep)), { inputs: [heights, railPart], from: ['js/trailers.js', 'data/truck-docks.json', 'data/boat-docks.json'] });
+  const truckRigs = rigsPart.made;
+  truckRigs.moving = () => traffic.made.rollbacks(); // (the rollbacks out on the road, their beds ramps too)
+  // Snowplows and tow trucks at the curb, trail buggies at the trailheads (special-vehicles.js): before the parked cars,
+  // which keep off them
+  const specialsPart = await live.keep('specials', () => cityPart((g) => buildSpecialVehicles(g, railways.nearTrack, allColliders, truckRigs.rollbacks, curbKeep)),
+    { inputs: [heights, railPart, rigsPart], from: ['js/special-vehicles.js', 'data/mtb-trails.json'] });
+  const specials = specialsPart.made;
   // Cars parked in the lots and along the main streets downtown, solid to the player (parked-cars.js)
-  const parkedPart = live.keep('parkedCars', () => cityPart((g) => buildParkedCars(g, railways.nearTrack, [...parkingPart.made.stalls, ...pumpSpots(gasStations)])), { inputs: [heights, parkingPart], from: ['js/parked-cars.js', 'js/curb-parking.js', 'js/railways.js', 'js/gas-stations.js', 'data/curb-cuts.bin.gz'] });
+  const parkedPart = live.keep('parkedCars', () => cityPart((g) => buildParkedCars(g, railways.nearTrack, [...parkingPart.made.stalls, ...pumpSpots(gasStations)], (x, z) => truckRigs.keepOut(x, z) || specials.keepOut(x, z), truckRigs.pickupSpots,
+    (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z))), { inputs: [heights, parkingPart, rigsPart, specialsPart], from: ['js/parked-cars.js', 'js/curb-parking.js', 'js/railways.js', 'js/gas-stations.js', 'data/curb-cuts.bin.gz'] });
   const parkedCars = parkedPart.made;
   // Kayaks pulled up on the river's banks at the parks, to get into there (kayak-launches.js)
-  const launchesPart = live.keep('kayakLaunches', () => cityPart((g) => buildKayakLaunches(g)), { inputs: [heights], from: ['js/kayak-launches.js'] });
+  const launchesPart = live.keep('kayakLaunches', () => cityPart((g) => buildKayakLaunches(g), { cull: setupSceneCulling }), { inputs: [heights], from: ['js/kayak-launches.js'] });
   const kayakLaunches = launchesPart.made;
   log(`[kayaks] ${kayakLaunches.count} on the banks`);
   // The Gallup Park canoe livery: its docks, racks, rental kayaks and pedal boats, and people out on its pond (gallup-livery.js)
@@ -558,9 +666,16 @@ async function initApp() {
   const cartsPart = live.keep('curb-carts', () => cityPart((g) => buildCurbCarts(g, cartData, addresses), { cull: setupSceneCulling }), { inputs: [heights, grid], from: ['js/curb-carts.js', 'data/collection-days.json', 'data/addresses.json'] });
   log(`[carts] ${cartsPart.made.count} carts${cartsPart.made.bags ? ` and ${cartsPart.made.bags} bags of leaves` : ''} out for ${cartsPart.made.day || 'no pickup today'}`);
   allColliders.push(...roadWork.colliders);
+  allColliders.push(...truckRigs.colliders);
+  allColliders.push(...specials.colliders);
   allColliders.push(...airportPart.made.colliders);
   allColliders.push(...bleachersPart.made.colliders);
   allColliders.push(...barriersPart.made.colliders);
+  allColliders.push(...roundaboutsPart.made.colliders);
+  // the big pools' fences (pools.js)
+  allColliders.push(...(poolsPart.made.colliders || []));
+  // the drafted yards' fence panels (drafted-yards.js)
+  allColliders.push(...(draftedPart.made.fences || []));
   // the diamonds' backstops, dugouts and fences (ball-diamonds.js)
   allColliders.push(...(diamondsPart.made.colliders || []));
   // the town's helipads, painted on the roofs (or ground) where the map has them (helipads.js)
@@ -573,19 +688,33 @@ async function initApp() {
     const knock = o.kind && !o.fixed && (o.pose || o.parts?.length) ? { ...o, g, down: false } : null;
     return { minX: o.x - o.r, maxX: o.x + o.r, minZ: o.z - o.r, maxZ: o.z + o.r, minY: g - 1, maxY: g + 6, thin: true, knock };
   };
+  // (and the houses' curbside mailboxes, each on its post: houses.js)
   const knockBoxOf = new Map();
-  for (const o of [...(details.made.obstacles || []), ...(controlsPart.made.obstacles || []), ...(seatingPart.made.obstacles || [])]) {
+  for (const o of [...(details.made.obstacles || []), ...(controlsPart.made.obstacles || []), ...(pedSignalsPart.made.obstacles || []), ...(seatingPart.made.obstacles || [])]) {
     const b = obstacleBox(o);
     knockBoxOf.set(o, b);
     allColliders.push(b);
   }
   // where the player can sit (seats.js): the benches, cafe chairs, picnic benches and bleachers, each with what knocks it over
   const seatObstacles = seatingPart.made.obstacles || [];
+  // (Lamp: and the parks' picnic tables (street-details.js), two places on each bench, either side, facing the table:
+  // its benches 0.62 m out from its middle and 0.46 m up)
+  const picnicSeats = [];
+  for (const o of details.made.obstacles || []) {
+    if (o.kind !== 'picnic' || o.yaw == null) continue;
+    const c = Math.cos(o.yaw), sn = Math.sin(o.yaw);
+    for (const lz of [0.62, -0.62]) for (const lx of [-0.45, 0.45]) {
+      const x = o.x + lx * c + lz * sn, z = o.z - lx * sn + lz * c;
+      picnicSeats.push({ x, z, y: groundHeight(x, z) + 0.47, yaw: o.yaw + (lz > 0 ? Math.PI : 0), kind: 'picnic table', ob: o });
+    }
+  }
   const seatSpots = createSeats({
     benches: (details.made.obstacles || []).filter((o) => o.kind === 'bench' && o.yaw != null),
-    seats: seatingPart.made.seats || [],
+    // (the ball diamonds' benches give their height over the ground: set on it here)
+    seats: [...(seatingPart.made.seats || []), ...picnicSeats,
+      ...(diamondsPart.made?.seats || []).map((s) => ({ ...s, y: groundHeight(s.x, s.z) + s.y }))],
     bleachers: bleachersPart.made.seats || [],
-    boxOf: (s) => knockBoxOf.get(s.of != null ? seatObstacles[s.of] : s) || null
+    boxOf: (s) => knockBoxOf.get(s.ob || (s.of != null ? seatObstacles[s.of] : s)) || null
   });
   log(`[seats] ${seatSpots.count} places to sit`);
   seatingPart.made.bindColliders?.((o) => knockBoxOf.get(o)); // put away out of season and overnight (street-life.js)
@@ -613,30 +742,107 @@ async function initApp() {
   scene.add(groundShade.group);
   // the carts at the curb: knocked flying by the car (knockdowns.js), never shaded on the ground as the buildings are
   for (const o of cartsPart.made.obstacles || []) allColliders.push(obstacleBox(o));
+  // the utility poles: solid, knocked over by a fast car (utility-poles.js), falling the way it was going, or the
+  // nearest way to that clear of a building's wall, so it lies where it can be seen
+  const FALL_TRIES = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6];
+  for (const o of polesPart.made.obstacles || []) {
+    o.aim = (dx, dz) => {
+      const g = groundHeight(o.x, o.z);
+      for (const t of FALL_TRIES) {
+        const c = Math.cos(t), s = Math.sin(t), fx = dx * c + dz * s, fz = dz * c - dx * s;
+        let clear = true;
+        for (let d = 2; d <= 10 && clear; d += 2) clear = !controllerManager.solidAt(o.x + fx * d, g + 1.5, o.z + fz * d);
+        if (clear) return [fx, fz];
+      }
+      return [dx, dz];
+    };
+    allColliders.push(obstacleBox(o));
+  }
   // a hydrant knocked off its main gushes water (hydrant-spray.js)
   const hydrantSpray = createHydrantSpray(scene);
   const skidEffects = createSkidEffects(scene);
+  // the sparks off a knocked-down utility pole's power lines, and off steel scraping the road (wire-sparks.js): a car
+  // sliding on its side or roof (car-tumble.js), along a guardrail or bottoming out (controllers.js)
+  const wireSparks = createWireSparks(scene, { cue: (kind, at, i) => audioSystem?.cue(kind, at, i) });
+  tumbleHooks.scrape = wireSparks.scrape;
   // the car, sport bike or bicycle going into the river and out again (water-splash.js)
   const waterSplash = createWaterSplash(scene);
   const gushList = [];
+  const FENCES = new Set(['yardfence', 'chainlink', 'poolfence']);
   const knockdowns = createKnockdowns({
     onFall: (it, speed) => {
       log(`[knock] a ${it.kind} went over at ${Math.round(speed * 3.6)} km/h`);
       if (it.kind === 'hydrant') hydrantSpray.start(it.x, it.z);
+      // a gas pump sheared off its island: the vapour in its line hissing out (no fire)
+      if (it.kind === 'pump' && !it.vented) { it.vented = true; audioSystem?.cue('vent', { x: it.x, y: it.g, z: it.z }, 1); }
+      // a fence panel splitting off its posts (drafted-yards.js), chain link duller
+      if (FENCES.has(it.kind)) audioSystem?.cue('fence', { x: it.x, y: it.g + 0.6, z: it.z }, it.kind === 'chainlink' || it.kind === 'poolfence' ? 0.3 : 1);
+      if (it.kind === 'utility') {
+        wireSparks.tear(it.x, it.g + 9.6, it.z);
+        // the power off along its lines: their streetlights flicker and go dark a while (street-details.js)
+        const dark = details.made.blackout?.(it.lines?.(), it);
+        if (dark) log(`[knock] ${dark} streetlights out along its lines`);
+      }
+      // a shelter's other posts go with the one hit: out of the way as it sags (street-details.js)
+      for (const o of it.together || []) {
+        const b = knockBoxOf.get(o);
+        if (b?.knock && !b.knock.down) { b.knock.down = true; b.maxY = -1e6; }
+      }
     },
-    onLand: (it, spin) => audioSystem?.cue(it.kind === 'tree' ? 'thud' : 'crash',
-      { x: it.x + it.dx * it.height * 0.6, y: it.g, z: it.z + it.dz * it.height * 0.6 }, Math.min(1, 0.4 + spin * 0.2)),
+    onLand: (it, spin) => (it.kind === 'utility' && wireSparks.snap(it.x + it.dx * 9.6, it.z + it.dz * 9.6), audioSystem?.cue(it.kind === 'tree' || FENCES.has(it.kind) ? 'thud' : 'crash',
+      { x: it.x + it.dx * it.height * 0.6, y: it.g, z: it.z + it.dz * it.height * 0.6 }, Math.min(1, 0.4 + spin * 0.2))),
     // a cart come to rest is solid where it lies: put its box in the collision cells there (controllers.js)
     onRest: (it, c) => {
       for (const cm of colliderManagers) cm.refreshCollider(c);
-    }
+    },
+    onLie: (it) => layDown(it)
   });
+  // What's been knocked down lies in the way where it fell: a box along it, from its foot the way it fell. A felled tree,
+  // its trunk and crown, is a wall; a pole, a lamp post or a signal's mast is a log in the road, driven over with a
+  // jolt and stepped over on foot. Traffic stops short of any of them across its lane (stillBodies, below).
+  const LIE_KINDS = { tree: 'wall', utility: 'bump', lamp: 'bump', signal: 'bump', flagpole: 'bump' };
+  const lying = [];
+  function layDown(it) {
+    const how = LIE_KINDS[it.kind];
+    if (!how) return;
+    const tree = how === 'wall';
+    const L = it.height * (tree ? 0.95 : 1), hx = tree ? Math.max(0.7, it.height * 0.12) : 0.3, hz = L / 2;
+    const cs = it.dz, sn = it.dx, cx = it.x + it.dx * hz, cz = it.z + it.dz * hz;
+    const ex = Math.abs(cs) * hx + Math.abs(sn) * hz, ez = Math.abs(sn) * hx + Math.abs(cs) * hz;
+    const c = { minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez, minY: it.g - 1, maxY: it.g + (tree ? 1.8 : 0.4),
+      obb: { cx, cz, hx, hz, cs, sn } };
+    if (!tree) {
+      // over it, not into it: a jolt as the car's wheels go over (once a crossing), nothing on foot
+      const jolted = new WeakSet();
+      c.stepOn = (x, z, y, mode) => {
+        if (mode !== 'car') return true;
+        const dx = x - cx, dz = z - cz, across = Math.abs(dx * cs - dz * sn), along = Math.abs(dx * sn + dz * cs);
+        for (const cm of colliderManagers) {
+          const car = cm.entities.car;
+          if (!car?.position || Math.abs(car.position.x - x) + Math.abs(car.position.z - z) > 1.5) continue;
+          if (along > hz + 1.2 || across > 2.2) jolted.delete(car);
+          else if (across < 1.2 && !jolted.has(car)) {
+            jolted.add(car);
+            const hit = Math.min(1, Math.abs(car.speed || 0) / 15);
+            car.heaveVel = (car.heaveVel || 0) + 0.8 + hit * 1.6;
+            car.pitchVel = (car.pitchVel || 0) + (0.6 + hit * 1.2) * Math.sign(car.speed || 1);
+            car.speed *= 0.94;
+            audioSystem?.cue('thud', { x, y: it.g, z }, 0.3 + hit * 0.4);
+          }
+        }
+        return true;
+      };
+    }
+    for (const cm of colliderManagers) cm.refreshCollider(c);
+    lying.push({ position: { x: cx, y: it.g, z: cz }, heading: Math.atan2(it.dx, it.dz), boxW: hx, boxL: hz });
+    log(`[knock] a ${it.kind} lies across ${Math.round(L)} m, ${tree ? 'a wall' : 'a bump'}`);
+  }
   // Lamp: Ann Arbor's animals, near the player only; never anyone's obstacle (animals.js)
   // (none on the Xbox, where they're never shown: an empty part, so their models and shaders aren't made there at all)
   const animalsPart = live.keep('animals', () => cityPart((g) => (XBOX ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/deer.js'] });
   // the rooms behind the shopfronts' glass, near the player: furniture and people (shop-interiors.js)
-  const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
-  const parts = [shopRoomsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, outskirtsPart, landmarks, blocks, details, traffic, highway, roadPaint, controlsPart, signsPart, railPart, parkedPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart];
+  const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
+  const parts = [rigsPart, specialsPart, shopRoomsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
   for (const part of parts) {
     scene.add(part.group);
     cullAlso(part.culled);
@@ -656,6 +862,115 @@ async function initApp() {
   // camera for their level of detail, trees.js): the scene calls it for each part.
   // the houses near the player, on a phone (houses.js streamHouses)
   const houseStream = blocks.group.getObjectByName('AnnArborHouses')?.userData.stream;
+  // the curbside mailboxes of the houses built near the player, solid and knocked over while their houses are here
+  // (none where a street tree, a pole, a sign or a hydrant already stands on the tree lawn: that one's left out)
+  const postsOf = new Map();
+  let standing = null;
+  const crowded = (x, z) => {
+    if (!standing) {
+      standing = new Map();
+      for (const c of allColliders) {
+        if (!c.thin || !c.knock || c.knock.kind === 'postbox') continue;
+        const k = Math.floor(c.knock.x / 10) * 100000 + Math.floor(c.knock.z / 10);
+        if (!standing.has(k)) standing.set(k, []);
+        standing.get(k).push(c.knock);
+      }
+    }
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      for (const o of standing.get((Math.floor(x / 10) + a) * 100000 + Math.floor(z / 10) + b) || []) {
+        if (Math.hypot(o.x - x, o.z - z) < (o.r || 0.2) + 1.1) return true;
+      }
+    }
+    return false;
+  };
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  // Lamp: and only where the map has a tree lawn, grass between the curb and the sidewalk (the yards' lawns, yards.js):
+  // where the sidewalk runs to the curb, or the map doesn't say, there's none. Each yard square's lawns read once.
+  const lawnSquares = new Map();
+  const lawnsOf = (key) => {
+    if (!lawnSquares.has(key)) lawnSquares.set(key, squareYards(key).then(({ lawns, driveways }) => {
+      const box = (rings) => {
+        const o = rings[0];
+        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (let i = 0; i < o.length; i += 2) { x0 = Math.min(x0, o[i]); x1 = Math.max(x1, o[i]); z0 = Math.min(z0, o[i + 1]); z1 = Math.max(z1, o[i + 1]); }
+        return { rings, x0, x1, z0, z1 };
+      };
+      return { lawns: lawns.map(box), paved: driveways.map(box) };
+    }).catch(() => ({ lawns: [], paved: [] })));
+    return lawnSquares.get(key);
+  };
+  const inRing = (r, x, z) => {
+    let c = false;
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c;
+    }
+    return c;
+  };
+  const inAny = (list, x, z) => list.some((p) => x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1 && inRing(p.rings[0], x, z) && !p.rings.slice(1).some((h) => inRing(h, x, z)));
+  // where on the tree lawn it stands: from the curb in toward the house (yaw faces the street) to the grass's near
+  // edge, if that's within a metre and a half (any further is a front yard's, behind the sidewalk), and a little in
+  // from it, with a hand's breadth of grass all round its foot; or null, where there's no tree lawn
+  const onTreeLawn = async (p) => {
+    const { lawns, paved } = await lawnsOf(Math.floor(p.x / 500) * 100000 + Math.floor(p.z / 500));
+    const nx = Math.sin(p.yaw), nz = Math.cos(p.yaw);
+    const grass = (x, z) => inAny(lawns, x, z) && !inAny(paved, x, z);
+    for (let d = -0.4; d <= 1.5; d += 0.1) {
+      if (!grass(p.x - nx * d, p.z - nz * d)) continue;
+      const x = p.x - nx * (d + 0.35), z = p.z - nz * (d + 0.35);
+      const ok = [[0, 0], [0.25, 0], [-0.25, 0], [0, 0.3], [0, -0.3]].every(([a, b]) => grass(x + nx * a + nz * b, z + nz * a - nx * b));
+      return ok ? { x, z } : null;
+    }
+    return null;
+  };
+  // one instance's matrix set, where the scene's culling drew it if it moved it into a chunk (scene-culling.js)
+  const setAt = (mesh, i, matrix) => {
+    const [m, j] = mesh.userData.movedTo?.[i] || [mesh, i];
+    m.setMatrixAt(j, matrix);
+    m.instanceMatrix.needsUpdate = true;
+  };
+  const getAt = (mesh, i) => {
+    const [m, j] = mesh.userData.movedTo?.[i] || [mesh, i];
+    const out = new THREE.Matrix4();
+    m.getMatrixAt(j, out);
+    return out;
+  };
+  const housePosts = async (made, on) => {
+    const mb = made.userData.mailboxes;
+    if (!mb) return;
+    if (!on) { removeColliders(postsOf.get(made) || []); postsOf.delete(made); return; }
+    postsOf.set(made, []);
+    // (none shown until it's known where they stand)
+    const placed = mb.sites.map((p) => getAt(p.mesh, p.i));
+    mb.sites.forEach((p) => setAt(p.mesh, p.i, hidden));
+    // (where a street tree, a pole or a hydrant stands at its spot, a step or two along the curb either way, clear of it)
+    const clearSpot = async (p) => {
+      const ax = Math.cos(p.yaw), az = -Math.sin(p.yaw);
+      for (const t of [0, 1.3, -1.3, 2.6, -2.6]) {
+        const at = await onTreeLawn({ x: p.x + ax * t, z: p.z + az * t, yaw: p.yaw });
+        if (at && !crowded(at.x, at.z)) return at;
+      }
+      return null;
+    };
+    const lawn = await Promise.all(mb.sites.map(clearSpot));
+    if (!postsOf.has(made)) return; // (its houses let go meanwhile)
+    const list = [];
+    mb.sites.forEach((p, i) => {
+      const at = lawn[i];
+      if (!at) return;
+      setAt(p.mesh, p.i, placed[i].setPosition(at.x, groundHeight(at.x, at.z) + LIFT.lawn, at.z));
+      list.push(obstacleBox({ x: at.x, z: at.z, r: 0.14, kind: 'postbox', height: 1.2, parts: [p.mesh, p.i] }));
+    });
+    // (and the mailboxes' bounds found again where they now stand: taken while all were hidden, at the origin with no
+    // size, the renderer would think them out of view and draw none. Their geometry keeps its arrays: houses.js)
+    for (const mesh of mb.meshes) mesh.boundingSphere = mesh.boundingBox = null;
+    postsOf.set(made, list);
+    addColliders(list);
+  };
+  const houseGroup = blocks.group.getObjectByName('AnnArborHouses');
+  if (houseStream) {
+    for (const made of houseStream.built.values()) housePosts(made, true);
+    houseStream.onPosts = housePosts;
+  } else if (houseGroup) housePosts(houseGroup, true);
   // Lamp: snow lies where it really lies today (snow-cover.js), on what stands still: moving traffic, people, the
   // river and the sky stay as they are
   // (only once there is snow: on a bare day the materials keep their shaders as they are)
@@ -665,7 +980,7 @@ async function initApp() {
   const coverWithSnow = () => loadSnowCover().then((cover) => {
     if (cover <= 0) return;
     poolsPart.group.traverse((o) => { if (o.isMesh && /^(Pool floor|Pool walls|Lane ropes)/.test(o.name)) for (const m of [o.material].flat()) m.userData.snow = 0; });
-    for (const part of [grid, bandShellPart, restroomsPart, outskirtsPart, landmarks, blocks, details, controlsPart, signsPart, railPart, parkedPart, roadWorkPart, scootersPart, racksPart, seatingPart, poolsPart, diamondsPart, footballPart, bleachersPart, docksPart, skatePart, mtbPart, b2bPart, parkingPart, airportPart]) dressForSnow(part.group);
+    for (const part of [grid, bandShellPart, restroomsPart, outskirtsPart, landmarks, blocks, details, controlsPart, pedSignalsPart, signsPart, railPart, parkedPart, roadWorkPart, scootersPart, racksPart, seatingPart, poolsPart, diamondsPart, footballPart, bleachersPart, docksPart, skatePart, mtbPart, b2bPart, brickPart, parkingPart, airportPart]) dressForSnow(part.group);
   });
   coverWithSnow();
   // Ann Arbor's date, checked about once a minute by the clock and as the page is shown again (a session left running
@@ -710,11 +1025,39 @@ async function initApp() {
   const controllerManager = new ThirdPersonControllerManager(scene, allColliders);
   colliderManagers.push(controllerManager);
   controllerManager.knockdowns = knockdowns;
+  controllerManager.wireSparks = wireSparks;
+  // a wall the car's driven hard into: its pieces thrown back out (wall-debris.js), and the crack of it, a wood wall
+  // splintering and a brick one crunching, over the crash itself (controllers.js smashWall)
+  const wallDebris = createWallDebris(scene, { ground: (x, z, y) => controllerManager.getGroundHeight(x, z, 'car', y) });
+  controllerManager.wallDebris = wallDebris;
+  controllerManager.onWallSmash = (at, strength, brick) => {
+    audioSystem.cue(brick ? 'thud' : 'fence', at, 0.6 + strength * 0.4);
+    audioSystem.cue('crash', at, 0.7 + strength * 0.3);
+  };
   controllerManager.parkedCars = parkedCars;
+  // the cruisers chasing the player see what the player's car does: the things in their way off the road, and the ground
+  // (ramps, kerbs, the stadium's stands) to drive up and fly off (traffic.js pursuit)
+  trafficSystem.setColliderQuery?.((x, z, r) => controllerManager.nearColliders(x, z, r));
+  trafficSystem.setGroundQuery?.((x, z, y) => controllerManager.getGroundHeight(x, z, 'car', y));
+  // the Christmas trees a hard hit throws off cars' roofs (holidays.js)
+  const flyingTrees = controllerManager.flyingTrees = createFlyingTrees(scene, groundHeight, (x, y, z) => controllerManager.solidAt(x, y, z));
   controllerManager.kayakLaunches = kayakLaunches;
+  // what parked cars carry thrown off them in a crash, to lie where it lands; a kayak afloat on the river is one more
+  // to get into and paddle (car-cargo.js, kayak-launches.js adopt)
+  // (one come down in a pool floats there as it is, not one of the river's)
+  const inPool = (x, z) => { const P = poolsPart.made; return !!(P?.wet ? P.wet(x, z) : P?.at?.(x, z)); };
+  const looseCargo = createLooseCargo(scene, { onFloat: (x, z, yaw, hex) => !inPool(x, z) && kayakLaunches.adopt?.(x, z, yaw, hex) });
+  parkedCars.onCargo = (kind, cargo, hex, mat, vx, vy, vz) => looseCargo.toss(kind, cargo, hex, mat, vx, vy, vz);
+  parkedCars.near = (x, z, r) => controllerManager.nearColliders(x, z, r);
   controllerManager.livery = liveryPart.made;
   controllerManager.riverPeople = riverPeoplePart.made;
   controllerManager.docks = docksPart.made;
+  controllerManager.truckRigs = truckRigs;
+  const _slungAt = { x: 0, y: 0, z: 0 };
+  // a trailer unhitched (trailers.js): its boxes among the city's
+  Object.assign(truckRigs.hooks, { add: addColliders, remove: removeColliders, clear: (x, z, r, y) => controllerManager.clearSpot(x, z, r, y),
+    // a trailer slung into a car: the bang of it
+    hit: (x, y, z, closing) => { _slungAt.x = x; _slungAt.y = y; _slungAt.z = z; audioSystem.cue('crash', _slungAt, Math.min(1, 0.4 + closing * 0.08)); log(`[rigs] a slung trailer ran into a car at ${closing.toFixed(1)} m/s`); } });
   controllerManager.seats = seatSpots;
   controllerManager.skatePark = skatePart.made;
   controllerManager.bleachers = bleachersPart.made;
@@ -725,9 +1068,14 @@ async function initApp() {
   controllerManager.pools = poolsPart.made;
   controllerManager.scooters = scootersPart.made;
   controllerManager.airport = airportPart.made;
+  // (its fuel truck's and tugs' boxes among the town's, as they're driven off and left: airport.js placeGround)
+  Object.assign(airportPart.made.hooks, { add: addColliders, remove: removeColliders });
   // the player's flying machine is a helicopter or the plane they took last (airport.js dress)
   airportPart.made.dress(controllerManager.entities.helicopter);
   controllerManager.roadWork = roadWork;
+  specials.dress?.(roadWork.material); // (the parked snowplows' trucks in its material, as a driven one's is)
+  controllerManager.specials = specials;
+  specials.rigs = truckRigs; // (the rollbacks at the curb, taken as the specials are)
   // the playgrounds' wave slides and decks, driven up like ramps (playgrounds.js)
   controllerManager.playTop = cityGrid.playTop || null;
   // and their swings, sat on and pumped (playgrounds.js swings, controllers.js boardSwing)
@@ -736,7 +1084,7 @@ async function initApp() {
   controllerManager.speedHumps = humpsPart.made;
   controllerManager.railways = railways;
   // the maize sports car, or the black Forester it was before (an older save's own car)
-  const isOwnLook = (look) => (look.kind === 'sports' && look.hex === 0xffcb05) || (look.kind === 'forester' && look.hex === 0x16181b);
+  const isOwnLook = (look) => (look.kind === 'sports' && look.hex === 0xffcb05) || (look.kind === 'wagon' && look.hex === 0x16181b);
   // The cars taken from parking spots and left in them in earlier plays (a part kept over a change has them still)
   // (a save that can't be played again, from a version that kept them otherwise, is forgotten rather than stopping the start)
   if (!parkedCars.history.length) {
@@ -787,6 +1135,8 @@ async function initApp() {
   // as they would a teleport's arrival (they're set out of the way, far below, while it's placed)
   function restorePlace(mode, p) {
     const cm = controllerManager;
+    // (a train the player has is where its line has it, the car with it: controllers.js seatInTrain)
+    if (mode === 'car' && cm.entities.car.train) return;
     const others = Object.values(cm.entities).filter((e) => e !== cm.entities[mode]);
     const ys = others.map((e) => e.position.y);
     for (const e of others) e.position.y = -1e6;
@@ -816,25 +1166,46 @@ async function initApp() {
       }
       controllerManager.setMode(Object.hasOwn(controllerManager.entities, saved.activeMode) ? saved.activeMode : 'car');
       // the car the player drives (one taken from a parking spot or traffic), and whether they're in something
-      if (saved.carLook && !isOwnLook(saved.carLook)) controllerManager.restyleCar(saved.carLook);
+      // (a train: the one they had, back where it stood on its line, theirs again; a line without it leaves them their
+      // own car there)
+      if (saved.carLook?.kind === 'train') { if (!controllerManager.resumeTrain(saved.carLook)) log('[rail] the train the player had is not on its line'); }
+      else if (saved.carLook && !isOwnLook(saved.carLook)) controllerManager.restyleCar(saved.carLook);
       // the machine they drove off in is no longer at its dig
       const sc = saved.entities?.car;
-      // airstairs driven and left standing are the airport's, the player's car hidden; while driven, the player's
-      if (controllerManager.entities.car.machine === 'stairtruck') {
-        if (saved.activeMode === 'car') { if (!airportPart.made.stairsHeld) retakeStairs(); }
-        else if (airportPart.made.stairsHeld) airportPart.made.claimStairs?.();
+      // airstairs, the fuel truck or a tug driven and left standing are the airport's, the player's car hidden; while
+      // driven, the player's (and one still held with the player out of it stands where they got out)
+      if (GROUND_KINDS.has(controllerManager.entities.car.machine)) {
+        if (saved.activeMode === 'car') { if (!airportPart.made.groundHeld) retakeGround(); }
+        else if (airportPart.made.groundHeld) parkGround();
       }
+      // (a snowplow, a tow truck or a trail buggy: special-vehicles.js)
+      else if (controllerManager.entities.car.special && sc) { specials.claim(saved.carLook, sc.x, sc.z); dropColliderCells(); }
       else if (controllerManager.entities.car.machine && sc && !roadWork.held) roadWork.claim(saved.carLook.kind, sc.x, sc.z);
+      // and the semi they drove off a dock is no longer there
+      else if (controllerManager.entities.car.rig === 'semi' && sc) truckRigs.claim(saved.carLook, sc.x, sc.z);
       if (saved.activeMode !== 'person' && Object.hasOwn(controllerManager.entities, saved.activeMode)) {
         controllerManager.entities.person.riding = saved.activeMode;
         controllerManager.entities[saved.activeMode].leftEmpty = false;
       }
       for (const mode of saved.leftEmpty || []) if (controllerManager.entities[mode]) controllerManager.entities[mode].leftEmpty = true;
       // a boat taken from the Gallup Park livery is still the player's, and its spot there still empty
-      controllerManager.dressBoat(saved.boat);
+      controllerManager.dressBoat(saved.boat, saved.boatHex);
+      // (one beached is where it was left, not back in the water)
+      const ks = saved.entities?.kayak;
+      if (saved.boatAshore && saved.boat === 'motorboat' && ks) {
+        const k = controllerManager.entities.kayak;
+        k.position.set(ks.x, ks.y, ks.z);
+        k.heading = ks.heading;
+        k.beached = true;
+        k.mesh.position.copy(k.position);
+        k.mesh.rotation.y = k.heading;
+        k.tiltPivot.rotation.z = -0.13;
+      }
       if (saved.liveryTaken >= 0) liveryPart.made.take(saved.liveryTaken, true);
       if (saved.docksTaken >= 0) docksPart.made.take(saved.docksTaken);
       if (saved.launchesTaken >= 0) kayakLaunches.take(saved.launchesTaken);
+      // (and a kayaker or tuber whose boat the player took over is still off the river)
+      if (saved.riverTaken >= 0) riverPeoplePart.made.take?.(saved.riverTaken);
     }
   } catch { /* Missing or unavailable storage does not prevent playing. */ }
 
@@ -848,8 +1219,9 @@ async function initApp() {
       }]));
       const leftEmpty = Object.keys(controllerManager.entities).filter((mode) => controllerManager.entities[mode].leftEmpty);
       save('player', { version: 2, activeMode: controllerManager.activeMode, entities, carLook: controllerManager.carLook, leftEmpty,
-        boat: controllerManager.entities.kayak.boat, liveryTaken: liveryPart.made.taken, docksTaken: docksPart.made.taken,
-        launchesTaken: kayakLaunches.taken });
+        boat: controllerManager.entities.kayak.boat, boatHex: controllerManager.entities.kayak.boatHex,
+        boatAshore: controllerManager.entities.kayak.beached || undefined, liveryTaken: liveryPart.made.taken, docksTaken: docksPart.made.taken,
+        launchesTaken: kayakLaunches.taken, riverTaken: riverPeoplePart.made.taken });
       save('parkedSwaps', parkedCars.history);
     } catch { /* Storage may be disabled or full. */ }
   }
@@ -865,6 +1237,15 @@ async function initApp() {
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
+  const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
+    soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
+  // the map stands you on it on foot, facing the water (toFishingSpot)
+  for (const s of fishing.spotsHere()) {
+    const id = `fishing-${s.name.toLowerCase().replace(/[^a-z]+/g, '-').replace(/-$/, '')}`;
+    if (!LANDMARKS.some((l) => l.id === id)) LANDMARKS.push({ id, name: s.name, short: s.name, x: s.x, z: s.z, art: 'fish' });
+  }
   // the window's shape (stage.js): the camera as wide as the drawing, set again on each resize
   let stage = stageSize();
   cameraSystem.onResize(stage.w, stage.h, FILLS);
@@ -945,11 +1326,18 @@ async function initApp() {
     _holeAt.x = x; _holeAt.z = z; _holeAt.y = groundHeight(x, z) + 0.3;
     audioSystem.cue('thud', _holeAt, Math.min(1, 0.2 + strength * 0.6));
   };
-  // the safety corridor cruiser's one line ('Warning: 47 in a 35'), where the place label sits
-  trafficSystem.setNotice?.((text, secs) => showNotice(text, secs));
+  // the police's lines (traffic.js): 'The police gave up', and the citation handed over at a stop, where the place label sits
+  trafficSystem.setNotice?.((text, secs, kind) => showNotice(text, secs, kind));
   // a big car jump's numbers as it lands, under the cinematic view (cameras.js updateJumpCam)
-  cameraSystem.onJumpStats = ({ air, distanceFt, heightFt }) =>
+  // (and it goes on the player's driving record, as reckless driving: traffic.js offence)
+  // the cruisers chasing the player, for the jump camera to keep one that follows them off a jump in the shot
+  cameraSystem.pursuers = () => trafficSystem.pursuers ?? [];
+  cameraSystem.onJumpStats = ({ air, distanceFt, heightFt }) => {
     showNotice(`${air.toFixed(1)} s airtime · ${Math.round(distanceFt)} ft · ${Math.round(heightFt)} ft high`, 3.5);
+    trafficSystem.offence?.('airtime', `${air.toFixed(1)} s in the air`);
+  };
+  // something beside the road knocked down by the player's car, on their record too
+  controllerManager.onFelled = (kind) => trafficSystem.offence?.('fixture', kind);
   // someone knocked down by the player's car or bike: a thump there and a jolt in the hands
   const _thudAt = { x: 0, y: 0, z: 0 };
   // (who: 0 the first player, 1 the second in split screen)
@@ -962,6 +1350,57 @@ async function initApp() {
   // the player hit by a car, on foot or on the bike
   // a cyclist on the Border to Border Trail ringing to pass (traffic.js, b2b-riders.js)
   trafficSystem.setTrailBellListener?.((at) => audioSystem?.trailBell(at));
+  // the player's car into one in traffic hard (traffic.js): each rides its share out as a rigid body (car-tumble.js),
+  // the player's on (controllers.js), the other taken out of traffic and left a wreck where it comes to rest
+  // the cars wrecked in traffic, cleared once the player's more than 250 m from them (checked every couple of seconds)
+  const wrecks = [];
+  let wreckCheck = 0;
+  const clearWrecks = (dt) => {
+    if (!wrecks.length || (wreckCheck -= dt) > 0) return;
+    wreckCheck = 2;
+    const at = controllerManager.getActiveEntity().position;
+    for (let i = wrecks.length - 1; i >= 0; i--) {
+      const p = wrecks[i];
+      if (p.gone || Math.hypot(p.x - at.x, p.z - at.z) > 250) { if (!p.gone) parkedCars.forget(p); wrecks.splice(i, 1); }
+    }
+  };
+  trafficSystem.setBoatOffListener?.((hx, hz, yaw, thex, vx, vz) => truckRigs.dropBoat(hx, hz, yaw, thex, vx, vz));
+  trafficSystem.setHardHitListener?.((v, pe, hit, dvPlayer, dvCar, body) => {
+    if (pe !== controllerManager.entities.car) return;
+    if (dvPlayer > TUMBLE_DV_OF_CAR && !pe.tumble) controllerManager.startTumble(pe, hit.nx, hit.nz, dvPlayer, hit.x, hit.z);
+    // a tree on its roof goes on as the car was going before the hit, up off it
+    if (v.deco === 1 && dvCar > TREE_OFF_DV) {
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(v.x, v._gy ?? groundHeight(v.x, v.z), v.z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(v.pitch || 0, v.yaw + (v.yawOffset || 0), v.roll || 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+      flyingTrees.throw(v.bodyType, m, body.vx + hit.nx * dvCar, 1.5 + dvCar * 0.12, body.vz + hit.nz * dvCar);
+      v.deco = 0;
+      log(`[crash] the tree flies off a ${v.bodyType}'s roof`);
+    }
+    // and a bike on its rack (car-bikes.js), thrown off the way the car's knocked, to lie there to be picked up
+    if (v.rack && v.bike && dvCar > BIKE_OFF_DV) {
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(v.x, v._gy ?? groundHeight(v.x, v.z), v.z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(v.pitch || 0, v.yaw + (v.yawOffset || 0), v.roll || 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+      const b = bikeOnCar(v.bodyType, v.rack, m);
+      if (b && controllerManager.bikeRacks?.toss) {
+        controllerManager.bikeRacks.toss(b.x, b.y, b.z, b.yaw, v.bikeHex, body.vx + hit.nx * dvCar * 0.8, 1.2 + dvCar * 0.12, body.vz + hit.nz * dvCar * 0.8);
+        v.bike = false;
+        log(`[crash] the bike flies off a ${v.bodyType}'s rack`);
+      }
+    }
+    if (dvCar < OTHER_TUMBLE_DV || v.bus || v.trailer || v.moto || v.riderRig || v.held || v.trap) return;
+    const taken = trafficSystem.takeCar(v.x, v.z, 0.6);
+    if (!taken) return;
+    const done = parkedCars.take(null, { kind: taken.kind, hex: taken.hex, style: taken.style, deco: v.deco ?? taken.deco, ...(taken.rack ? { rack: taken.rack, bikeHex: taken.bikeHex, bike: v.bike } : {}), x: taken.x, z: taken.z, yaw: taken.yaw, y: 0, lit: true });
+    const p = done?.collider?.parked;
+    if (!p) return;
+    addColliders([done.collider]);
+    p.vx = body.vx; p.vz = body.vz; p.w = body.angularVel;
+    parkedCars.tumble(p, -hit.nx, -hit.nz, dvCar, hit.x, hit.z, tumbleBody(controllerManager.carLook?.kind).b);
+    // a wreck stays while the player's about, not for good (cleared once they're well away, and not kept for the next play)
+    parkedCars.unsave(p);
+    wrecks.push(p);
+    log(`[crash] a ${taken.kind} in traffic wrecked at ${Math.round(dvCar * 2.237)} mph`);
+  });
   trafficSystem.setPlayerStruckListener?.((vx, vz, speed, type, who = 0) => {
     const cm = who && split.second ? split.second.cm : controllerManager;
     const at = cm.getActiveEntity().position;
@@ -1027,10 +1466,14 @@ async function initApp() {
   //    Fade out distant and matte surfaces so SSR spends its rays on visible glossy reflections.
   await showLoadingStage('Setting up visual effects, map and interface...');
   let renderPipeline, scenePass, colorGrade, ssrPass = null, sceneMRT = null, aoPass = null;
+  // the city drawn at RENDER_SCALE of the canvas (stage.js), brought up to it by FSR 1: edge-aware upscaling, then a
+  // light sharpening
+  const upscaled = (color) => (RENDER_SCALE < 1 ? fsr1(color).getTextureNode() : color);
   if (!QUALITY.reflections) {
     scenePass = pass(scene, cameraSystem.camera);
     scenePass.renderTarget.storeMultisampledColorBuffer = false;
     scenePass.renderTarget.storeMultisampledDepthBuffer = false;
+    if (RENDER_SCALE < 1) scenePass.setResolutionScale(RENDER_SCALE);
     // Ambient occlusion (device-tier.js `ao`: full and light): ground-truth AO at half size from the scene's depth alone
     // (its normals worked out from the depth, so no second target), 8 samples within 2 m: cars, people, benches and
     // bins sit on the ground and the joins of walls, porches and kerbs darken. Its radius is in metres, so far off it
@@ -1038,12 +1481,12 @@ async function initApp() {
     scenePass.renderTarget.resolveDepthBuffer = QUALITY.ao;
     if (QUALITY.ao) {
       aoPass = ao(scenePass.getTextureNode('depth'), null, cameraSystem.camera);
-      aoPass.resolutionScale = 0.5;
+      aoPass.resolutionScale = 0.5 * RENDER_SCALE; // (half of the city's drawing)
       aoPass.samples.value = 8;
       aoPass.radius.value = 2.0;
       aoPass.scale.value = 2.5;
     }
-    colorGrade = createPostProcessing(renderer, scenePass.getTextureNode('output'), vec3(0), { bloom: QUALITY.bloom, ao: aoPass });
+    colorGrade = createPostProcessing(renderer, upscaled(scenePass.getTextureNode('output')), vec3(0), { bloom: QUALITY.bloom, ao: aoPass });
     renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
   } else {
   scenePass = pass(scene, cameraSystem.camera);
@@ -1061,6 +1504,7 @@ async function initApp() {
   sceneMRT.setBlendMode('normal', new THREE.BlendMode(THREE.MaterialBlending));
   sceneMRT.setBlendMode('metalRough', new THREE.BlendMode(THREE.MaterialBlending));
   scenePass.setMRT(sceneMRT);
+  if (RENDER_SCALE < 1) scenePass.setResolutionScale(RENDER_SCALE);
 
   const scenePassColor = scenePass.getTextureNode('output');
   const scenePassDepth = scenePass.getTextureNode('depth');
@@ -1085,7 +1529,7 @@ async function initApp() {
   // Roughness mip blur must not spread reflections back onto matte or nonreflective surfaces.
   const reflectionMask = scenePassMetalRough.r.greaterThan(0).select(smoothstep(maxSSRRoughness, 0.55, scenePassMetalRough.g), 0);
   const reflections = ssrPass.mul(reflectionMask);
-  colorGrade = createPostProcessing(renderer, scenePassColor, reflections);
+  colorGrade = createPostProcessing(renderer, upscaled(scenePassColor), reflections);
   renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
   }
 
@@ -1110,6 +1554,9 @@ async function initApp() {
   // the touch horn (shown while driving a car), as B on the keyboard
   touchControls.onHorn = () => { if (!mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); };
   // and the siren's (shown in a cruiser or the ambulance), as L
+  // and the trailer's, as G
+  touchControls.onTow = () => { if (!mapSystem.isFullMapOpen && detachBoat()) towHold.done = true; };
+  touchControls.onTowHold = (on) => { towHold.touch = on; };
   touchControls.onSiren = () => { if (!mapSystem.isFullMapOpen) toggleSiren(); };
 
   // the frame rate, between the name and the GitHub link (made here too, for a page opened before it was in index.html)
@@ -1128,6 +1575,7 @@ async function initApp() {
   const elLimit = document.getElementById('hud-limit'), elLimitMph = document.getElementById('hud-limit-mph');
   const elAltitude = document.getElementById('hud-altitude');
   const elGear = document.getElementById('hud-gear');
+  const elNos = document.getElementById('hud-nos'), elNosFill = document.getElementById('hud-nos-fill');
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
@@ -1145,7 +1593,20 @@ async function initApp() {
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell
     onHorn: () => { if (!mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); },
     // the pad's up, as L: a cruiser's or the ambulance's lights and siren
-    onSiren: () => { if (!mapSystem.isFullMapOpen) toggleSiren(); }
+    // (towing, the strobes wait for the pad's up to be let go of before it's held long enough to sling: a sling never
+    // flips them too)
+    onSiren: () => {
+      if (mapSystem.isFullMapOpen) return;
+      if (detachBoat()) towHold.done = true;
+      else if (towingNow()) towHold.padSiren = true;
+      else toggleSiren();
+    },
+    // the pad's up held down (the sling: tickTowHold)
+    onTowHold: (on) => {
+      if (!on && towHold.pad && towHold.padSiren && !towHold.done) toggleSiren();
+      if (!on) towHold.padSiren = false;
+      towHold.pad = on;
+    }
   });
   const carRadio = new CarRadio();
   // split screen's state (see showSplit), here before anything that reads it
@@ -1169,6 +1630,7 @@ async function initApp() {
       { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
+      { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
       { keys: ['KeyB'], pad: [BUTTON.B], does: 'Horn' }, { keys: ['KeyL'], pad: [BUTTON.UP], does: 'Siren', siren: true },
       { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Radio' }, { pad: [STICK.RIGHT], does: 'Orbit' },
       { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }],
@@ -1185,6 +1647,12 @@ async function initApp() {
     kayak: [{ keys: ['KeyW', 'KeyS'], does: 'Paddle' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
       { pad: [STICK.LEFT], does: 'Paddle' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }]
   };
+  controlHints.motorboat = [{ keys: ['KeyW', 'KeyS'], does: 'Throttle' }, { keys: ['KeyA', 'KeyD'], does: 'Steer' },
+    { pad: [STICK.LEFT], does: 'Drive' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }];
+  // In a train's cab (controllers.js driveTrain): no steering, its line does that
+  controlHints.train = [{ keys: ['KeyW'], pad: [TRIGGER.RT], does: 'Throttle' }, { keys: ['KeyS'], pad: [TRIGGER.LT], does: 'Brake · Back up' },
+    { keys: ['Space'], pad: [BUTTON.A], does: 'Emergency brake' }, { keys: ['KeyB'], pad: [BUTTON.B], does: 'Horn' }, orbit,
+    { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }];
   // Getting in and out, in every mode
   for (const [mode, hints] of Object.entries(controlHints)) {
     hints.push({ keys: ['KeyF'], pad: [BUTTON.X], does: mode === 'person' ? '' : 'Get out', getOut: mode !== 'person', getIn: mode === 'person' });
@@ -1194,12 +1662,17 @@ async function initApp() {
   // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and
   // swing is held to fill the meter and let go to hit
   controlHints.golf = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Swing' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop golfing' }];
+  // Fishing (fishing-play.js): aim, hold to load the cast and let go; hold to reel, a fresh press sets the hook;
+  // forward and back change the bait
+  controlHints.fishing = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Cast · Reel' }, { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Bait' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop fishing' }];
   // On a playground swing: forward and back pump it, F jumps off
   controlHints.swing = [{ keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Pump' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Jump off' }];
   // Getting out of a car on the move or the helicopter in the air is a jump, and its hint says so
   let jumpOut = false;
   // On foot, what F would do now (what's in reach, looked for each quarter second below): '' with nothing near hides it
   let getInWords = '';
+  // what G does to what's towed ('' nothing), and whether the motorboat is over an empty trailer (watchBoat)
+  let towWords = '', boatLoad = false;
   // the tee a round starts from with F, or -1: not while a car, bike or boat is in reach to get into (a car left by the
   // tee is got back into, not a round started)
   function teeToPlay(p) {
@@ -1208,13 +1681,23 @@ async function initApp() {
     const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
     return c && !c.sit ? -1 : tee;
   }
+  // the fishing spot F starts at, or -1, as the tee: not while something to get into is in reach
+  function spotToFish(p) {
+    const spot = fishing.spotNear(p.position.x, p.position.z);
+    if (spot < 0) return -1;
+    const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
+    return c && !c.sit ? -1 : spot;
+  }
   function getInNow() {
     const cm = controllerManager, p = cm.entities.person;
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
     if (p.onBus) return 'Get off';
     if (golf.active) return 'Stop golfing';
+    if (fishing.active) return 'Stop fishing';
     if (p.swing) return 'Jump off';
     if (!p.sitting && teeToPlay(p) >= 0) return 'Play golf';
+    if (!p.sitting && spotToFish(p) >= 0) return 'Fish';
+    if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
     if (trafficSystem.boardBus(p.position.x, p.position.z, 5, true)) return 'Board the bus';
     const c = cm.enterOrExit(parkedCars, trafficSystem, true);
     if (!c) return '';
@@ -1235,17 +1718,17 @@ async function initApp() {
     if (!sirenCan()) return;
     const car = controllerManager.entities.car;
     const on = controllerManager.setSiren(!car.siren);
-    log(`[siren] ${car.sirenKind === 'ambulance' ? 'the ambulance' : 'the cruiser'}'s lights and siren ${on ? 'on' : 'off'}`);
+    log(`[siren] ${car.sirenKind === 'beacon' ? 'the strobes' : `${car.sirenKind === 'ambulance' ? 'the ambulance' : 'the cruiser'}'s lights and siren`} ${on ? 'on' : 'off'}`);
     syncSiren();
   }
   function syncSiren() {
     const car = controllerManager.entities.car, can = sirenCan();
     if (car.siren && !can) { controllerManager.setSiren(false); log('[siren] off: out of the car'); }
-    if (sirenShown && sirenShown.can === can && sirenShown.on === car.siren) return;
-    const canChanged = sirenShown?.can !== can;
-    sirenShown = { can, on: car.siren };
-    touchControls.setSiren(can, car.siren);
-    // (the hint bar shows L Siren only in such a car)
+    if (sirenShown && sirenShown.can === can && sirenShown.on === car.siren && sirenShown.kind === car.sirenKind) return;
+    const canChanged = sirenShown?.can !== can || sirenShown?.kind !== car.sirenKind;
+    sirenShown = { can, on: car.siren, kind: car.sirenKind };
+    touchControls.setSiren(can, car.siren, car.sirenKind === 'beacon' ? 'Strobes' : 'Siren');
+    // (the hint bar shows L Siren only in such a car; L Strobes in a plow's or a tow truck's)
     if (canChanged) renderControlHints(controllerManager.activeMode);
   }
 
@@ -1264,9 +1747,11 @@ async function initApp() {
     // as audio-sources.js roadLoad: acceleration over a car's best (about 5 m/s²) plus what holding speed takes
     const want = Math.min(1, Math.max(0, accel / 5 + Math.min(1, speedMps / 2) * (0.12 + 0.28 * Math.min(1, speedMps / 30) ** 2)));
     hud.load += (want - hud.load) * 0.6;
-    shiftGear(hudBox, speedMps, hud.load, hud.clock, hud.first, CAR_RATIOS);
+    // (the gears of the car the player's in, as its engine sound has them)
+    const ratios = carRatios(controllerManager.carLook?.kind);
+    shiftGear(hudBox, speedMps, hud.load, hud.clock, hud.first, ratios);
     hud.first = false;
-    const rpm = engineRPM(hudBox, speedMps, hud.load, CAR_RATIOS, 780);
+    const rpm = engineRPM(hudBox, speedMps, hud.load, ratios, 780);
     const gear = speedMps < 0.5 ? 'N' : !forward ? 'R' : 'D' + (hudBox.gear + 1);
     return { gear, rpm: Math.round(rpm / 50) * 50 };
   }
@@ -1275,17 +1760,20 @@ async function initApp() {
   const dialScale = { max: 0 };
   function buildDial(mode, drive = null) {
     // a car whose top speed is past the usual scale (the sports car, the performance EV) gets a bar that reaches it
-    dialScale.max = Math.max(topSpeedMph[mode] || 80, mode === 'car' && drive?.speed ? drive.speed * 2.237 : 0);
+    dialScale.max = Math.max((mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat' ? 50 : topSpeedMph[mode]) || 80, mode === 'car' && drive?.speed ? drive.speed * 2.237 : 0);
   }
 
   // Keys in the city's own keycaps; a controller's buttons as the runtime draws them for that controller.
   function renderControlHints(mode, on = input()) {
     if (!elControlsHint) return;
     if (mode === 'helicopter' && controllerManager.entities.helicopter.craft === 'plane') mode = 'plane';
+    if (mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat') mode = 'motorboat';
+    if (mode === 'car' && controllerManager.entities.car.train) mode = 'train';
     if (mode === 'person' && golf.active) mode = 'golf';
+    if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
     const pad = on.kind === 'controller';
-    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan())).map((hint) => {
+    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
       const item = document.createElement('span');
       item.className = 'hint';
       for (const what of pad ? hint.pad : hint.keys) {
@@ -1300,7 +1788,8 @@ async function initApp() {
       }
       const words = document.createElement('span');
       words.className = 'hint-label';
-      words.textContent = hint.getIn ? getInWords : hint.getOut && jumpOut ? 'Jump out' : hint.does;
+      words.textContent = hint.getIn ? getInWords : hint.getOut && jumpOut ? 'Jump out' : hint.boat ? towWords : hint.getOut && boatLoad ? 'Load the boat'
+        : hint.siren && controllerManager.entities.car.sirenKind === 'beacon' ? 'Strobes' : hint.does;
       item.appendChild(words);
       return item;
     });
@@ -1378,7 +1867,7 @@ async function initApp() {
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
     const cm = controllerManager;
-    if (mode === 'car' && cm.entities.car.machine === 'stairtruck' && !airportPart.made.stairsHeld) retakeStairs();
+    if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
     // out of a car on the move or the helicopter in the air: on foot as F does it (thrown out, or a jump); into
     // something else, what was left goes on without them rather than stopping dead where it was
@@ -1402,6 +1891,10 @@ async function initApp() {
   function resetGame() {
     const cm = controllerManager;
     const p = cm.entities.person;
+    // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
+    // with it)
+    if (golf.active) golf.quit();
+    if (fishing.active) fishing.quit();
     p.fallen = null;
     // (and the computer judged afresh: see watchWork)
     save('slowWork', null);
@@ -1409,13 +1902,23 @@ async function initApp() {
     if (p.rig) p.rig.ragdolling = false;
     p.riding = null;
     cm.setMode('person');
-    if (cm.entities.car.machine === 'stairtruck') { const c = cm.entities.car; airportPart.made.leaveStairs(c.position.x, c.position.z, c.heading); }
+    if (GROUND_KINDS.has(cm.entities.car.machine)) { const c = cm.entities.car; airportPart.made.leaveGround(c.position.x, c.position.z, c.heading, cartYaws(c)); }
     if (!isOwnLook(cm.carLook)) cm.restyleCar({ kind: 'sports', hex: 0xffcb05, style: 0 });
+    // (and a train they drove or left standing back on its timetable: railways.js)
+    railways.home?.();
     roadWork.home();
+    // (the airport's fuel truck and tugs back where they're parked at the start)
+    airportPart.made.homeGround();
+    truckRigs.home();
+    specials.home();
     cm.dressBoat('kayak');
     liveryPart.made.release();
     docksPart.made.release();
     kayakLaunches.release();
+    riverPeoplePart.made.release?.();
+    // what's been thrown off parked cars cleared away, the kayaks gone into the river with it (car-cargo.js)
+    looseCargo.reset();
+    kayakLaunches.clearAdrift?.();
     dropColliderCells();
     for (const [mode, s] of Object.entries(SCENIC_STARTS)) {
       const e = cm.entities[mode];
@@ -1428,6 +1931,8 @@ async function initApp() {
     }
     p.riding = 'car';
     selectMode('car');
+    // (and the police with it: no stars, no pursuit, no helicopter overhead, traffic.js resetPolice)
+    trafficSystem.resetPolice?.();
     parkedCars.history.length = 0;
     // the parked cars taken and left in this play put back as they were (parked-cars.js), their boxes with them
     // (onColliders above)
@@ -1477,6 +1982,8 @@ async function initApp() {
     const s = SCENIC_STARTS[mode];
     if (!s) return;
     endChampionFlyover();
+    // (the kayak's own start is in the cascades, where the motorboat can't go: it's left floating where it was)
+    if (mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat') { stowBoat(); controllerManager.dressBoat('kayak'); }
     if (s.atAirport != null) startInHelicopter(s); else controllerManager.teleportActiveTo(s.x, s.z, s.heading, s.above ? groundHeight(s.x, s.z) + s.above : null);
     touchControls.reset();
     gamepadControls.reset();
@@ -1501,34 +2008,146 @@ async function initApp() {
   underwaterEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;transition:opacity .25s;' +
     'background:radial-gradient(ellipse at 50% 35%, rgba(40,90,70,0), rgba(8,28,22,.18) 95%)';
   document.body.appendChild(underwaterEl);
-  function showNotice(text, secs = 1.6) {
+  // (`kind`: 'citation' for the police's list, set out as one)
+  function showNotice(text, secs = 1.6, kind = null) {
     if (!noticeEl) { noticeEl = document.createElement('div'); noticeEl.className = 'notice'; document.body.appendChild(noticeEl); }
+    noticeEl.classList.toggle('citation', kind === 'citation');
+    // (just above the controls at the bottom: their hint line and the mode switch, wherever this layout puts them)
+    const controls = document.querySelector('.hud-bottom-center')?.getBoundingClientRect();
+    noticeEl.style.bottom = controls?.height ? `${Math.max(16, window.innerHeight - controls.top + 14)}px` : '';
     noticeEl.textContent = text;
     noticeEl.classList.add('show');
     noticeTimer = secs;
   }
   function tickNotice(dt) {
+    // (Lamp: the police's citation is up long enough to read it through, but goes 3 s after the player drives off)
+    if (noticeTimer > 3 && noticeEl?.classList.contains('citation') && Math.abs(controllerManager.getActiveEntity()?.speed ?? 0) > 4) noticeTimer = 3;
     if (noticeTimer > 0 && (noticeTimer -= dt) <= 0) noticeEl?.classList.remove('show');
   }
 
-  // Airstairs the player got out of stand where they left them (airport.js leaveStairs), to climb and jump off; the
-  // car they drove them as is hidden until they drive them again (retakeStairs, from the airstairs nearest it)
-  function parkStairs() {
+  // Airstairs the player got out of stand where they left them (airport.js leaveGround), to climb and jump off, and so
+  // do the fuel truck and a tug with its carts as they were towed; the car they drove it as is hidden until they drive
+  // it again (retakeGround, from the one of its kind nearest it)
+  // (what each is called in the log, and a tug's carts' headings: called before this part of the start has run)
+  function groundName(kind) { return { stairtruck: 'the airstairs', fueltruck: 'the fuel truck', tug: 'a baggage tug' }[kind]; }
+  function cartYaws(c) { return (c.carts || []).map((t) => t.yaw); }
+  function parkGround() {
     const c = controllerManager.entities.car;
-    airportPart.made.leaveStairs(c.position.x, c.position.z, c.heading);
+    airportPart.made.leaveGround(c.position.x, c.position.z, c.heading, cartYaws(c));
     c.mesh.visible = false;
-    log('[airport] left the airstairs');
+    log(`[airport] left ${groundName(c.machine)}`);
   }
-  function retakeStairs() {
-    const c = controllerManager.entities.car, st = airportPart.made.nearestStairs?.(c.position.x, c.position.z, 3);
+  function retakeGround() {
+    const c = controllerManager.entities.car, st = airportPart.made.nearestGround?.(c.position.x, c.position.z, 3, c.machine);
     if (!st) return;
-    airportPart.made.takeStairs(st.i);
+    airportPart.made.takeGround(st.i);
+    c.cartsFrom = st.yaws;
     c.position.set(st.x, controllerManager.getGroundHeight(st.x, st.z, 'car'), st.z);
     c.heading = st.yaw;
     c.prevX = c.position.x;
     c.prevZ = c.position.z;
     c.mesh.position.copy(c.position);
     c.mesh.rotation.y = c.heading;
+  }
+
+  // The motorboat the player had, left floating where it is, when they take another boat
+  function stowBoat() {
+    const k = controllerManager.entities.kayak;
+    if (k.boat === 'motorboat') truckRigs.floatBoat(k.position.x, k.position.z, k.heading, k.boatHex,
+      k.beached || k.ashore ? { y: k.position.y, pitch: k.trim || 0, roll: k.lean || 0 } : null);
+  }
+  // Getting out of it over an empty boat trailer in the water: back up on its bunks, the player beside it
+  function loadBoat(on) {
+    const cm = controllerManager, k = cm.entities.kayak;
+    if (on === 'own') cm.setTrailerBoat(true, k.boatHex); else truckRigs.setBoat(on, true);
+    homeKayak();
+    log('[boat] loaded back on its trailer');
+  }
+  // the player's boat a kayak again, back at its start
+  function homeKayak() {
+    const cm = controllerManager, k = cm.entities.kayak;
+    cm.dressBoat('kayak');
+    const home = SCENIC_STARTS.kayak;
+    k.position.set(home.x, waterLevel(home.x, home.z) ?? k.position.y, home.z);
+    k.heading = home.heading;
+    k.mesh.position.copy(k.position);
+    k.mesh.rotation.y = k.heading;
+    k.leftEmpty = true;
+  }
+  // G (the pad's up, the touch button): what's towed let go from the driver's seat, or taken on again (controllers.js
+  // towAction). The boat first, afloat or on land, then the trailer, which is then a ramp (trailers.js); backed up to
+  // one left, it's hitched; an empty boat trailer backed up to a boat takes it on
+  function detachBoat() {
+    const cm = controllerManager, t = cm.entities.car.trailer, act = cm.towAction();
+    if (!act) return false;
+    const at = cm.entities.car.position;
+    if (act.does === 'lift') liftCar(cm.entities.car, cm, act);
+    else if (act.does === 'lower') { const down = lowerCar(cm.entities.car, cm); if (down?.collider) addColliders([down.collider]); }
+    else if (act.does === 'haul') {
+      cm.setTrailerBoat(true, act.haul.hex);
+      if (act.haul.own) homeKayak(); else truckRigs.liftBoat(act.haul.b);
+      log('[boat] hauled onto the trailer');
+    } else if (act.does === 'launch') {
+      const off = cm.ownBoatAfloat();
+      truckRigs.floatBoat(off.x, off.z, off.yaw, t.thex);
+      cm.setTrailerBoat(false);
+      log('[boat] let go off its trailer');
+    } else if (act.does === 'unload') {
+      cm.unloadBoat(act.x, act.z);
+      log('[boat] let down off its trailer');
+    } else if (act.does === 'unhitch') {
+      cm.unhitchTrailer();
+      log(`[rigs] unhitched the ${t.kind} trailer`);
+    } else {
+      cm.hitchTrailer(act.l);
+      log(`[rigs] hitched the ${act.l.trailer} trailer`);
+    }
+    if (act.does === 'launch') audioSystem.cue('splash', { x: at.x, y: at.y, z: at.z }, 0.5);
+    else audioSystem.cue('door', at, 0.7);
+    rumble(0, 0.3, 0.4, 0.15);
+    savePlayerState();
+    watchBoat();
+    return true;
+  }
+  // G, the pad's up or the tow button held SLING_HOLD seconds: the trailer let go at any speed, still rolling, so a
+  // trailer (and its boat) can be slung; a tap still does only what it does stopped or creeping (towAction), so the pad's
+  // up zooming the camera at speed never drops it. `done`: what this press did is done (a tap's action, or the sling)
+  const SLING_HOLD = 0.4;
+  const towHold = { key: false, pad: false, touch: false, t: 0, done: false, padSiren: false };
+  const towingNow = () => { const c = controllerManager.entities.car; return controllerManager.activeMode === 'car' && !!(c.trailer?.placed || c.lifted); };
+  function tickTowHold(dt) {
+    if (!(towHold.key || towHold.pad || towHold.touch)) { towHold.t = 0; towHold.done = false; return; }
+    towHold.t += dt;
+    if (towHold.done || towHold.t < SLING_HOLD) return;
+    towHold.done = true;
+    const cm = controllerManager, c = cm.entities.car, t = c.trailer;
+    // (the tow truck lets go of the car on its lift)
+    if (cm.activeMode === 'car' && c.lifted && !mapSystem.isFullMapOpen) {
+      const down = lowerCar(c, cm, true);
+      if (down?.collider) addColliders([down.collider]);
+      audioSystem.cue('door', c.position, 0.7);
+      rumble(0, 0.5, 0.6, 0.2);
+      savePlayerState();
+      watchBoat();
+      return;
+    }
+    if (cm.activeMode !== 'car' || !t?.placed || mapSystem.isFullMapOpen) return;
+    cm.unhitchTrailer();
+    log(`[rigs] slung the ${t.kind} trailer at ${Math.abs(c.speed).toFixed(1)} m/s`);
+    audioSystem.cue('door', c.position, 0.7);
+    rumble(0, 0.5, 0.6, 0.2);
+    savePlayerState();
+    watchBoat();
+  }
+  // each quarter second: whether the key hints offer to launch or load the boat
+  function watchBoat() {
+    const cm = controllerManager, load = cm.activeMode === 'kayak' && !!cm.trailerToLoad(), car = cm.entities.car;
+    const words = { haul: 'Load the boat', launch: 'Launch boat', unload: 'Unload boat', unhitch: 'Unhitch trailer', hitch: 'Hitch trailer', lift: 'Lift the car', lower: 'Set it down' }[cm.towAction()?.does]
+      || (cm.activeMode === 'car' && (car.trailer?.placed || car.lifted) ? 'Hold to unhitch' : '');
+    const changed = words !== towWords || load !== boatLoad;
+    if (words !== towWords) touchControls.setTow(words);
+    towWords = words; boatLoad = load;
+    if (changed) renderControlHints(cm.activeMode);
   }
 
   function getInOrOut() {
@@ -1540,9 +2159,12 @@ async function initApp() {
     const p = cm.entities.person;
     // golf: from a tee, a round; while playing, stopped
     if (was === 'person' && golf.active) { golf.quit(); return; }
+    if (was === 'person' && fishing.active) { fishing.quit(); return; }
     if (was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus) {
       const tee = teeToPlay(p);
       if (tee >= 0) { golf.start(tee); return; }
+      const spot = spotToFish(p);
+      if (spot >= 0) { fishing.start(spot); return; }
     }
     // on a bench, a chair or the bleachers: up again; on a swing, a jump off it
     if (was === 'person' && p.sitting) { cm.standUp(); return; }
@@ -1556,7 +2178,10 @@ async function initApp() {
       savePlayerState();
       return;
     }
-    if (was === 'person' && !p.fallen) {
+    // beside a bus's driver's door, at the front on its left: its wheel taken, the bus off its route (traffic.js
+    // driveBus); its passengers' door is the other side
+    const atWheel = was === 'person' && !p.fallen && !p.chute && trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true);
+    if (was === 'person' && !p.fallen && !atWheel) {
       const ride = trafficSystem.boardBus(p.position.x, p.position.z, 5);
       if (ride) {
         cm.getOnBus(ride);
@@ -1566,23 +2191,57 @@ async function initApp() {
         return;
       }
     }
-    const choice = cm.enterOrExit(parkedCars, trafficSystem);
+    // (a train's driver climbs down only once it's stopped or all but: controllers.js TRAIN_STEP_DOWN)
+    if (was === 'car' && cm.entities.car.train && Math.abs(cm.entities.car.train.v) > TRAIN_STEP_DOWN) {
+      showNotice('Stop the train to climb down');
+      return;
+    }
+    const onto = was === 'kayak' ? cm.trailerToLoad() : null;
+    const choice = atWheel ? { mode: 'car', bus: true } : cm.enterOrExit(parkedCars, trafficSystem);
     if (!choice) return;
+    if (choice.bus) { p.riding = 'car'; cm.entities.car.leftEmpty = false; }
     if (choice.sit) { cm.sitDown(choice.sit); return; }
     if (choice.swing) { cm.boardSwing(choice.swing); return; }
     const car = cm.entities.car;
     let drop = null;
-    if (choice.parked || choice.moving || choice.machine || choice.rack || choice.stairs) {
+    if (choice.parked || choice.moving || choice.machine || choice.rack || choice.ground || choice.semi || choice.special || choice.bus || choice.train) {
+      // (a car on the tow truck's lift set down where it is first)
+      if (car.lifted) { const down = lowerCar(car, cm); if (down?.collider) addColliders([down.collider]); }
       // the car the player had is left parked where it is (a machine from the road work, back on the ground there)
       drop = { ...cm.carLook, x: car.position.x, z: car.position.z, yaw: car.heading,
         y: Math.max(0, car.position.y - cm.getGroundHeight(car.position.x, car.position.z, 'car', -Infinity)) };
-      if (car.machine === 'stairtruck') { airportPart.made.leaveStairs(drop.x, drop.z, drop.yaw); drop = null; }
+      // (a train they had stands on its line where they left it: railways.js)
+      if (car.train) { cm.leaveTrain(); drop = null; }
+      else if (GROUND_KINDS.has(car.machine)) { airportPart.made.leaveGround(drop.x, drop.z, drop.yaw, cartYaws(car)); drop = null; }
+      else if (car.special) { addColliders(specials.leave(cm.carLook, drop.x, drop.z, drop.yaw)); dropColliderCells(); drop = null; }
       else if (car.machine) { roadWork.leave(drop.x, drop.z, drop.yaw); dropColliderCells(); drop = null; }
-      if (choice.stairs) {
-        // the airport's airstairs, driven off their spot; the car the player had is left parked
+      // a semi left parked whole, trailer and all; a pickup left parked with its trailer behind it (trailers.js)
+      else if (car.rig === 'semi') { addColliders(truckRigs.leave(cm.carLook, drop.x, drop.z, drop.yaw, car.trailer?.yaw ?? drop.yaw)); dropColliderCells(); drop = null; }
+      else if (car.trailer) {
+        addColliders(truckRigs.leaveTrailer(cm.carLook, drop.x, drop.z, drop.yaw, car.trailer.yaw ?? drop.yaw));
+        dropColliderCells();
+        delete drop.trailer; delete drop.thex;
+      }
+      if (choice.semi) {
+        // a semi off a loading dock (trailers.js); the car the player had is left parked
         if (drop) { const done = parkedCars.take(null, drop); if (done?.collider) addColliders([done.collider]); }
-        const st = choice.stairs;
-        cm.restyleCar(airportPart.made.takeStairs(st.i));
+        const got = truckRigs.take(choice.semi.rig);
+        cm.restyleCar({ ...got.look, tyaw: got.tyaw });
+        cm.stopCar(car);
+        car.position.set(got.x, cm.getGroundHeight(got.x, got.z, 'car'), got.z);
+        car.heading = got.yaw;
+        car.prevX = car.position.x;
+        car.prevZ = car.position.z;
+        car.mesh.position.copy(car.position);
+        car.mesh.rotation.y = car.heading;
+        log(`[rigs] climbed into a ${got.look.trailer === 'flatbed' ? 'flatbed' : 'box trailer'} semi at a loading dock`);
+      }
+      if (choice.ground) {
+        // the airport's airstairs, fuel truck or a baggage tug, driven off its spot; the car the player had is left parked
+        if (drop) { const done = parkedCars.take(null, drop); if (done?.collider) addColliders([done.collider]); }
+        const st = choice.ground;
+        cm.restyleCar(airportPart.made.takeGround(st.i));
+        car.cartsFrom = st.yaws; // (a tug's carts as they stood)
         cm.stopCar(car);
         car.position.set(st.x, cm.getGroundHeight(st.x, st.z, 'car'), st.z);
         car.heading = st.yaw;
@@ -1590,7 +2249,45 @@ async function initApp() {
         car.prevZ = car.position.z;
         car.mesh.position.copy(car.position);
         car.mesh.rotation.y = car.heading;
-        log('[airport] drove off in the airstairs');
+        log(`[airport] drove off in ${groundName(st.kind)}`);
+      }
+      if (choice.special) {
+        // a snowplow, a tow truck or a trail buggy (special-vehicles.js); the car the player had is left parked
+        if (drop) { const done = parkedCars.take(null, drop); if (done?.collider) addColliders([done.collider]); }
+        const sp = choice.special, look = specials.take(sp.v);
+        dropColliderCells();
+        cm.restyleCar(look);
+        cm.stopCar(car);
+        car.position.set(sp.x, cm.getGroundHeight(sp.x, sp.z, 'car'), sp.z);
+        car.heading = sp.yaw;
+        car.prevX = car.position.x;
+        car.prevZ = car.position.z;
+        car.mesh.position.copy(car.position);
+        car.mesh.rotation.y = car.heading;
+        log(`[specials] climbed into a ${look.kind}`);
+      }
+      if (choice.bus) {
+        // a city bus or a Blue Bus out of traffic, as it was going (special-vehicles.js draws it); the car the player
+        // had is left parked
+        if (drop) { const done = parkedCars.take(null, drop); if (done?.collider) addColliders([done.collider]); }
+        const got = trafficSystem.driveBus(p.position.x, p.position.z, 2.5);
+        cm.restyleCar({ kind: 'bus', hex: got.hex });
+        cm.stopCar(car);
+        car.position.set(got.x, cm.getGroundHeight(got.x, got.z, 'car'), got.z);
+        car.heading = got.yaw;
+        car.prevX = car.position.x;
+        car.prevZ = car.position.z;
+        car.speed = got.speed;
+        car.mesh.position.copy(car.position);
+        car.mesh.rotation.y = car.heading;
+        log(`[bus] took the wheel of a ${car.label === 'Blue Bus' ? 'Blue Bus' : 'city bus'}`);
+      }
+      if (choice.train) {
+        // a train's locomotive, from beside its cab (railways.js): it's the player's to drive along its line, off its
+        // timetable; the car the player had is left parked
+        if (drop) { const done = parkedCars.take(null, drop); if (done?.collider) addColliders([done.collider]); }
+        cm.boardTrain(choice.train.t, choice.train.back);
+        log(`[rail] climbed into the ${choice.train.t.label}'s ${choice.train.back ? 'rear ' : ''}cab`);
       }
       if (choice.machine) {
         if (drop) { const done = parkedCars.take(null, drop); if (done?.collider) addColliders([done.collider]); }
@@ -1625,9 +2322,12 @@ async function initApp() {
     if (choice.parked || choice.moving) {
       const taken = choice.moving ? trafficSystem.takeCar(cm.entities.person.position.x, cm.entities.person.position.z, 5, () => cm.carLook) : null;
       if (choice.moving && !taken) { cm.entities.person.riding = null; return; }
+      // (a parked pickup with a trailer hitched takes it along: trailers.js)
+      const tow = choice.parked && choice.parked.kind === 'pickup' ? truckRigs.trailerAt(choice.parked.x, choice.parked.z) : null;
       const done = parkedCars.take(choice.parked || null, drop);
       if (done?.collider) addColliders([done.collider]);
       const look = choice.moving ? taken : done.look;
+      if (tow && look) Object.assign(look, truckRigs.takeTrailer(tow));
       const at = choice.moving ? taken : choice.parked;
       cm.restyleCar(look);
       cm.stopCar(car);
@@ -1644,10 +2344,33 @@ async function initApp() {
       car.mesh.rotation.y = car.heading;
       log(choice.moving ? `[car] took a ${look.kind} out of traffic` : `[car] took a parked ${look.kind}`);
     }
+    if (choice.launch || choice.runabout) {
+      // a boat floated off its trailer, or one left floating: the player's boat becomes it (trailers.js)
+      const k = cm.entities.kayak, b = choice.runabout;
+      const thex = b ? b.thex : choice.launch.thex, at = b || choice.launch.at, heading = b ? b.yaw : at.yaw;
+      const { x, z } = at;
+      stowBoat();
+      if (b) truckRigs.liftBoat(b);
+      else if (choice.launch.own) cm.setTrailerBoat(false);
+      else truckRigs.setBoat(choice.launch.t, false);
+      cm.dressBoat('motorboat', thex);
+      liveryPart.made.release();
+      docksPart.made.release();
+      kayakLaunches.release();
+      riverPeoplePart.made.release?.();
+      k.position.set(x, b?.dry ? b.y : waterLevel(x, z) ?? k.position.y, z);
+      k.beached = !!b?.dry;
+      k.heading = heading;
+      k.speed = k.driftX = k.driftZ = k.turnVel = 0;
+      k.mesh.position.copy(k.position);
+      k.mesh.rotation.y = k.heading;
+      log('[boat] took a motorboat');
+    }
+    if (choice.beach || choice.boat || choice.tied) { stowBoat(); riverPeoplePart.made.release?.(); }
     if (choice.beach) {
       // a kayak off the bank: the player's own goes in the water beside it, facing downstream
       const k = cm.entities.kayak, put = kayakLaunches.take(choice.beach.i);
-      cm.dressBoat('kayak');
+      cm.dressBoat('kayak', put.hex);
       liveryPart.made.release();
       docksPart.made.release();
       k.position.set(put.x, put.y ?? k.position.y, put.z);
@@ -1672,8 +2395,9 @@ async function initApp() {
     }
     if (choice.tied) {
       // a boat tied up at a dock: the player's boat becomes it, there, and its spot stands empty (boat-docks.js)
+      // (a canoe, a kayak or a rowboat, in its own colour: player-boats.js)
       const k = cm.entities.kayak, put = docksPart.made.take(choice.tied.i);
-      cm.dressBoat('kayak');
+      cm.dressBoat(put.kind, put.hex);
       liveryPart.made.release();
       kayakLaunches.release();
       k.position.set(put.x, put.y, put.z);
@@ -1683,26 +2407,50 @@ async function initApp() {
       k.mesh.rotation.y = k.heading;
       log(`[docks] took a ${put.kind} off a dock`);
     }
+    if (choice.river) {
+      // a kayaker or a tuber on the river, reached from the bank or come alongside: they climb out, and the player has
+      // their kayak or tube, there (river-people.js); the boat the player had goes back where it came from
+      const k = cm.entities.kayak, put = riverPeoplePart.made.take(choice.river.i);
+      if (put) {
+        stowBoat();
+        cm.dressBoat(put.kind, put.hex);
+        liveryPart.made.release();
+        docksPart.made.release();
+        kayakLaunches.release();
+        k.position.set(put.x, waterLevel(put.x, put.z) ?? put.y, put.z);
+        k.heading = put.heading;
+        k.speed = k.driftX = k.driftZ = k.turnVel = 0;
+        k.mesh.position.copy(k.position);
+        k.mesh.rotation.y = k.heading;
+        log(`[river] took over a ${put.kind === 'tube' ? 'tuber\'s tube' : 'kayaker\'s kayak'}`);
+      }
+    }
     if (choice.pad) {
-      // a helicopter or plane off the airport's apron (airport.js): it's the player's now, and its spot stands empty
+      // a helicopter or plane off the airport's apron (airport.js): it's the player's now, and its spot stands empty;
+      // or the police helicopter off its spot there (police-heli.js), the one taken before back in its own
       const h = cm.entities.helicopter;
-      const was = airportPart.made.take(choice.pad.i);
-      airportPart.made.dress(h, was.kind);
+      const cop = choice.pad.police;
+      if (cop) { airportPart.made.release(); save('playerCraft', 'police'); }
+      const was = cop ? { ...choice.pad, kind: 'police' } : airportPart.made.take(choice.pad.i);
+      airportPart.made.dress(h, was.kind, was.paint);
       h.position.set(was.x, restingHeight(was.x, was.z), was.z);
       h.heading = was.heading;
       h.speed = h.verticalSpeed = h.pitchAngle = h.rollAngle = 0;
       h.mesh.position.copy(h.position);
       h.mesh.rotation.y = h.heading;
-      log(`[airport] took a parked ${was.kind}`);
+      log(`[airport] took ${cop ? 'the police helicopter' : choice.pad.i === 'circuit' ? 'the plane waiting on the runway' : `a parked ${was.kind}`}`);
+      // (the police helicopter's spot stands empty at once, not a frame later: policeHeliHome)
+      if (cop) policeHeliHome();
     }
-    if (choice.mode === 'car' && !choice.stairs && !choice.parked && !choice.moving && !choice.rack && !choice.machine &&
-      car.machine === 'stairtruck' && !airportPart.made.stairsHeld) airportPart.made.claimStairs?.(car.position.x, car.position.z);
+    if (choice.mode === 'car' && !choice.ground && !choice.parked && !choice.moving && !choice.rack && !choice.machine &&
+      GROUND_KINDS.has(car.machine) && !airportPart.made.groundHeld) airportPart.made.claimGround?.(car.position.x, car.position.z, car.machine);
     selectMode(choice.mode);
-    const stairsLeft = choice.mode === 'person' && was === 'car' && car.machine === 'stairtruck' && airportPart.made.stairsHeld;
-    if (stairsLeft) parkStairs();
+    const stairsLeft = choice.mode === 'person' && was === 'car' && GROUND_KINDS.has(car.machine) && airportPart.made.groundHeld;
+    if (stairsLeft) parkGround();
+    if (onto && choice.mode === 'person') loadBoat(onto);
     if (choice.jump) cm.bailOut(choice.jump);
-    // (airstairs jumped out of on the move stand where they were left: the truck they're driven as doesn't roll on
-    // without them, which left a second one to drive away from the first)
+    // (airstairs or a ground truck jumped out of on the move stand where they were left: the truck they're driven as
+    // doesn't roll on without them, which left a second one to drive away from the first)
     if (stairsLeft && car.coasting) { car.coasting = false; cm.stopCar(car); }
     if (choice.jump === 'chute') {
       const on = input(), key = on.kind === 'keyboard' ? label('Space', on) : label(BUTTON.A, on);
@@ -1751,10 +2499,17 @@ async function initApp() {
       }
     };
     add(controllerManager, bicycleBody, heliBody);
+    // the trailer behind the player's semi or pickup, driven or left (controllers.js makeTrailer)
+    if (controllerManager.entities.car.trailer?.placed) stillList.push(controllerManager.entities.car.trailer.body);
+    // and the car on the tow truck's lift (special-vehicles.js)
+    if (controllerManager.entities.car.lifted) stillList.push(controllerManager.entities.car.lifted.body);
+    for (const l of truckRigs.loose) stillList.push(truckRigs.bodyOf(l));
     if (split.drawn) {
       // (what the second player is in or on now traffic sees as it does the first player: trafficSystem.update)
       add(split.second.cm, bicycle2, heli2);
     }
+    // what's been knocked down and lies there (layDown)
+    for (const b of lying) stillList.push(b);
     for (const c of parkedCars.loose?.(looseList) || []) {
       const o = c.collider.obb;
       stillList.push({ position: { x: o.cx, y: c.g + c.y, z: o.cz }, heading: c.yaw, boxW: c.halfW, boxL: c.halfL });
@@ -1772,11 +2527,13 @@ async function initApp() {
     const cold = w && w.tempF != null && w.tempF < 25 ? 0.75 : 1;
     trafficSystem.setTrafficShare?.(trafficShare(t));
     highwayTraffic.setShare?.(Math.min(1, trafficShare(t) * 1.1));
+    arterialTraffic.setShare?.(trafficShare(t));
     return [wet * cold, crowdShares(t)];
   }
 
-  function selectTime(timeId) {
-    lightingSystem.applyPreset(timeId, timeId === 'now');
+  // (`seconds`: the player's own change of time of day, blended over a couple of seconds)
+  function selectTime(timeId, seconds = 0) {
+    lightingSystem.applyPreset(timeId, timeId === 'now', seconds);
     setStreetLife(timeId, lightingSystem.weather); // the hour, date and weather the people go by (street-life.js)
     setShopHour(townTime(timeId).hour); // which kinds of business are open (shop-types.js)
     trafficSystem.setCrowdBusy?.(...crowdBusy(timeId));
@@ -1784,8 +2541,8 @@ async function initApp() {
     precipitation.set(timeId === 'now' ? lightingSystem.weather : null);
     setRoadWeather(timeId === 'now' ? lightingSystem.weather : null);
     fallingLeaves.set(timeId === 'now' ? lightingSystem.weather : null);
-    colorGrade.applyPreset(lightingSystem.lookId, lightingSystem.lookBlend);
-    split.view?.grade.applyPreset(lightingSystem.lookId, lightingSystem.lookBlend);
+    colorGrade.applyPreset(lightingSystem.lookId, lightingSystem.lookBlend, seconds);
+    split.view?.grade.applyPreset(lightingSystem.lookId, lightingSystem.lookBlend, seconds);
     timeButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-time') === timeId);
     });
@@ -1883,7 +2640,7 @@ async function initApp() {
 
   timeButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      selectTime(btn.getAttribute('data-time'));
+      selectTime(btn.getAttribute('data-time'), 2);
     });
   });
 
@@ -1900,11 +2657,10 @@ async function initApp() {
     if (btn && e.detail > 0) btn.blur();
   });
 
-  // A champion tree found: within 40 m of one, a card rises over the middle of the screen with its name, its kind in
-  // Latin, how big it is and how many of the city's champions you've found (kept with save('championFound')). Pressing
-  // the card (or the pad's FLYOVER button) circles the camera slowly round the tree; moving, Back or the card again ends it.
+  // A champion tree near: within 40 m of one, its name, its kind in Latin and how big it is are ready for the caption
+  // over its crown while the camera circles it (no tally of the ones found, and no pop-up: the place label names it).
+  // The pad's FLYOVER button or T circles the camera slowly round the tree; moving, Back or the caption again ends it.
   const CHAMPION_CONTROLS = { flyover: BUTTON.UP, back: BUTTON.B };
-  const championFound = new Set(load('championFound') || []);
   document.querySelector('.champion-card')?.remove();
   const elChampion = document.createElement('div');
   elChampion.className = 'champion-card';
@@ -1926,19 +2682,17 @@ async function initApp() {
     elChampionAction.replaceChildren(...(g ? [g, document.createTextNode(words)] : [document.createTextNode(championFlying ? 'Tap to go back' : 'Tap to fly around it')]));
   }
   onInput((on) => drawChampionAction(on));
-  function showChampion(t, first) {
-    if (first) { championFound.add(t.name); save('championFound', [...championFound]); }
+  function showChampion(t) {
     championShown = t;
     const el = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; return d; };
     elChampion.replaceChildren(
-      el('champion-kicker', first ? 'Champion tree found' : 'Champion tree'),
+      el('champion-kicker', 'Champion tree'),
       el('champion-title', t.name),
       el('champion-latin', t.latin),
       el('champion-detail', `${ft(t.height)} ft tall · ${ft(t.spread)} ft across · ${Math.round(t.trunk * 39.37)} in trunk`),
       elChampionAction
     );
     drawChampionAction();
-    if (first) { rumble(0, 0.25, 0.4, 0.3); log(`champion found: ${t.name} (${championFound.size}/${CHAMPION_TREES.length})`); }
   }
   // how tall and wide each landmark is, for the flyover's circle (a mural or sculpture is small; the rest a building)
   const VIEW_SIZE = { stadium: [45, 260], arb: [30, 220], gallup: [20, 160], westpark: [20, 140], fuller: [20, 160],
@@ -2004,7 +2758,7 @@ async function initApp() {
       const dx = t.x - pos.x, dz = t.z - pos.z, d = dx * dx + dz * dz;
       if (d < nearest) { near = t; nearest = d; }
     }
-    if (near && near !== championShown && !championFlying) showChampion(near, !championFound.has(near.name));
+    if (near && near !== championShown && !championFlying) showChampion(near);
     // gone well away from it: the next visit shows its card again
     if (championNear && !near) {
       const dx = championNear.x - pos.x, dz = championNear.z - pos.z;
@@ -2180,11 +2934,19 @@ async function initApp() {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
       }
     },
-    onTeleport: teleportTo
+    onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
+
+  // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
+  function toFishingSpot(x, z) {
+    const s = fishing.spotsHere().find((o) => Math.hypot(o.x - x, o.z - z) < 1);
+    if (!s) return null;
+    if (controllerManager.activeMode !== 'person') selectMode('person');
+    return teleportTo(s.x, s.z, Math.atan2(Math.cos(s.faceA), Math.sin(s.faceA)), 0);
+  }
 
   teleportButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2275,12 +3037,18 @@ async function initApp() {
       case 'KeyB':
         audioSystem.honk(controllerManager.getActiveEntity());
         break;
+      case 'KeyG':
+        towHold.key = true;
+        if (detachBoat()) towHold.done = true;
+        break;
       case 'KeyL':
         toggleSiren();
         break;
     }
   });
 
+  window.addEventListener('keyup', (e) => { if (e.code === 'KeyG') towHold.key = false; });
+  window.addEventListener('blur', () => { towHold.key = towHold.pad = towHold.touch = false; });
   window.addEventListener('resize', () => {
     placeModeIndicator();
     fitHints();
@@ -2405,7 +3173,7 @@ async function initApp() {
       // which must not be mid-step for two of them in the same microtask checkpoint
       await nextTask();
       try {
-        await renderer.compileAsync(object, cameraSystem.camera, scene);
+        await compileWhole(object, scene);
       } catch (e) {
         console.warn('[compile]', e); // the warm-up frame compiles it instead
       }
@@ -2457,11 +3225,14 @@ async function initApp() {
       const shadowsWere = renderer.shadowMap.enabled;
       if (unshadowed) renderer.shadowMap.enabled = false;
       let done;
-      try { done = renderer.compileAsync(object, cameraSystem.camera, scene); } catch (e) { console.warn('[compile]', e); }
+      try { done = compileWhole(object, scene); } catch (e) { console.warn('[compile]', e); }
       renderer.shadowMap.enabled = shadowsWere;
       renderer.setMRT(null);
       renderer.setRenderTarget(null);
+      let shadowDone;
+      if (!unshadowed) try { shadowDone = compileShadow(object); } catch (e) { console.warn('[compile]', e); }
       for (const o of wasCulled) o.frustumCulled = true;
+      await Promise.resolve(shadowDone).catch(() => {});
       await Promise.resolve(done).catch(() => {});
       if (detached) object.traverse((o) => o.geometry?.dispose());
       count++;
@@ -2478,8 +3249,31 @@ async function initApp() {
   // and at once after the camera has gone 150 m: a walk of the whole scene costs a frame a millisecond or more there)
   let warmScanAt = 3, warming = false, warmEvery = 2;
   const warmFrom = { x: Infinity, z: Infinity };
+  // An instanced mesh with none of its instances yet (skid marks, a hydrant's spray, the cargo a train hasn't loaded)
+  // is left out of a compile as out of a frame, its shader made on the frame its first instance shows (30-60 ms):
+  // each is given one for the moment compileAsync takes the scene's objects (at once, before it waits on the GPU)
+  const compileWhole = (object, target, camera = cameraSystem.camera) => {
+    const empty = [];
+    object.traverse((o) => { if (o.count === 0 && (o.isInstancedMesh || o.multiRange?.instanced)) { empty.push(o); o.count = 1; } });
+    try { return renderer.compileAsync(object, camera, target); } finally { for (const o of empty) o.count = 0; }
+  };
+  // and its shader in the sun's shadow map (each material's own there, its shape and any movement of its vertices;
+  // the warm-up frame makes those of what's in the scene at the start), as shadow-cadence.js last drew it
+  const compileShadow = (object) => {
+    const pass = sunShadowPass();
+    let casts = false;
+    object.traverse((o) => { casts ||= o.castShadow; });
+    if (!casts || !pass || !renderer.shadowMap.enabled) return;
+    const was = scene.overrideMaterial;
+    renderer.setRenderTarget(pass.target);
+    renderer.setMRT(null);
+    scene.overrideMaterial = pass.material;
+    try { return compileWhole(object, scene, pass.camera); } finally { scene.overrideMaterial = was; renderer.setRenderTarget(null); }
+  };
   const warmKey = (o) => `${[o.material].flat().map((m) => m.id).join(',')}|${Object.keys(o.geometry.attributes).sort().join(',')}|${o.geometry.index ? 'i' : 'p'}|${o.isInstancedMesh ? 'n' : ''}${o.isBatchedMesh ? 'b' : ''}${o.castShadow ? 's' : ''}${o.receiveShadow ? 'r' : ''}${o.instanceColor ? 'c' : ''}${o.morphTexture ? 'm' : ''}`;
   const warmDistance = (o, x, z) => {
+    // (one drawn wherever it is, never culled: skid marks, spray, leashes, their bounds wherever they were made)
+    if (!o.frustumCulled) return 0;
     const s = (o.isInstancedMesh && o.boundingSphere) || o.geometry.boundingSphere;
     if (!s) return 0;
     warmSphere.copy(s).applyMatrix4(o.matrixWorld);
@@ -2491,7 +3285,7 @@ async function initApp() {
     warmFrom.x = x; warmFrom.z = z;
     const queued = warmQueue.length;
     scene.traverse((o) => {
-      if (warmChecked.has(o) || !o.isMesh || !o.geometry?.attributes.position || o.userData.shadowProxy || !o.layers.test(cameraSystem.camera.layers)) return;
+      if (warmChecked.has(o) || !(o.isMesh || o.isLine || o.isPoints) || !o.geometry?.attributes.position || o.userData.shadowProxy || !o.layers.test(cameraSystem.camera.layers)) return;
       const key = o.userData.warmKey ??= warmKey(o);
       if (warmSeen.has(key)) { warmChecked.add(o); return; }
       if (warmDistance(o, x, z) > TIER.warmReach) return;
@@ -2519,10 +3313,13 @@ async function initApp() {
       renderer.setRenderTarget(scenePass.renderTarget);
       renderer.setMRT(sceneMRT);
       let done;
-      try { done = renderer.compileAsync(object, cameraSystem.camera, scene); } catch (e) { console.warn('[compile]', e); }
+      try { done = compileWhole(object, scene); } catch (e) { console.warn('[compile]', e); }
       renderer.setMRT(null);
       renderer.setRenderTarget(null);
+      let shadowDone;
+      try { shadowDone = compileShadow(object); } catch (e) { console.warn('[compile]', e); }
       object.visible = wasVisible; object.frustumCulled = wasCulled;
+      await Promise.resolve(shadowDone).catch(() => {});
       await Promise.resolve(done).catch(() => {});
       count++;
     }
@@ -2533,10 +3330,12 @@ async function initApp() {
   // Lamp's preview plays out of sight, frame by frame, with no screen to wait for: the warm-up frame compiles there.
   if (!window.lampPreview && !warmStart) await precompileShaders();
   markInit('compile');
-  await showLoadingStage('Preparing shadows and the first frame...');
+  await showLoadingStage(LAST_STAGE);
 
   // 6. The frame, which Lamp's runtime calls about 60 times a second (and its preview at exactly 1/60 s)
-  let elapsed = 0;
+  // (the game's clock goes on from where it was when the code runs again for a change: traffic and what it keeps —
+  // the police's record and pursuit, the cruisers' calls — is kept from the run before and times itself by it)
+  let elapsed = trafficSystem.clock ?? 0;
   let frameCount = 0;
   let checkTick = 0, wasSplit = false;
   const lastChecked = new THREE.Vector3(1e9, 0, 1e9);
@@ -2608,10 +3407,14 @@ async function initApp() {
     if (split.second) return;
     const cm = controllerManager;
     split.second = createSecondPlayer({ scene, colliders: allColliders, beside: cm, map: mapSystem, kept: split.kept,
-      share: { knockdowns: cm.knockdowns, parkedCars: cm.parkedCars, railways: cm.railways, potholes: cm.potholes, parking: cm.parking,
+      share: { knockdowns: cm.knockdowns, wireSparks: cm.wireSparks, parkedCars: cm.parkedCars, railways: cm.railways, potholes: cm.potholes, parking: cm.parking,
         playTop: cm.playTop, swings: cm.swings, skatePark: cm.skatePark, bleachers: cm.bleachers, mtbTrails: cm.mtbTrails, bikeRoutes: cm.bikeRoutes, pools: cm.pools, riverScale: cm.riverScale,
         // the humps' jolts and the road work's dirt pile to drive up (its machines are the first player's to take)
-        speedHumps: cm.speedHumps, roadWork: { pileTop: (x, z) => roadWork.pileTop(x, z), nearestMachine: () => null } } });
+        speedHumps: cm.speedHumps, roadWork: { pileTop: (x, z) => roadWork.pileTop(x, z), nearestMachine: () => null },
+        // the trailers' ramps and the rollbacks' beds to drive up (the rigs themselves are the first player's to take)
+        truckRigs: { rampTop: (x, z, y, wide) => truckRigs.rampTop(x, z, y, wide), nearest: () => null, emptyTrailer: () => null },
+        // (and the pieces a wall they hit throws, and its sound: wall-debris.js)
+        wallDebris: cm.wallDebris, onWallSmash: cm.onWallSmash } });
     // the boxes that come and go as the city streams are patched into their cells too (addColliders)
     colliderManagers.push(split.second.cm);
     split.kept = null;
@@ -2643,6 +3446,27 @@ async function initApp() {
 
   let frameAt = 0; // (when the last frame began, by the clock: see rawDt)
   let radarTick = false;
+  // (the police helicopter's roofs: the tallest building within 15 m of a point, so it flies low but over them)
+  const heliRoofAt = (x, z) => {
+    let top = -Infinity;
+    for (const c of controllerManager.nearColliders(x, z, 15)) {
+      if (c.knock || !(c.maxY > top) || c.maxY > 400) continue;
+      if (x < c.minX - 15 || x > c.maxX + 15 || z < c.minZ - 15 || z > c.maxZ + 15) continue;
+      top = c.maxY;
+    }
+    return top;
+  };
+  // (and its spot at the airport, where it stands when it isn't up, and whether the player has it: their own helicopter
+  // dressed as it, airport.js dress; each frame, as traffic's or the airport's part may be made again after a change)
+  function policeHeliHome() {
+    const ph = trafficSystem.policeHeli;
+    if (!ph) return;
+    ph.home = airportPart.made.policeSpot ?? null;
+    ph.taken = controllerManager.entities.helicopter.craft === 'police';
+    ph.rest?.();
+    ph.camera = cameraSystem.camera; // (its searchlight's glare, blinding looking up the beam)
+    controllerManager.policeHeli = ph;
+  }
   const frame = (f) => {
     profAt = performance.now();
     prof.cur.clear();
@@ -2656,8 +3480,14 @@ async function initApp() {
     const dt = Math.min(Math.max(f.dt, 0.001), 0.05);
     elapsed += dt;
     tickNotice(dt);
+    tickTowHold(dt);
     watchDate();
     knockdowns.update(dt);
+    wireSparks.update(dt);
+    wallDebris.update(dt);
+    looseCargo.update(dt);
+    flyingTrees.update(dt);
+    clearWrecks(dt);
     // a cart, can or bench sent flying knocks down whoever it reaches: a walker goes limp, a rider comes off
     for (const it of knockdowns.flying) {
       const fl = it.fly;
@@ -2677,6 +3507,7 @@ async function initApp() {
     gamepadControls.supply(f.pads[0]);
     gamepadControls.update(dt);
     golf.update(dt);
+    fishing.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -2691,17 +3522,34 @@ async function initApp() {
         own: Boolean(look && isOwnLook(look)), phones: !inCar && mode !== 'helicopter', soundOn: audioSystem.enabled });
       cm.earbuds = carRadio.earbuds; // white earbuds on the player while one plays (controllers.js)
     }
+    // a dump truck, an excavator or the airstairs truck backing up: its backup alarm, a beep a second
+    {
+      const car = controllerManager.activeMode === 'car' ? controllerManager.entities.car : null;
+      if ((car?.machine || car?.rig === 'semi') && car.speed < -0.15) {
+        car.beepIn = (car.beepIn ?? 0) - dt;
+        if (car.beepIn <= 0) {
+          car.beepIn = 1;
+          const p = car.position;
+          audioSystem?.cue('backup', { x: p.x, y: p.y + 1.2, z: p.z }, 1);
+        }
+      } else if (car) car.beepIn = 0;
+    }
     // the protected bike lanes' flex posts fold under the car and spring back, and their curbs jolt it (bike-routes.js)
     {
       const cm = controllerManager, car = cm.activeMode === 'car' ? cm.entities.car : null;
       bikeRoutesPart.made.update?.(dt, car, (kind, x, z, strength) => {
-        audioSystem?.cue('thud', { x, y: groundHeight(x, z), z }, kind === 'curb' ? 0.5 + strength * 0.5 : 0.25 + strength * 0.35);
+        const at = { x, y: groundHeight(x, z), z };
+        // a flex post's "whup" as it folds under the bumper, and its flick as it springs up behind
+        if (kind === 'flick') { audioSystem?.cue('flick', at, strength); return; }
+        audioSystem?.cue(kind === 'curb' ? 'thud' : 'whup', at, kind === 'curb' ? 0.5 + strength * 0.5 : 0.45 + strength * 0.55);
         rumble(0, kind === 'curb' ? 0.4 + strength * 0.5 : 0.15 + strength * 0.2, kind === 'curb' ? 0.3 + strength * 0.4 : 0.2, kind === 'curb' ? 0.2 : 0.1);
         if (kind === 'curb' && strength > 0.7) log('[bike routes] hit a lane curb hard');
       });
     }
     // parked cars a crash shoved, sliding to a stop (parked-cars.js), and found where they are now
     for (const col of parkedCars.step(dt, (p) => controllerManager.settleParked(p))) for (const cm of colliderManagers) cm.refreshCollider(col);
+    // the parked trailers, after their pickups if a crash shoved them (trailers.js)
+    truckRigs.update(parkedCars, dt, colliderManagers.flatMap((cm) => Object.values(cm.entities)), trafficSystem.cars);
     {
       const cm = controllerManager, mode = cm.activeMode;
       const ent = mode === 'car' ? cm.entities.car : mode === 'cyclist' ? cm.entities.cyclist : mode === 'person' ? cm.entities.person : null;
@@ -2717,6 +3565,8 @@ async function initApp() {
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
+      // (View is split screen's while a second controller's in, not the toolbar's too: gamepad-controls.js)
+      gamepadControls.viewIsSplit = two;
       if (two && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
       if (two && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
       if (two && ((f.pads[0].pressed | f.pads[1].pressed) & BUTTON.VIEW)) {
@@ -2743,6 +3593,8 @@ async function initApp() {
     }
     streetDetails.signalClock.value = elapsed;
     controlsPart.made.update(elapsed);
+    pedSignalsPart.made.update(elapsed);
+    midblockPart.made.update(elapsed);
     trafficSystem.setStillBodies?.(stillBodies());
     syncSiren();
     trafficSystem.update(
@@ -2758,8 +3610,10 @@ async function initApp() {
     );
     mark('player & traffic');
     highwayTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity(), controllerManager.activeMode);
+    arterialTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity());
     mark('highway');
-    railways.update(dt, (at, hold, kind) => audioSystem.trainHorn(at, hold, kind), (crossings) => audioSystem.crossingBells(crossings));
+    railways.update(dt, (at, hold, kind) => audioSystem.trainHorn(at, hold, kind), (crossings) => audioSystem.crossingBells(crossings),
+      controllerManager.getActiveEntity().position);
     // (in split screen the second player's camera too: parked-cars.js keeps the cells near either)
     parkedCars.update(cameraSystem.camera, split.drawn ? split.second.camera : null);
     // (the cameras, so the work zones' town-wide meshes are hidden while no player is near one: road-work.js cull)
@@ -2776,10 +3630,11 @@ async function initApp() {
     racksPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
     airportPart.made.update?.(dt, cameraSystem.currentPos);
     {
-      // the truck the player drove the airstairs as is hidden while the airstairs it left stand in its place
+      // the truck the player drove the airstairs (or the fuel truck, a tug) as is hidden while the one it left stands
+      // in its place
       const c = controllerManager.entities.car;
-      if (c.machine === 'stairtruck' && controllerManager.activeMode !== 'car' && !airportPart.made.stairsHeld) {
-        c.mesh.visible = !airportPart.made.nearestStairs?.(c.position.x, c.position.z, 1);
+      if (GROUND_KINDS.has(c.machine) && controllerManager.activeMode !== 'car' && !airportPart.made.groundHeld) {
+        c.mesh.visible = !airportPart.made.nearestGround?.(c.position.x, c.position.z, 1, c.machine);
       }
     }
     moonPart.made.update(cameraSystem.camera);
@@ -2801,14 +3656,15 @@ async function initApp() {
     if (kayak.strokes !== heardStrokes) {
       heardStrokes = kayak.strokes;
       // on the side the blade went in, a little stronger the harder it's pulled
-      if (controllerManager.activeMode === 'kayak' && kayak.boat !== 'paddleboat') {
+      // (a canoe's and a rowboat's too; a hand in the water off a tube, softly)
+      if (controllerManager.activeMode === 'kayak' && ['kayak', 'canoe', 'rowboat', 'tube'].includes(kayak.boat)) {
         const side = kayak.strokeSide || 0, h = kayak.heading;
-        audioSystem.cue('paddle', { x: kayak.position.x + Math.cos(h) * side * 0.9, y: kayak.position.y, z: kayak.position.z - Math.sin(h) * side * 0.9 }, Math.min(1, 0.5 + Math.abs(kayak.speed) * 0.12));
+        audioSystem.cue('paddle', { x: kayak.position.x + Math.cos(h) * side * 0.9, y: kayak.position.y, z: kayak.position.z - Math.sin(h) * side * 0.9 }, Math.min(1, 0.5 + Math.abs(kayak.speed) * 0.12) * (kayak.boat === 'tube' ? 0.35 : 1));
       }
     }
     // white water off the bow in the Argo Cascades (controllers.js kayakSpray)
     for (const s of kayak.sprays?.splice(0) || []) {
-      waterSplash.spray(s.x, s.y, s.z, s.vx, s.vz, s.strength);
+      waterSplash.spray(s.x, s.y, s.z, s.vx, s.vz, s.strength, s.dry);
       if (s.strength > 0.5) audioSystem.cue('splash', s, Math.min(1, s.strength));
     }
     if (!document.hidden && now >= nextPlayerSave) {
@@ -2826,13 +3682,20 @@ async function initApp() {
     if (cityBlocks.updateLights && QUALITY.streetLights) cityBlocks.updateLights(cameraSystem.camera);
     mark('blocks');
     // (the trees near the second player's camera too in split screen, each at the level of the nearer: trees.js)
-    if (streetDetails.update) streetDetails.update(cameraSystem.camera, split.drawn ? split.second.camera : null);
+    if (streetDetails.update) streetDetails.update(cameraSystem.camera, split.drawn ? split.second.camera : null, dt);
     groundShade.update(cameraSystem.camera, !renderer.shadowMap.enabled, split.drawn ? split.second.camera : null);
     mark('street details');
     lightingSystem.update(cameraSystem.currentPos);
+    colorGrade.update();
+    split.view?.grade.update();
     // (the radar every other frame on the Xbox, where each redraw of it costs a few tenths of a millisecond)
     radarTick = !radarTick;
     mapSystem.setPursuer?.(trafficSystem.pursuer?.());
+    // (the police helicopter's roofs, this run's: after a change to the code, the helicopter's or this file's, it's
+    // given them again, not left asking the controllers from before)
+    if (trafficSystem.policeHeli && trafficSystem.policeHeli.roofAt !== heliRoofAt) trafficSystem.policeHeli.roofAt = heliRoofAt;
+    policeHeliHome();
+    mapSystem.setPoliceHeli?.(trafficSystem.policeHeli?.active && !trafficSystem.policeHeli.leaving ? trafficSystem.policeHeli.position : null);
     if (!XBOX || radarTick || mapSystem.isFullMapOpen) mapSystem.update();
     placeChampionSign();
     // (by the clock, as the weather is: a frame of play counts at most 0.05 s, and none while the page was hidden)
@@ -2848,7 +3711,13 @@ async function initApp() {
     {
       const car = controllerManager.entities.car;
       const driving = controllerManager.activeMode === 'car' && car;
-      audioSystem.tireSkid(driving ? car.skid || 0 : 0, driving ? Math.abs(car.speed) : 0);
+      audioSystem.tireSkid(driving ? car.skid || 0 : 0, driving ? Math.max(Math.abs(car.speed), car.spinSpeed || 0) : 0);
+      // a car's nitrous and its exhaust's pops, and either player's bottle filled under a gas station's canopy (controllers.js)
+      audioSystem.ownCar(driving ? car : null);
+      for (const cm of [controllerManager, split.drawn ? split.second.cm : null]) {
+        const c = cm?.entities.car;
+        if (c?.nos) c.nos.pump = cm.activeMode === 'car' && insideCanopy(gasCanopies, c.position.x, c.position.z);
+      }
       // the road under the wheels: brick, gravel, planks, wet roads' hiss, and the bicycle's gear changes
       audioSystem.ride(controllerManager.getActiveEntity(), controllerManager.activeMode);
     }
@@ -2877,6 +3746,8 @@ async function initApp() {
       updateGroundStreaming(x, z, two?.x, two?.z);
       houseStream?.update(x, z, two?.x, two?.z);
     } else if (TIER.stream) putStreamedGround(); // (the tiles waiting go in one a frame, between the Xbox's scans)
+    // the far city's blocks give way to the detailed buildings and houses now drawn (far-city.js)
+    farCityPart.made.update(rawDt, cameraSystem.camera.position);
     // the still parts' script copies let go once uploaded; the memory logged again once they've mostly gone
     if (warmedUp && (++releaseFrame & 31) === 0) {
       freedSinceReport += releaseUploaded(renderer);
@@ -3023,7 +3894,7 @@ async function initApp() {
       // the street's speed limit beside it, in the car or on the bike, looked up four times a second
       if (elLimit && hud.clock - (hud.limitAt || 0) >= 0.25) {
         hud.limitAt = hud.clock;
-        const p = ent.position, road = (dialMode === 'car' || dialMode === 'cyclist');
+        const p = ent.position, road = ((dialMode === 'car' && !ent.train) || dialMode === 'cyclist'); // (not a train's: its line isn't the street's)
         let limit = road ? speedLimitAt(p.x, p.z, ent.heading) : 0;
         // kept a couple of seconds off the street (cutting a corner, a lawn, a lot) so the sign doesn't blink
         if (limit) hud.limitSeen = hud.clock;
@@ -3036,9 +3907,20 @@ async function initApp() {
         elLimit.classList.toggle('over', !!limit && mphExact > limit + 10);
       }
       if (split.drawn) split.second.drawHud(topSpeedMph[split.second.cm.activeMode]);
+      // a car's nitrous: what's left in its bottle, lit while it's open
+      if (elNos) {
+        const nos = dialMode === 'car' ? ent.nos : null;
+        if (elNos.hidden !== !nos) elNos.hidden = !nos;
+        if (nos) {
+          const left = Math.round(nos.left * 100) / 100, lit = nos.on > 0.1;
+          if (left !== hud.nosLeft) { hud.nosLeft = left; elNosFill.style.transform = `scaleX(${left})`; }
+          if (lit !== hud.nosLit) { hud.nosLit = lit; elNos.classList.toggle('on', lit); }
+        }
+      }
       // the gear and revs are worked out ten times a second, which is the rate the engine sound reads them at
       if (geared && elGear && hud.clock - hud.lastClock >= 0.1) {
-        const read = gearReadout(Math.abs(ent.speed), ent.speed >= 0);
+        // (through a burnout, by its spinning back wheels)
+        const read = gearReadout(Math.max(Math.abs(ent.speed), ent.spinSpeed || 0), ent.speed >= 0 || ent.spinSpeed > 0.5);
         if (read.gear !== hud.shownGear) { hud.shownGear = read.gear; elGear.textContent = read.gear; }
         if (elRpm && read.rpm !== hud.shownRpm) { hud.shownRpm = read.rpm; elRpm.textContent = String(read.rpm); }
       }
@@ -3059,6 +3941,7 @@ async function initApp() {
       }
       const jumping = !!controllerManager.exitJump();
       const getIn = getInNow();
+      watchBoat();
       if (jumping !== jumpOut || getIn !== getInWords) {
         jumpOut = jumping;
         getInWords = getIn;
@@ -3091,10 +3974,13 @@ async function initApp() {
     return { version: 2, activeMode: controllerManager.activeMode, entities, camera: cameraSystem.activePresetId,
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
-             split: { on: split.on, offered: split.offered, second: split.second?.snapshot() ?? null }, golf: golf.snapshot() };
+             split: { on: split.on, offered: split.offered, second: split.second?.snapshot() ?? null }, golf: golf.snapshot(), fishing: fishing.snapshot(),
+             // (a train the player has: where on its line, and how fast it's going)
+             train: controllerManager.entities.car.train ? { ...controllerManager.carLook, v: controllerManager.entities.car.train.v } : null };
   }
   function startFrom(state) {
     if (state?.version !== 2) return;
+    if (state.train?.kind === 'train') controllerManager.resumeTrain(state.train);
     for (const mode of Object.keys(controllerManager.entities)) {
       const p = state.entities?.[mode];
       if (!p || ![p.x, p.y, p.z, p.heading].every(Number.isFinite)) continue;
@@ -3110,21 +3996,37 @@ async function initApp() {
     if (state.map === true) mapSystem.toggleFullMap(true);
     // split screen as it was: the second player where they were, drawn again once the frame sees both controllers
     if (state.golf && controllerManager.activeMode === 'person') golf.restore(state.golf);
+    if (state.fishing && controllerManager.activeMode === 'person') fishing.restore(state.fishing);
     if (state.split) { split.on = state.split.on === true; split.offered = state.split.offered === true; split.kept = state.split.second; }
   }
 
   // sharp: drawing smaller never made frames faster here (the log showed it undone every time), it only blurred the city
   // fill: drawn at the window's shape everywhere but the Xbox (stage.js), which keeps the fixed 1920x1080 stage
   let stopFilling = null;
+  // A frame that throws is logged with where it came from and skipped, rather than stopping the game's loop for good
+  // (a frozen picture); in the first frames after a start or a change it's thrown on, so a change that fails as it runs
+  // still goes back out Lamp's safe way
+  let framesRun = 0;
+  const said = new Set();
+  const guardedFrame = (f) => {
+    try { frame(f); framesRun++; } catch (e) {
+      if (framesRun < 30) throw e;
+      const key = String(e?.message || e);
+      if (!said.has(key)) { said.add(key); log(`[frame] skipped a frame that failed: ${e?.stack ? e.stack.split('\n').slice(0, 8).join(' | ') : key}`); }
+    }
+  };
   game({ renderer, init() {
+    framesRun = 0;
     // the Xbox: Lamp's stage at 1920x1080 (scale 1); elsewhere the window's shape at the tier's pixels
     stopFilling?.();
     stopFilling = fillWindow(renderer, (w, h) => { stage = { w, h }; fitCameras(); });
     const was = pendingRestore(); if (was) startFrom(was); else golf.resume(); // (a golf round saved at the last close)
   // (on an Xbox too: the runtime's own steps, from 1920x1080, undid its smaller size and left it at 960x540 or full size)
-  }, frame, touch: false, keyboard: false, snapshot, sharp: XBOX || TIER.name !== 'phone', fill: FILLS,
+  }, frame: guardedFrame, touch: false, keyboard: false, snapshot, sharp: XBOX || TIER.name !== 'phone', fill: FILLS,
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
-    dispose() { stopFilling?.(); golf.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
+    // more each run, until the browser runs out and the sound cuts out)
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

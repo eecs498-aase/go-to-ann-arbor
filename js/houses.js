@@ -1,12 +1,14 @@
-import { gpuOnly } from './gpu-only.js';
+import { gpuOnly, dropBuffers } from './gpu-only.js';
 import { createShrubs } from './trees.js';
 import { TIER } from './device-tier.js';
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, float, vec2, vec3, color, fract, floor, abs, clamp, max, min, mix, step, smoothstep, sin, fwidth, uv, texture, pow, mod } from 'three/tsl';
-import { cityUniforms } from './tsl-materials.js';
-import { nearestRoads } from './city-config.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Fn, attribute, float, vec2, vec3, color, fract, floor, abs, clamp, max, min, mix, step, smoothstep, sin, fwidth, uv, texture, pow, mod, dFdx, dFdy, positionWorld, normalWorldGeometry, cameraPosition, normalize, cross, dot, sign, length } from 'three/tsl';
+import { cityUniforms, menorahNodes } from './tsl-materials.js';
+import { nearestRoads, PARKING_LOTS } from './city-config.js';
 import { historicDistrictAt } from './districts.js';
 import { groundHeight } from './terrain.js';
+import { festive, lightStringMaterial, LightStrings } from './holidays.js';
 import { GEO } from './city-geodata.js';
 
 // Ann Arbor's houses, from the city's surveyed footprints and heights. Each footprint is split into its main block and
@@ -24,9 +26,12 @@ import { GEO } from './city-geodata.js';
 
 // Ann Arbor's siding: whites and creams, yellows, sage and olive greens, grays, muted blues, barn red, tan
 const SIDING = [
-  0xf2efe7, 0xebe5d3, 0xe6dcc0, 0xf0ece2, 0xe4cd85, 0xd9bf72, 0xead9a0, 0xaab595, 0x8e9b74, 0x707d57, 0x5d6a4c,
-  0xb9bbb7, 0x92989a, 0x6c7378, 0x9fb2c0, 0x7b91a3, 0x5a6f82, 0x8b3a2e, 0x75302a, 0xc8b391
+  0xf2efe7, 0xebe5d3, 0xe6dcc0, 0xf0ece2, 0xddcf9e, 0xd3c38f, 0xe5dab4, 0xaab595, 0x8e9b74, 0x707d57, 0x5d6a4c,
+  0xb9bbb7, 0x92989a, 0x6c7378, 0x9fb2c0, 0x7b91a3, 0x5a6f82, 0x84483d, 0x6f4038, 0xc8b391
 ];
+// (the photos' looks index SIDING as it is; a house with no look picks from these, weighted to the weathered whites,
+// grays and gray-blues most of the town's houses wear)
+const SIDING_PICK = [...SIDING, 0xe9e7e0, 0xd8d8d2, 0xa9adab, 0x8d9aa3, 0xefece4, 0xc4c6c2];
 // In the historic districts (Old West Side, Old Fourth Ward, Division Street…), the deeper colors of their 1850-1910
 // houses: oxblood, forest and olive greens, ochre, slate, cream
 const HERITAGE = [
@@ -34,12 +39,31 @@ const HERITAGE = [
   0xd8c8a0
 ];
 const BRICKS = [0x8e4a38, 0x9a5240, 0x7c3b2c, 0x6b4a37, 0x7b5944, 0xa86a4c];
-const STONES = [0x9a9286, 0x857d70, 0xa89f8e];
+const STONES = [0x9c8f7c, 0x8a8174, 0xa49580];
+// Lamp: the subdivisions built from the 1950s on (Northwood, Lansdowne, the north-east and south-east, Scio Church): vinyl
+// and aluminium siding in beiges, greiges, taupes, grays and whites, and buff, tan and brown brick veneer, not the old
+// town's painted clapboard and red brick
+const MODERN_SIDING = [0xd8cdb8, 0xc9c3b6, 0xb9b2a4, 0xe4e0d6, 0x9fa3a0, 0xcbbd9c, 0x8e9a9b, 0xbfb59b, 0xd6d2c8, 0xa89c86];
+const MODERN_BRICKS = [0x9b6b4e, 0xa77d5c, 0x8a5a44, 0xb38b6b, 0x7e5a46, 0xa0705a];
+// a house of that era: the assessor says built in 1955 or later, or (where it says nothing) one out past the town that
+// stood by 1950, about 2.3 km from Main & Liberty
+// Lamp: a footprint this big (m²) is a garden apartment block or a townhouse row, not a house: two storeys where the
+// survey's roof average reads 6 to 9 m (its low roof pulls the average down; not a storey and a half under a steep
+// roof with a shed dormer), a 4/12 roof no more than 2.6 m high, no dormers or gambrel, brick on half of them (not
+// an old big house or fraternity house: the historic districts and anything the assessor dates before 1940 keep theirs)
+const APARTMENT_AREA = 400;
+const apartmentStoreys = (h) => (h < 4.2 ? 1 : h < 9.5 ? 2 : 3);
+// Lamp: a newer house's storeys where the assessor gives none, from the survey's roof average as the assessor's own
+// rated ones read: 4 to 5 m is a ranch (5,088 of them against 200 storey-and-a-halfs), 6 m and up two storeys; few
+// newer houses are a storey and a half (8%), so none is guessed to be one, under the steep roof and dormers it brings
+const postwarStoreys = (h) => (h < 5.5 ? 1 : h < 10 ? 2 : 3);
+const modernHouse = (r, year, historic, garage) => !garage && !historic && (year >= 1955 || (!year && Math.hypot(r.cx, r.cz) > 2300));
 // the lawns sit this far over the ground (city-grid.js), and a house's first floor and front steps with them
 const LAWN_Y = LIFT.lawn;
 // how far up a house's wall the uphill lawn may reach on a sloping lot
 const UPHILL = 0.7, DOWNHILL = 0.8, BANKED = 1.5;
 import { LIFT } from './ground-lifts.js';
+import { curbCuts } from './yards.js';
 const STUCCO = [0xe6dcc4, 0xd7cbb0, 0xc9bfa8, 0xe9e2d2];
 const SHAKES = [0x8a6a4a, 0x6e5a45, 0x7d7a68, 0x5f6b55];
 // a building look's wall color indexes its material's palette (clapboard: SIDING, then HERITAGE)
@@ -114,6 +138,56 @@ function streetDirection(cx, cz) {
   }
   const L = Math.hypot(bx - cx, bz - cz) || 1;
   return { x: (bx - cx) / L, z: (bz - cz) / L };
+}
+
+// Whether (x, z) is in a driveway's or an alley's mouth (yards.js curb cuts), in 20 m cells
+let cutCells = null;
+function onCurbCut(x, z) {
+  if (!cutCells) {
+    cutCells = new Map();
+    const C = curbCuts();
+    for (let i = 0; i < C.length; i += 5) {
+      const k = Math.floor(C[i] / 20) * 100000 + Math.floor(C[i + 1] / 20);
+      if (!cutCells.has(k)) cutCells.set(k, []);
+      cutCells.get(k).push(C[i], C[i + 1], C[i + 4]);
+    }
+  }
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const l = cutCells.get((Math.floor(x / 20) + a) * 100000 + Math.floor(z / 20) + b);
+    if (l) for (let i = 0; i < l.length; i += 3) if (Math.hypot(l[i] - x, l[i + 1] - z) < l[i + 2] / 2 + 1) return true;
+  }
+  return false;
+}
+
+// Whether (x, z) is on a surface parking lot (city-config.js PARKING_LOTS), its holes left out: lots in 100 m cells
+let lotCells = null;
+function onParkingLot(x, z) {
+  if (!lotCells) {
+    lotCells = new Map();
+    for (const rings of PARKING_LOTS) {
+      const o = rings[0];
+      if (!o || o.length < 3) continue;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const p of o) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+      for (let i = Math.floor(x0 / 100); i <= Math.floor(x1 / 100); i++) for (let j = Math.floor(z0 / 100); j <= Math.floor(z1 / 100); j++) {
+        const k = i * 100000 + j;
+        if (!lotCells.has(k)) lotCells.set(k, []);
+        lotCells.get(k).push(rings);
+      }
+    }
+  }
+  const inside = (ring) => {
+    let c = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i], b = ring[j];
+      if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c;
+    }
+    return c;
+  };
+  for (const rings of lotCells.get(Math.floor(x / 100) * 100000 + Math.floor(z / 100)) || []) {
+    if (inside(rings[0]) && !rings.slice(1).some(inside)) return true;
+  }
+  return false;
 }
 
 // How far along the ray from (x, z) toward (nx, nz) the nearest road's edge is, or -1
@@ -320,9 +394,10 @@ function createHouseWallMaterial() {
   const vs = v.sub(fh);
   const row = floor(vs.div(2.8));
   const y = fract(vs.div(2.8)).mul(2.8); // meters up its storey
-  const winTop = mix(float(2.12), float(2.42), r3), winBot = mix(float(0.95), float(0.8), r3);
+  // (Lamp: tall double-hung sashes, about 1.6 m by 0.85, as the town's older houses have, not near-square ones)
+  const winTop = mix(float(2.3), float(2.5), r3), winBot = mix(float(0.85), float(0.72), r3);
   const paired = step(r5, 0.3).mul(frontLike);
-  const hwBase = mix(float(0.4), float(0.56), r2);
+  const hwBase = mix(float(0.38), float(0.5), r2);
   const hw = min(mix(hwBase, hwBase.mul(2.0).add(0.05), paired), spacing.mul(0.5).sub(0.32));
   const rowFits = step(row.mul(2.8).add(fh).add(winTop).add(0.12), eave).mul(step(0.0, vs));
   const isDoorBay = isDoorWall.mul(step(abs(col.sub(floor(n.mul(0.5)))), 0.1)).mul(step(row, 0.1));
@@ -361,7 +436,8 @@ function createHouseWallMaterial() {
   const mid = WYB.add(WYT).mul(0.5).add(0.1);
   const lightW = WHW.mul(2.0).div(mix(float(3.0), float(6.0), pairedW));
   const lightD = abs(fract(WX.add(WHW).div(lightW).add(0.5)).sub(0.5)).mul(lightW);
-  const muntin = max(max(box(WY, mid.sub(0.04), mid.add(0.04), fwV), box(WX, mix(float(-0.03), float(-0.06), pairedW), mix(float(0.03), float(0.06), pairedW), fwU)),
+  // (one-over-one: a meeting rail across, an upright only as the mullion between a pair)
+  const muntin = max(max(box(WY, mid.sub(0.04), mid.add(0.04), fwV), box(WX, float(-0.06), float(0.06), fwU).mul(step(0.5, pairedW))),
     step(r4, 0.5).mul(step(mid, WY)).mul(step(lightD, 0.02)));
   // shutters beside the windows of some clapboard and brick houses
   const sw = WHW.mul(0.92);
@@ -384,11 +460,21 @@ function createHouseWallMaterial() {
   const bVar = fract(sin(bRow.mul(12.9898).add(floor(bU).mul(78.233)).add(seed)).mul(43758.5453));
   const bMortar = max(step(fract(v.div(0.0762)), 0.14), step(fract(bU), 0.05));
   const brick = mix(mix(siding, mortar, 0.15), mix(siding.mul(bVar.mul(0.3).add(0.82)), mortar, bMortar), fadeFine);
-  const sRow = floor(v.div(0.32));
-  const sU = u.div(0.7).add(fract(sin(sRow.mul(17.13).add(seed)).mul(4375.85)));
+  // (Lamp: random-coursed fieldstone and rubble, as Ann Arbor's stone houses and foundations are: courses about 0.23 m,
+  // stepped up and down a little every half metre so no joint runs the length of a wall, stones 0.3 to 0.6 m long, each
+  // its own shade of tan, gray or rust, in dark recessed mortar; not even gray blocks in pale joints, which read as
+  // cinder block)
+  const sCol = floor(u.div(0.47));
+  const sV = v.add(fract(sin(sCol.mul(31.7).add(seed)).mul(4375.85)).sub(0.5).mul(0.09)).div(0.23);
+  const sRow = floor(sV);
+  const sRowH = fract(sin(sRow.mul(17.13).add(seed)).mul(4375.85));
+  const sU = u.div(sRowH.mul(0.3).add(0.3)).add(sRowH.mul(7.0));
   const sVar = fract(sin(sRow.mul(12.9898).add(floor(sU).mul(78.233)).add(seed.mul(1.7))).mul(43758.5453));
-  const sMortar = max(step(fract(v.div(0.32)), 0.08), step(fract(sU), 0.05));
-  const stoneOf = (base) => mix(mix(base, mortar, 0.12), mix(base.mul(sVar.mul(0.4).add(0.75)), mortar, sMortar), fadeCoarse);
+  const sHue = fract(sVar.mul(7.31));
+  const sMortar = max(smoothstep(0.1, 0.04, fract(sV)), smoothstep(0.08, 0.03, fract(sU)));
+  const sTint = mix(vec3(1.06, 0.98, 0.88), mix(vec3(0.9, 0.93, 0.97), vec3(1.08, 0.9, 0.78), step(0.7, sHue)), step(0.45, sHue));
+  const stoneOf = (base) => mix(mix(base, base.mul(0.6), 0.15),
+    mix(base.mul(sTint).mul(sVar.mul(0.36).add(0.78)), base.mul(0.5), sMortar), fadeCoarse);
   const stucco = siding.mul(sin(u.mul(3.1).add(sin(v.mul(2.3)).mul(2.0))).mul(0.025).add(0.97));
   const kRow = floor(v.div(0.19));
   const kU = u.div(0.24).add(fract(kRow.mul(0.37)));
@@ -405,8 +491,58 @@ function createHouseWallMaterial() {
   const lit = step(0.6, fract(sin(col.mul(12.99).add(row.mul(78.23)).add(seed.mul(3.7)).add(kind.mul(5.1))).mul(43758.5)));
 
   const nightFactor = smoothstep(0.7, 1.45, cityUniforms.uInteriorGlow);
-  const glassColor = mix(color(0x1d262e), color(0x3a4650), smoothstep(WYB.add(0.2), WYT, WY));
+  // (the panes catch the sky: a mid blue-grey, lighter toward the top, not black holes)
+  const glassColor = mix(color(0x2c3640), color(0x5a6874), smoothstep(WYB.add(0.2), WYT, WY));
   const glass = winOpen.mul(float(1.0).sub(muntin));
+  // Before Christmas (holidays.js): a lit tree behind one of the front's ground floor windows at some houses, an electric
+  // candle on each sill of the front at others, and a wreath on the door at many
+  const festive = cityUniforms.uFestive;
+  const rx = fract(seed.mul(11.37).add(0.31)), rw = fract(seed.mul(4.91).add(0.17));
+  const front0 = frontLike.mul(wallShow).mul(float(1.0).sub(isDoorBay));
+  const treeBay = mix(float(0.0), n.sub(1.0), step(0.5, fract(seed.mul(8.3))));
+  const treeWin = festive.mul(max(isDoorWall, step(fract(len.mul(3.7).add(seed)), 0.5))).mul(front0).mul(step(abs(row), 0.1)).mul(step(abs(col.sub(treeBay)), 0.1)).mul(step(rx, 0.4));
+  // (it stands half a metre in behind the glass: seen past the window's edges as the player goes by. Which way along the
+  // wall `u` runs comes from how it changes over the pixel)
+  const eye = normalize(positionWorld.sub(cameraPosition));
+  const along = normalize(cross(vec3(0, 1, 0), normalWorldGeometry));
+  const uSign = sign(dot(dFdx(positionWorld), along).mul(dFdx(u)).add(dot(dFdy(positionWorld), along).mul(dFdy(u))));
+  const back = float(0.5).div(max(abs(dot(eye, normalWorldGeometry)), 0.25));
+  const tX = WX.add(dot(eye, along).mul(uSign).mul(back)), tY = y.add(eye.y.mul(back));
+  const tH = tY.div(2.05), tier = fract(tH.mul(5.0));
+  const tWide = max(float(1.0).sub(tH).mul(0.68).mul(float(1.12).sub(tier.mul(0.3))), 0.0);
+  const treeShape = smoothstep(fwU, fwU.negate(), abs(tX).sub(tWide)).mul(step(tH, 1.0));
+  const treeStar = step(abs(tX).add(abs(tY.sub(2.12))), 0.1);
+  const tG = vec2(tX, tY).div(0.13), tId = floor(tG);
+  const tB = fract(sin(tId.x.mul(12.99).add(tId.y.mul(78.23)).add(seed)).mul(43758.5));
+  const tD = length(fract(tG).sub(0.5).add(vec2(tB.sub(0.5), fract(tB.mul(7.3)).sub(0.5)).mul(0.4)));
+  const tFine = float(1.0).sub(smoothstep(0.02, 0.06, max(fwU, fwV)));
+  const tBulb = mix(float(0.14), smoothstep(0.26, 0.12, tD).mul(step(0.25, tB)).add(smoothstep(0.8, 0.0, tD).mul(0.12)), tFine);
+  const tHue = fract(tB.mul(31.7));
+  const tMany = mix(mix(mix(vec3(1.0, 0.12, 0.08), vec3(0.12, 0.95, 0.22), step(0.25, tHue)), vec3(0.2, 0.4, 1.0), step(0.5, tHue)), vec3(1.0, 0.6, 0.12), step(0.75, tHue));
+  const tBulbCol = mix(vec3(1.0, 0.72, 0.38), mix(vec3(0.62, 0.45, 0.4), tMany, tFine), step(0.45, fract(seed.mul(6.7))));
+  const treeMask = treeWin.mul(glass).mul(max(treeShape, treeStar)).toVar();
+  const treeGlow = mix(tBulbCol.mul(tBulb).mul(2.6), vec3(2.2, 1.6, 0.7), treeStar).toVar();
+  // candles, a pair's in the middle of each sash
+  const candle = festive.mul(front0).mul(glass).mul(step(0.4, rx)).mul(step(rx, 0.62));
+  const cX = abs(mix(WX, abs(WX).sub(WHW.mul(0.5)), step(0.5, pairedW))), cY = WY.sub(WYB);
+  const candleStick = candle.mul(step(cX, 0.022)).mul(step(cY, 0.24));
+  const flame = candle.mul(float(1.0).sub(smoothstep(0.0, 1.0, length(vec2(cX.div(max(float(0.028), fwU)), cY.sub(0.28).div(max(float(0.045), fwV)))))));
+  const halo = candle.mul(pow(max(float(1.0).sub(length(vec2(cX, cY.sub(0.28))).div(0.3)), 0.0), 2.0)).mul(0.3);
+  // in the nights of Hanukkah, at a few other houses, a menorah on the sill of that window
+  const jewish = step(0.62, rx).mul(step(rx, 0.68)).mul(step(0.5, cityUniforms.uMenorah));
+  const menorahWin = jewish.mul(isDoorWall).mul(front0).mul(step(abs(row), 0.1)).mul(step(abs(col.sub(treeBay)), 0.1)).mul(glass);
+  // (a pair of sashes has it in the one on the left of the wall)
+  const menorah = menorahNodes(WX.add(WHW.mul(0.5).mul(step(0.5, pairedW))).mul(uSign), WY.sub(WYB), max(fwU, fwV));
+  const menorahBody = menorahWin.mul(max(menorah.body, menorah.candles)), menorahFire = menorahWin.mul(menorah.flame);
+  // the wreath
+  const wP = vec2(x, y.sub(1.56)), wR = length(wP);
+  const wLeaf = sin(wP.x.mul(97.0).add(sin(wP.y.mul(71.0)).mul(3.0))).mul(sin(wP.y.mul(89.0))).mul(0.5).add(0.5);
+  const wOn = festive.mul(step(rw, 0.55)).mul(float(1.0).sub(step(0.62, rx).mul(step(rx, 0.68)))).mul(isDoorBay).mul(rowFits);
+  const wreath = wOn.mul(step(abs(wR.sub(0.21)), wLeaf.mul(0.025).add(0.06)));
+  const bowP = vec2(x, y.sub(1.36));
+  const wBow = wOn.mul(max(step(abs(abs(bowP.x).sub(0.06)).div(0.06).add(abs(bowP.y).div(0.05)), 1.0), step(abs(bowP.x).sub(0.015).sub(bowP.y.negate().mul(0.25)).abs(), 0.02).mul(step(bowP.y, 0.0)).mul(step(-0.17, bowP.y))));
+  const wBerry = wOn.mul(step(length(fract(wP.div(0.11)).sub(0.5)), 0.17)).mul(step(abs(wR.sub(0.21)), 0.05)).mul(tFine);
+
   mat.colorNode = Fn(() => {
     let c = clap;
     c = mix(c, brick, matIs(M_BRICK));
@@ -417,16 +553,26 @@ function createHouseWallMaterial() {
     c = mix(c, accent.mul(louver), shutter);
     c = mix(c, trimColor, max(winTrim, doorTrim));
     c = mix(c, glassColor, glass);
+    c = mix(c, vec3(0.025, 0.085, 0.038).mul(float(1.2).sub(tier.mul(0.6))).add(glassColor.mul(0.2)), treeMask);
+    c = mix(c, vec3(0.8, 0.78, 0.7), candleStick);
+    c = mix(c, mix(vec3(0.42, 0.29, 0.09), vec3(0.7, 0.75, 0.9), menorah.candles), menorahBody);
     c = mix(c, trimColor, winOpen.mul(muntin));
     c = mix(c, accent, doorOpen);
     c = mix(c, glassColor, doorGlass);
+    c = mix(c, vec3(0.02, 0.085, 0.03).mul(wLeaf.add(0.5)), wreath);
+    c = mix(c, vec3(0.55, 0.02, 0.03), max(wBow, wBerry));
     c = mix(c, mix(color(0x8e8a83), stoneOf(color(0x8a8278)), stoneFoundation), foundation);
     c = mix(c, trimColor, garageTrim);
     c = mix(c, color(0xe9e6dc).mul(panelLine), garageDoor);
     return c;
   })();
   mat.roughnessNode = mix(float(0.82), float(0.12), max(glass, doorGlass));
-  mat.emissiveNode = vec3(1.0, 0.72, 0.42).mul(max(glass.mul(lit), doorGlass).mul(nightFactor).mul(0.9));
+  // (and the door's lit glass in the wreath's ring and just round it stays dark: lit behind it, the ring read as a
+  // glowing halo at night)
+  const wreathed = max(max(wreath, max(wBow, wBerry)), wOn.mul(step(wR, 0.3)));
+  const roomGlow = vec3(1.0, 0.72, 0.42).mul(max(glass.mul(lit).mul(float(1.0).sub(treeMask.mul(0.97))).mul(float(1.0).sub(max(candleStick, menorahBody))), doorGlass).mul(float(1.0).sub(wreathed)).mul(nightFactor).mul(0.9));
+  mat.emissiveNode = roomGlow.add(vec3(0.1, 0.06, 0.02).mul(menorahBody).mul(nightFactor)).add(treeGlow.mul(treeMask).mul(nightFactor.mul(0.75).add(0.25)))
+    .add(vec3(1.0, 0.6, 0.22).mul(flame.mul(2.4).add(halo).add(menorahFire.mul(2.6)).add(menorahWin.mul(menorah.halo))).mul(nightFactor.mul(0.8).add(0.2)));
   return mat;
 }
 
@@ -446,6 +592,35 @@ function createRailMaterial() {
 }
 
 let wallMaterial = null, solidMaterial = null, railMaterial = null, stepMaterial = null, lampMaterial = null;
+const mailboxGeometry = [null, null];
+let mailboxMaterial = null;
+// A curbside mailbox: a black steel box with a rounded top on a wooden post, its door (+z) to the street and its red
+// flag on its side, down, or up for the carrier (`flagUp`: there's mail going out)
+function createMailboxGeometry(flagUp) {
+  const parts = [];
+  const add = (geo, hex, x, y, z) => {
+    const g = geo.toNonIndexed().translate(x, y, z), c = new THREE.Color(hex).convertSRGBToLinear(), n = g.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute('uv');
+    parts.push(g);
+  };
+  const POST = 0x6e5b44, BOX = 0x1d1f21, FLAG = 0xb3261e;
+  add(new THREE.BoxGeometry(0.09, 1.02, 0.09), POST, 0, 0.51, -0.12);
+  add(new THREE.BoxGeometry(0.07, 0.05, 0.42), POST, 0, 0.99, 0);
+  add(new THREE.BoxGeometry(0.17, 0.12, 0.48), BOX, 0, 1.08, 0.02);
+  add(new THREE.CylinderGeometry(0.085, 0.085, 0.48, 12, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2), BOX, 0, 1.14, 0.02);
+  add(new THREE.BoxGeometry(0.17, 0.2, 0.012), 0x2a2c2f, 0, 1.12, 0.265);
+  if (flagUp) {
+    add(new THREE.BoxGeometry(0.012, 0.2, 0.03), FLAG, 0.092, 1.2, -0.12);
+    add(new THREE.BoxGeometry(0.012, 0.05, 0.07), FLAG, 0.092, 1.275, -0.1);
+  } else {
+    add(new THREE.BoxGeometry(0.012, 0.03, 0.2), FLAG, 0.092, 1.1, -0.02);
+    add(new THREE.BoxGeometry(0.012, 0.07, 0.05), FLAG, 0.092, 1.13, -0.1);
+  }
+  return mergeGeometries(parts);
+}
 
 // The garage doors, in 16 m cells: [x0, z0, x1, z1]
 const DOOR_CELL = 16;
@@ -523,7 +698,10 @@ function pushWall(hc, a, b, y0, y1, kind, eaveRel) {
   const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz);
   if (L < 0.05 || y1 <= y0) return;
   // the garage door is measured along the wall from a; the shader counts u the same way
-  const gd = kind !== K_FRONT && hc.doors.length ? doorOnWall(hc.doors, a, b) : null;
+  // (Lamp: on the front wall too for a newer house, whose garage faces the street beside its door, unless the door
+  // would cover the middle bay, the front door's)
+  let gd = (kind !== K_FRONT || hc.modern) && hc.doors.length ? doorOnWall(hc.doors, a, b) : null;
+  if (gd && kind === K_FRONT && gd[0] < L / 2 + 1.3 && gd[1] > L / 2 - 1.3) gd = null;
   const nx = dz / L, nz = -dx / L;
   const o = c.pos.length / 3;
   c.pos.push(a.x, y0, a.z, b.x, y0, b.z, a.x, y1, a.z, b.x, y1, b.z);
@@ -613,7 +791,7 @@ function roofOf(hc, R, spec) {
       const p = k[i], q = k[(i + 1) % 4];
       sQuad(c, p, q, [q[0], top, q[2]], [p[0], top, p[2]], trim);
     }
-    return { ...frame, soffit: top, ends: null };
+    return { ...frame, soffit: top, ends: null, edges: k.map((p, i) => [p, k[(i + 1) % 4]].map((e) => [e[0], e[1] - 0.1, e[2]])) };
   }
 
   if (spec.type === 'hip') {
@@ -630,7 +808,8 @@ function roofOf(hc, R, spec) {
       fQuad(c, p, q, [q[0], eY - F, q[2]], [p[0], eY - F, p[2]], trim);
       fQuad(c, [p[0], eY - F, p[2]], [q[0], eY - F, q[2]], w[(i + 1) % 4], w[i], soff);
     }
-    return { ...frame, soffit: eY - F, ends: null };
+    const lit = [W(-A - 0.04, -B - 0.04, eY - F / 2), W(A + 0.04, -B - 0.04, eY - F / 2), W(A + 0.04, B + 0.04, eY - F / 2), W(-A - 0.04, B + 0.04, eY - F / 2)];
+    return { ...frame, soffit: eY - F, ends: null, edges: lit.map((p, i) => [p, lit[(i + 1) % 4]]) };
   }
 
   // Gable, gambrel and lean-to: a profile across the ridge, swept along it
@@ -668,7 +847,11 @@ function roofOf(hc, R, spec) {
     fQuad(c, W(A0, wb, ey - F), W(A1, wb, ey - F), W(A1, eb, ey - F), W(A0, eb, ey - F), soff);
     soffitY = Math.min(soffitY, ey - F);
   }
-  return { ...frame, soffit: soffitY, ends };
+  // where a string of lights runs (holidays.js): the eaves, and up the rakes at both ends
+  const edges = [];
+  for (const [eb, ey] of [prof[0], prof[prof.length - 1]]) edges.push([W(A0, eb + Math.sign(eb) * 0.04, ey - F / 2), W(A1, eb + Math.sign(eb) * 0.04, ey - F / 2)]);
+  for (const sa of [-1, 1]) edges.push(prof.map(([b, y]) => W(sa * (A1 + 0.04), b, y - F / 2)));
+  return { ...frame, soffit: soffitY, ends, edges };
 }
 
 // A dormer on the roof `F` (gable or hip), on the slope toward sb (+1 or -1 along b), centered at ac along the ridge
@@ -778,6 +961,7 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
   const steps = [];  // x, y0, z, yaw, width, height, depth, r, g, b
   const shrubs = []; // x, y, z, radius, r, g, b
   const lamps = [];  // x, y, z, yaw
+  const mailboxes = []; // x, y, z, yaw: a mailbox on a post at the curb, out front of a newer house (knockdowns.js)
 
   wallMaterial ||= createHouseWallMaterial();
   solidMaterial ||= new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
@@ -788,7 +972,7 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     if (!c) cells.set(key, (c = { pos: [], nor: [], col: [], info: [], house: [], style: [], idx: [], sPos: [], sCol: [] }));
     // the fine parts in 500 m squares, so the scene's culling hides those further off (set per house: fQuad)
     const fk = Math.floor(x / 500) + ',' + Math.floor(z / 500);
-    if (!fineCells.has(fk)) fineCells.set(fk, { pos: [], col: [] });
+    if (!fineCells.has(fk)) fineCells.set(fk, { pos: [], col: [], lights: new LightStrings() });
     c.fine = fineCells.get(fk);
     return c;
   };
@@ -849,13 +1033,15 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     // roof average, which reads low), a storey and a half where the second floor lives under the roof
     const h = Math.max(3, r.height);
     const said = [0, 1, 1.5, 2, 0][look >> 18 & 7] || 0;
-    const storeys = garage ? 0 : said || (h < 4.6 ? 1 : h < 6.6 ? 1.5 : h < 10 ? 2 : 3);
+    const apt = !garage && !historic && (!year || year >= 1940) && area >= APARTMENT_AREA;
+    const modern = modernHouse(r, year, historic, garage);
+    const storeys = garage ? 0 : said || (apt ? apartmentStoreys(h) : modern ? postwarStoreys(h) : h < 4.6 ? 1 : h < 6.6 ? 1.5 : h < 10 ? 2 : 3);
     const ranch = storeys === 1 && (said === 1 || !historic);
     const fh = garage ? 0.12 : historic ? 0.6 + 0.25 * id(21) : ranch ? 0.25 + 0.15 * id(21) : 0.45 + 0.25 * id(21);
 
     // Walls: clapboard in Ann Arbor's colors, about one in five brick, a few stone, stucco or cedar shakes
     const m = id(2);
-    const brickP = historic ? 0.22 : ranch ? 0.25 : 0.18;
+    const brickP = apt ? 0.5 : historic ? 0.22 : modern ? 0.28 : ranch ? 0.25 : 0.18;
     let matKind = M_CLAP;
     if (!garage) {
       if (m < brickP) matKind = M_BRICK;
@@ -867,9 +1053,11 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     if (look & 7) matKind = (look & 7) - 1;
     const seen = look >> 3 & 63;
     const sidingHex = seen ? LOOK_PALETTES[matKind][seen - 1]
-      : matKind === M_BRICK ? pick(BRICKS, id(3)) : matKind === M_STONE ? pick(STONES, id(3))
+      : matKind === M_BRICK ? pick(modern ? MODERN_BRICKS : BRICKS, id(3)) : matKind === M_STONE ? pick(STONES, id(3))
       : matKind === M_STUCCO ? pick(STUCCO, id(3)) : matKind === M_SHAKE ? pick(SHAKES, id(3))
-      : pick(historic && id(12) < 0.5 ? HERITAGE : SIDING, id(3));
+      : pick(historic && id(12) < 0.5 ? HERITAGE : modern ? MODERN_SIDING : SIDING_PICK, id(3));
+    // (Lamp: and its collider says what its walls are, for what a car driven into them knocks off: wall-debris.js)
+    if (r.collider) r.collider.wall = { look: ['siding', 'brick', 'stone', 'stucco', 'shake'][matKind] || 'siding', hex: sidingHex };
     // trim: white on most; dark on some light houses, contrasting colors on historic ones
     const tr = id(9);
     const light = luma(sidingHex) > 0.7;
@@ -884,9 +1072,11 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     let seed = id(4) * 100;
     const shutters = look >> 11 & 3;
     for (let k = 0; shutters && k < 64 && (seed * 2.713 - Math.floor(seed * 2.713) >= 0.68) !== (shutters === 2); k++) seed += 0.731;
+    // (a newer house the photo says nothing of has shutters one time in eight, not one in three)
+    for (let k = 0; !shutters && modern && id(14) < 0.6 && k < 64 && seed * 2.713 - Math.floor(seed * 2.713) >= 0.68; k++) seed += 0.731;
     const hc = {
       c: cellOf(r.cx, r.cz), g, P, seed, sc: lin(sidingHex), style: [matKind, trim, accent, fh],
-      doors: doorsNear(r.cx, r.cz), uDir: { x: fb.ax, z: fb.az }, vDir: { x: vx, z: vz },
+      doors: doorsNear(r.cx, r.cz), modern, uDir: { x: fb.ax, z: fb.az }, vDir: { x: vx, z: vz },
       trimRGB, soffitRGB: trimRGB.map((x) => x * 0.8), shade: lin(pick(SHINGLES, id(5)))
     };
     const c = hc.c;
@@ -942,12 +1132,19 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     else if (storeys === 1) { if (rr < 0.45) { type = 'hip'; along = longer; } else along = frontAlong; }
     else if (rr < 0.55) along = frontAlong;
     else if (rr < 0.8) { type = 'hip'; along = longer; }
-    else if (rr < 0.86) { type = 'gambrel'; along = frontAlong; }
+    else if (rr < 0.86 && !modern && !apt) { type = 'gambrel'; along = frontAlong; }
     else along = deepAlong;
-    const pitch = garage ? 0.45 : type === 'hip' ? (ranch ? 0.4 : 0.55) : storeys === 1.5 ? 0.95 : ranch ? 0.42 : historic ? 0.85 : 0.7;
+    // (Lamp: a front over 12 m wide never shows the street one gable end across it, a 5 m triangle over the whole
+    // front: a wide house is side-gabled, or hipped where it's as deep as it is wide, unless it's mapped or
+    // photographed otherwise)
+    if (!garage && !tag && type === 'gable' && along === deepAlong && fw > 12) {
+      if (fw <= depth * 1.05) { type = 'hip'; along = longer; } else along = frontAlong;
+    }
+    // (Lamp: a newer house's roof is a 5/12 or 6/12 one, lower than the old town's, and no gambrel unless mapped)
+    const pitch = garage ? 0.45 : apt ? (type === 'hip' ? 0.33 : 0.36) : type === 'hip' ? (ranch ? 0.4 : modern ? 0.45 : 0.55) : storeys === 1.5 ? 0.95 : ranch ? 0.42 : historic ? 0.85 : modern ? 0.5 : 0.7;
     const mainTop = garage ? g + Math.max(2.4, Math.min(3, h - 1)) : g + fh + (storeys === 1.5 ? 3.25 : Math.floor(storeys) * 2.8 + 0.2);
     const hbM = (along === 'u' ? mW : mL) / 2;
-    const rhM = type === 'flat' ? 0 : Math.max(0.9, Math.min(garage ? 2 : 6.5, hbM * pitch));
+    const rhM = type === 'flat' ? 0 : Math.max(0.9, Math.min(garage ? 2 : apt ? 2.6 : 6.5, hbM * pitch));
     const roofSpecs = [{ type, along, top: mainTop, rh: rhM, shade: hc.shade }];
 
     // Wings: lower, with their own cross gable, or a lean-to against the house
@@ -971,8 +1168,8 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
       let top = tall ? mainTop : Math.min(g + fh + 3.0, mainTop);
       const wAlong = wid <= proj * 1.6 ? projAxis : projAxis === 'u' ? 'v' : 'u';
       const hb = (wAlong === 'u' ? ww : wl) / 2;
-      let rh = Math.min(hb * Math.max(pitch, 0.6), mainTop + rhM - top - 0.4);
-      if (rh < 0.8 && tall) { top = Math.min(g + fh + 3.0, mainTop); rh = Math.min(hb * Math.max(pitch, 0.6), mainTop + rhM - top - 0.4); }
+      let rh = Math.min(hb * Math.max(pitch, apt ? 0 : 0.6), mainTop + rhM - top - 0.4);
+      if (rh < 0.8 && tall) { top = Math.min(g + fh + 3.0, mainTop); rh = Math.min(hb * Math.max(pitch, apt ? 0 : 0.6), mainTop + rhM - top - 0.4); }
       if (rh < 0.6) roofSpecs.push({ type: 'flat', along: wAlong, top, rh: 0, shade: hc.shade });
       else roofSpecs.push({ type: 'gable', along: wAlong, top, rh: Math.min(rh, 5), shade: hc.shade });
     }
@@ -1027,10 +1224,16 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
       for (const R of r.collider.roofs) r.collider.maxY = Math.max(r.collider.maxY, R.top + (R.type === 'flat' ? 0.35 : R.rh));
     }
     const MF = frames[0];
+    // Christmas lights on about a third of them, in their weeks: warm white mostly, the old many-colored, red and green or
+    // ice blue strings
+    if (festive() && !garage && MF.edges && id(71) < (apt ? 0.1 : 0.34)) {
+      const s = id(72), style = s < 0.45 ? 0 : s < 0.78 ? 1 : s < 0.9 ? 2 : 3;
+      for (const line of MF.edges) c.fine.lights.run(line, [0, 1, 0], style);
+    }
     // Dormers where the photo shows them, else on a storey-and-a-half house and on many foursquares' hipped roofs
     const dormersSeen = look >> 13 & 3;
     const dormered = dormersSeen ? dormersSeen === 2 : storeys === 1.5 || (type === 'hip' && storeys >= 2 && id(13) < 0.7);
-    if (!garage && (type === 'gable' || type === 'hip') && dormered) {
+    if (!garage && !apt && (type === 'gable' || type === 'hip') && dormered) {
       const fN = frontSide >= 0 ? wn(sideOf(M, frontSide)) : null;
       const dotB = fN ? fN.x * MF.bDir.x + fN.z * MF.bDir.z : 0;
       if (Math.abs(dotB) > 0.7) {
@@ -1084,7 +1287,11 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
       const yaw = Math.atan2(-dir.z, dir.x);
       const craftsman = storeys === 1.5 || (!historic && storeys === 1 && id(17) < 0.3);
       const porchSeen = look >> 9 & 3;
-      const hasPorch = porchSeen ? porchSeen === 2 && segLen >= 2.6 : segLen >= 3.4 && id(8) < (historic ? 0.85 : ranch ? 0.3 : 0.65);
+      // (Lamp: how much yard there is in front of the door before the sidewalk's back edge, 4.6 m in from the curb:
+      // a house set right up to the street (N Main at Summit) has no room for a porch, and a shallow yard a shallower
+      // one, so it never stands out over the sidewalk or the street; a metre is kept for the steps down)
+      const yard = (() => { const f = Q(doorT, 0.05), d = distanceToStreet(f.x, f.z, N.x, N.z); return d < 0 ? Infinity : d - 4.6; })();
+      const hasPorch = yard >= 2.6 && (porchSeen ? porchSeen === 2 && segLen >= 2.6 : segLen >= 3.4 && id(8) < (historic ? 0.85 : ranch ? 0.3 : 0.65));
       const sw = craftsman ? 1.8 : 1.5;
       let outD;
       if (hasPorch) {
@@ -1092,7 +1299,7 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
         const full = (historic && id(18) < 0.6) || (craftsman && id(18) < 0.7);
         const pw = full ? segLen - 0.2 : Math.min(segLen - 0.4, 3.6 + id(19) * 1.8);
         const t0 = doorT - pw / 2, t1 = doorT + pw / 2;
-        const pd = historic ? 2.5 + id(20) * 0.5 : 2.1 + id(20) * 0.6;
+        const pd = Math.min(historic ? 2.5 + id(20) * 0.5 : 2.1 + id(20) * 0.6, yard - 1);
         const ph = Math.min(deckY + 2.65, blockSoffit - 0.45);
         outD = pd;
         // the deck on its skirt, the ceiling, posts (on brick piers on a craftsman porch), beams
@@ -1210,11 +1417,44 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
       const walkLen = toStreet - 4.5;
       if (walkLen > 0.8 && walkLen < 30) {
         const n = Math.ceil(walkLen / 2.5), walkRGB = lin(CONCRETE);
-        for (let k = 0; k < n; k++) {
-          const d0 = startD + (walkLen * k) / n, d1 = startD + (walkLen * (k + 1)) / n;
-          const p = [Q(doorT - 0.6, d0), Q(doorT + 0.6, d0), Q(doorT + 0.6, d1), Q(doorT - 0.6, d1)]
-            .map((q) => [q.x, groundHeight(q.x, q.z) + LAWN_Y + 0.03, q.z]);
-          fQuad(c, p[0], p[1], p[2], p[3], walkRGB);
+        // each piece cut smaller (in four, down to 30 cm) where the ground bends under it more than a centimetre
+        // from its two triangles' planes: on a hill a 2.5 m piece laid flat between its corners had the lawn, which
+        // follows the ground, bulge up through it and hide it seen low, flickering as the camera moved
+        const at = (t, d) => { const q = Q(t, d); return [q.x, groundHeight(q.x, q.z) + LAWN_Y + 0.03, q.z]; };
+        const lay = (t0, t1, d0, d1) => {
+          const A = at(t0, d0), B = at(t1, d0), C = at(t1, d1), D = at(t0, d1);
+          if (d1 - d0 > 0.3) {
+            const off = (u, v) => { // the ground over the piece's own surface at (u, v) of it, 0 to 1 each way
+              const q = at(t0 + (t1 - t0) * u, d0 + (d1 - d0) * v);
+              const plane = u >= v ? A[1] + (B[1] - A[1]) * u + (C[1] - B[1]) * v : A[1] + (C[1] - D[1]) * u + (D[1] - A[1]) * v;
+              return q[1] - plane;
+            };
+            if ([[0.5, 0.5], [0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5], [0.75, 0.25], [0.25, 0.75]].some(([u, v]) => off(u, v) > 0.01)) {
+              const tm = (t0 + t1) / 2, dm = (d0 + d1) / 2;
+              lay(t0, tm, d0, dm); lay(tm, t1, d0, dm); lay(tm, t1, dm, d1); lay(t0, tm, dm, d1);
+              return;
+            }
+          }
+          fQuad(c, A, B, C, D, walkRGB);
+        };
+        for (let k = 0; k < n; k++) lay(doorT - 0.6, doorT + 0.6, startD + (walkLen * k) / n, startD + (walkLen * (k + 1)) / n);
+      }
+      // (Lamp: a newer house's mail comes to a box on a post at the curb, out on the tree lawn by the walk, where the
+      // carrier reaches it from the truck, its door to the street; an older one's, as in Ann Arbor's old neighbourhoods,
+      // to a box or a slot by the front door. Not in a driveway's mouth, nor at a corner's curb ramps, nor out on a
+      // parking lot a house fronts; main.js keeps it off a street tree's or a pole's spot)
+      if (walkLen > 0.8 && walkLen < 30 && !historic && !apt && (modern || ranch) && id(24) < 0.8) {
+        // (on one side of the walk or, where that's the driveway's mouth, the other; and where the walk meets the curb
+        // right by the driveway, a step or two further along it, clear of the drive)
+        const side = id(25) < 0.5 ? -1 : 1, off = 0.8 + id(26) * 0.6;
+        for (const [s, o] of [[side, off], [-side, off], [side, off + 1.4], [-side, off + 1.4], [side, off + 2.8], [-side, off + 2.8]]) {
+          const m = Q(doorT + s * o, startD + toStreet - 0.45);
+          const street = nearestRoads(m.x, m.z, 30)[0]?.road;
+          const corner = nearestRoads(m.x, m.z, 14).some(({ road }) => road !== street && road.name !== street?.name);
+          if (corner || [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => onParkingLot(m.x + a, m.z + b))) break;
+          if (onCurbCut(m.x, m.z)) continue;
+          mailboxes.push(m.x, groundHeight(m.x, m.z) + LAWN_Y, m.z, Math.atan2(N.x, N.z));
+          break;
         }
       }
     }
@@ -1254,6 +1494,12 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     }
   }
   for (const f of fineCells.values()) {
+    if (!f.lights.empty) {
+      const m = new THREE.Mesh(f.lights.geometry(), lightStringMaterial());
+      m.name = 'HouseLights';
+      m.userData.cullDistance = 700;
+      group.add(m);
+    }
     if (!f.pos.length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(f.pos, 3));
@@ -1343,6 +1589,29 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     }
   }
 
+  if (mailboxes.length) {
+    // Lamp: one geometry for every square's mailboxes, so it's no square's to let go: it keeps its arrays (gpu-only.js)
+    // and its buffers stay when a square leaves (streamHouses). Let go with the first square to leave, every other
+    // square's mailboxes were drawn from empty buffers from then on: gone, with a graphics error a frame.
+    // (two of them: the flag down or up, half and half, picked by where the box stands)
+    for (const f of [0, 1]) if (!mailboxGeometry[f]) { const g = mailboxGeometry[f] = createMailboxGeometry(f === 1); g.userData.keepArrays = g.userData.shared = true; }
+    mailboxMaterial ||= new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 });
+    const count = mailboxes.length / 4, sites = [], which = [];
+    for (let i = 0; i < count; i++) { const h = Math.sin(mailboxes[i * 4] * 12.9898 + mailboxes[i * 4 + 2] * 78.233) * 43758.5453; which.push(h - Math.floor(h) < 0.5 ? 1 : 0); }
+    const meshes = [0, 1].map((f) => {
+      const n = which.filter((w) => w === f).length;
+      return n ? instanced(mailboxGeometry[f], mailboxMaterial, n, 'HouseMailboxes', 220, () => {}) : null;
+    });
+    const next = [0, 0];
+    for (let i = 0; i < count; i++) {
+      const o = i * 4, mesh = meshes[which[i]], j = next[which[i]]++;
+      mesh.setMatrixAt(j, mtx.compose(at.set(mailboxes[o], mailboxes[o + 1], mailboxes[o + 2]), q.setFromAxisAngle(up, mailboxes[o + 3]), size.set(1, 1, 1)));
+      sites.push({ x: mailboxes[o], z: mailboxes[o + 2], yaw: mailboxes[o + 3], mesh, i: j });
+    }
+    // (each thrown by a car that hits it: main.js makes them knockdowns)
+    group.userData.mailboxes = { meshes: meshes.filter(Boolean), sites };
+  }
+
   if (plates.length) {
     plateMaterial ||= createPlateMaterial();
     const count = plates.length / 6;
@@ -1390,6 +1659,7 @@ function streamHouses(records, addresses, { radius, x, z, farCut = 1 }) {
     const dz = Math.max(cz * STREAM_CELL - pz, 0, pz - (cz + 1) * STREAM_CELL);
     return Math.hypot(dx, dz);
   };
+  const stream = { update: null, built, onPosts: null };
   const build = (key) => {
     const made = buildHouses(cells.get(key), addresses, { quiet: true });
     for (const m of made.children) {
@@ -1397,10 +1667,12 @@ function streamHouses(records, addresses, { radius, x, z, farCut = 1 }) {
       delete m.userData.shadowStandIn;
       m.userData.streamed = true;
     }
-    gpuOnly(made);
+    gpuOnly(made, { bytes: TIER.name === 'phone' });
     group.add(made);
     made.updateMatrixWorld(true);
     built.set(key, made);
+    // (its curbside mailboxes, knocked over by a car, made solid while it's here: main.js)
+    stream.onPosts?.(made, true);
   };
   const near = (px, pz) => [...cells.keys()].filter((k) => !built.has(k) && distance(k, px, pz) < radius)
     .sort((a, b) => distance(a, px, pz) - distance(b, px, pz));
@@ -1413,9 +1685,13 @@ function streamHouses(records, addresses, { radius, x, z, farCut = 1 }) {
       const d = two ? Math.min(distance(k, px, pz), distance(k, px2, pz2)) : distance(k, px, pz);
       if (d > radius + (TIER.keepBeyond ?? 300)) {
         made.removeFromParent();
+        stream.onPosts?.(made, false);
         // (its meshes' render objects and bindings too: a geometry's dispose leaves them in the renderer)
         made.traverse((o) => {
-          o.geometry?.dispose();
+          // (a geometry the squares share stays, with its buffers: only this mesh's own places go)
+          const own = o.geometry && !o.geometry.userData.shared;
+          if (o.geometry) dropBuffers([...(own ? [...Object.values(o.geometry.attributes), o.geometry.index] : []), o.instanceMatrix, o.instanceColor]);
+          if (own) o.geometry.dispose();
           if (o.isMesh) o.dispatchEvent({ type: 'dispose' });
         });
         built.delete(k);
@@ -1433,9 +1709,55 @@ function streamHouses(records, addresses, { radius, x, z, farCut = 1 }) {
     const next = near(px, pz)[0] ?? (two ? near(px2, pz2)[0] : undefined);
     if (next !== undefined) build(next);
   };
-  group.userData.stream = { update, built };
+  stream.update = update;
+  group.userData.stream = stream;
   console.info(`[houses] ${records.length} houses in ${cells.size} squares, ${built.size} built near the start`);
   return group;
 }
 
 export { buildHouses, streamHouses };
+
+// Lamp: the far city's stand-in for a house (far-city.js): its oriented box, its walls' and roof's colours as
+// buildHouses picks them (the same seeds and photo looks), where its eaves are over its floor and how high its roof
+// rises, a gable along its length or a flat top; no wings, porches or dormers. And its streamed square's key, which
+// streamHouses keys its squares by, so the far city knows when the house itself is drawn.
+export function houseFarLook(r) {
+  const ring0 = r.polygons[0] && r.polygons[0].outer;
+  if (!ring0 || ring0.length < 3) return null;
+  const ring = ringArea(ring0) < 0 ? [...ring0].reverse() : ring0;
+  const fb = orientedBox(ring);
+  const area = Math.abs(ringArea(ring));
+  const garage = r.garage || area < 45;
+  const id = (k) => hash(r.cx, r.cz, k);
+  const look = garage ? 0 : taggedRoof(ring, r.cx, r.cz, houseLooks);
+  const year = look >> 21 & 127 ? (look >> 21 & 127) * 2 + 1800 : 0;
+  const historic = !garage && (historicDistrictAt(r.cx, r.cz) !== null || (year > 0 && year < 1915));
+  const h = Math.max(3, r.height);
+  const said = [0, 1, 1.5, 2, 0][look >> 18 & 7] || 0;
+  const apt = !garage && !historic && (!year || year >= 1940) && area >= APARTMENT_AREA;
+  const modern = modernHouse(r, year, historic, garage);
+  const storeys = garage ? 0 : said || (apt ? apartmentStoreys(h) : modern ? postwarStoreys(h) : h < 4.6 ? 1 : h < 6.6 ? 1.5 : h < 10 ? 2 : 3);
+  const ranch = storeys === 1 && (said === 1 || !historic);
+  const fh = garage ? 0.12 : historic ? 0.6 + 0.25 * id(21) : ranch ? 0.25 + 0.15 * id(21) : 0.45 + 0.25 * id(21);
+  const m = id(2);
+  const brickP = apt ? 0.5 : historic ? 0.22 : modern ? 0.28 : ranch ? 0.25 : 0.18;
+  let matKind = M_CLAP;
+  if (!garage) {
+    if (m < brickP) matKind = M_BRICK;
+    else if (m < brickP + 0.03) matKind = M_STONE;
+    else if (m < brickP + 0.07) matKind = M_STUCCO;
+    else if (m < brickP + 0.07 + (storeys === 1.5 ? 0.15 : 0.05)) matKind = M_SHAKE;
+  }
+  if (look & 7) matKind = (look & 7) - 1;
+  const seen = look >> 3 & 63;
+  const wall = seen ? LOOK_PALETTES[matKind][seen - 1]
+    : matKind === M_BRICK ? pick(modern ? MODERN_BRICKS : BRICKS, id(3)) : matKind === M_STONE ? pick(STONES, id(3))
+    : matKind === M_STUCCO ? pick(STUCCO, id(3)) : matKind === M_SHAKE ? pick(SHAKES, id(3))
+    : pick(historic && id(12) < 0.5 ? HERITAGE : modern ? MODERN_SIDING : SIDING, id(3));
+  const tag = garage ? 0 : taggedRoof(ring, r.cx, r.cz) || (look >> 15 & 7);
+  const eave = garage ? Math.max(2.4, Math.min(3, h - 1)) : fh + (storeys === 1.5 ? 3.25 : Math.floor(storeys) * 2.8 + 0.2);
+  const pitch = garage ? 0.45 : apt ? 0.36 : storeys === 1.5 ? 0.95 : ranch ? 0.42 : historic ? 0.85 : modern ? 0.5 : 0.7;
+  const rise = tag === 3 ? 0 : Math.max(0.9, Math.min(garage ? 2 : apt ? 2.6 : 6.5, fb.W / 2 * pitch));
+  const key = Math.floor(r.cx / STREAM_CELL) * 100000 + Math.floor(r.cz / STREAM_CELL);
+  return { box: fb, area, garage, wall, roof: pick(SHINGLES, id(5)), eave, rise, key };
+}

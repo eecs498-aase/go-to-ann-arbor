@@ -24,7 +24,7 @@
   // of that account, so what it saves is kept under its repository's name, filled in by Lamp in the published copy:
   // two apps' 'notes' never meet.
   var here = window.location || {};
-  var scope = "go-to-ann-arbor";
+  var scope = /*LAMP_PAGE_SCOPE*/null;
   var prefix = 'lamp:' + (typeof scope === 'string' && scope ? scope + ':' : '');
   // Taken as the page loads: the wait before asking Lamp again is the page's, and a game's runtime takes away only
   // the timers the game's own code left running (`Lamp.controllers` renews its session through this).

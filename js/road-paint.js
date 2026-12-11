@@ -3,7 +3,8 @@ import { CROSSWALK } from './road-network.js';
 import { GEO } from './city-geodata.js';
 import { createRoadPaintMaterial } from './tsl-materials.js';
 import { curbStalls } from './curb-parking.js';
-import { bridgeDecks } from './terrain.js';
+import { bridgeDecks, groundHeight, drawOver } from './terrain.js';
+import { TIER, phoneCanvas } from './device-tier.js';
 
 // Road markings generated from the drivable road network (js/road-network.js), so the paint matches where traffic
 // actually drives and stops: dashed lane lines, double yellow centre lines on two-way roads (Lamp: not on residential
@@ -17,9 +18,12 @@ import { bridgeDecks } from './terrain.js';
 
 const WHITE = new THREE.Color(0xe6e2d6);
 const YELLOW = new THREE.Color(0xe8ad22);
-const STEP = 6; // Lamp: metres between a strip's vertices along it, so it follows the ground
+const GREEN = new THREE.Color(0x2f9e57); // Lamp: the bike lanes' green at conflict zones
+// Lamp: metres between a strip's vertices along it, so it follows the ground (further apart on a phone, short of memory)
+const STEP = TIER.name === 'phone' ? 10 : 6;
 const HEIGHT = LIFT.paint; // above the asphalt (ground-lifts.js)
-import { LIFT } from './ground-lifts.js';
+import { LIFT, ROAD_LAYER_PULL } from './ground-lifts.js';
+import { TURN_LANES } from './turn-lanes-data.js';
 const PAINT_CELL_SIZE = 900;
 const PAINT_CULL_DISTANCE = 1150;
 const WIDEN_SPHERE_PAD = 16; // createRoadPaintMaterial widens thin distant strips up to 16x in screen space
@@ -36,7 +40,8 @@ function createRoadPaintChunkBuilder(name, { cellSize = PAINT_CELL_SIZE, cullDis
     return cell;
   }
 
-  function strip3D(ax, ay, az, bx, by, bz, w, col, period = 1, duty = 1, phase = 0, flow = 1) {
+  // (Lamp: wEnd, the width at b where it tapers: an arrowhead's sides)
+  function strip3D(ax, ay, az, bx, by, bz, w, col, period = 1, duty = 1, phase = 0, flow = 1, wEnd = w) {
     const len = Math.hypot(bx - ax, bz - az);
     if (len < 0.05) return;
     const sx = ((az - bz) / len) * w * 0.5;
@@ -51,9 +56,10 @@ function createRoadPaintChunkBuilder(name, { cellSize = PAINT_CELL_SIZE, cullDis
     for (let k = 0; k <= pieces; k++) {
       const t = k / pieces;
       const x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t, u = phase + (end - phase) * t;
+      const f = w > 0 ? (w + (wEnd - w) * t) / w : 1;
       for (const s of [-1, 1]) {
-        position.push(x + sx * s, y, z + sz * s);
-        side.push(sx * s, sz * s);
+        position.push(x + sx * f * s, y, z + sz * f * s);
+        side.push(sx * f * s, sz * f * s);
         paint.push(u, period, duty);
         colors.push(col.r, col.g, col.b);
       }
@@ -172,6 +178,91 @@ function deckUnder(decks, x, z, dx, dz) {
   return null;
 }
 
+// Lamp: the lane-use arrows and ONLY painted as real road markings, crisp, from pictures on one canvas: a cell for
+// each arrow (left, ahead, right and their pairs; drawn elongated, 4.2 m along the lane and 2.4 m across, a 36 cm
+// shaft, a smooth bend into a turn, a pointed head) and one for ONLY (heavy letters 3.4 m tall along the lane, the
+// word 3 m across, reading left to right to the driver coming up to it); each laid on the ground as a small grid, all
+// one mesh. `spots`: [x, z, along x, along z, picture], from the picture's near end
+const MARK_W = 256, MARK_H = 512, ARROW_L = 4.2, ARROW_W = 2.4, WORD_L = 3.4, WORD_W = 3.0;
+function laneMarkCanvas() {
+  const c = document.createElement('canvas');
+  c.width = MARK_W * 8; c.height = MARK_H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = ctx.strokeStyle = '#ece8dc';
+  const px = MARK_W / ARROW_W, py = MARK_H / ARROW_L; // pixels a metre across, along
+  for (let code = 1; code < 8; code++) {
+    const x0 = code * MARK_W, cx = x0 + MARK_W / 2, sw = 0.36 * px, yOf = (u) => MARK_H - u * py; // u: metres from the near end
+    const ahead = code & 2, turns = [code & 1 ? -1 : 0, code & 4 ? 1 : 0].filter(Boolean);
+    ctx.lineWidth = sw;
+    ctx.lineCap = 'butt';
+    // the shaft, up to the ahead head or the bend
+    const top = ahead ? 2.85 : turns.length ? 2.2 : 2.85;
+    ctx.beginPath(); ctx.moveTo(cx, yOf(0)); ctx.lineTo(cx, yOf(top)); ctx.stroke();
+    if (ahead) {
+      ctx.beginPath(); ctx.moveTo(cx - 0.55 * px, yOf(2.8)); ctx.lineTo(cx + 0.55 * px, yOf(2.8)); ctx.lineTo(cx, yOf(4.15)); ctx.closePath(); ctx.fill();
+    }
+    for (const sg of turns) {
+      // off the shaft lower down where it goes ahead too, in a quarter bend 0.55 m across into a head pointing across
+      const u0 = ahead ? 1.2 : 2.2, rv = 0.42 * px, ru = 0.8 * py;
+      ctx.beginPath();
+      ctx.moveTo(cx, yOf(u0));
+      ctx.ellipse(cx + sg * rv, yOf(u0), rv, ru, 0, sg < 0 ? 0 : Math.PI, sg < 0 ? -Math.PI / 2 : -Math.PI / 2, sg < 0);
+      ctx.stroke();
+      const hy = yOf(u0 + 0.8), hx = cx + sg * rv;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy - 0.5 * py); ctx.lineTo(hx, hy + 0.5 * py); ctx.lineTo(hx + sg * 0.55 * px, hy); ctx.closePath(); ctx.fill(); // (its tip 25 px inside the cell's edge)
+    }
+  }
+  // ONLY in cell 0, its letters filling the cell (the cell is ARROW_L by ARROW_W; laneWords stretches it to WORD_L by WORD_W)
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 120px "Arial Narrow", Arial, Helvetica, sans-serif';
+  ctx.translate(MARK_W / 2, MARK_H / 2);
+  ctx.scale(1, 5.2);
+  ctx.fillText('ONLY', 0, 4, MARK_W - 40);
+  ctx.restore();
+  return c;
+}
+function laneWords(spots) {
+  const tex = new THREE.CanvasTexture(phoneCanvas(laneMarkCanvas())); // (half its size on a phone)
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const NU = 8, NV = 4;
+  const pos = [], uv = [], idx = [];
+  for (const [x0, z0, dx, dz, pic] of spots) {
+    const L = pic ? ARROW_L : WORD_L, Wd = pic ? ARROW_W : WORD_W;
+    const rx = -dz, rz = dx, base = pos.length / 3;
+    for (let i = 0; i <= NU; i++) {
+      for (let j = 0; j <= NV; j++) {
+        const u = (L * i) / NU, v = Wd * (j / NV - 0.5);
+        const x = x0 + dx * u + rx * v, z = z0 + dz * u + rz * v;
+        pos.push(x, groundHeight(x, z) + HEIGHT + 0.004, z);
+        uv.push((pic + 0.03 + (0.94 * j) / NV) / 8, i / NU); // (inset: the next picture never bleeds in as it blurs with distance)
+      }
+    }
+    for (let i = 0; i < NU; i++) {
+      for (let j = 0; j < NV; j++) {
+        const a = base + i * (NV + 1) + j, b = a + NV + 1;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  // (over the asphalt and any paving on it, as the lines are: ROAD_LAYER_PULL)
+  const mat = drawOver(new THREE.MeshStandardNodeMaterial({ map: tex, alphaTest: 0.5, roughness: 0.7, side: THREE.DoubleSide }), ROAD_LAYER_PULL.paint);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'RoadLaneMarks';
+  mesh.receiveShadow = true;
+  mesh.userData.terrain = 'set';
+  mesh.userData.cullDistance = 220;
+  return mesh;
+}
+
 function buildRoadPaint(scene, network, sharedBuilder = null) {
   const builder = sharedBuilder || createRoadPaintChunkBuilder('RoadMarkings');
   const lines = [];
@@ -269,13 +360,16 @@ function buildRoadPaint(scene, network, sharedBuilder = null) {
   };
 
   // A crosswalk at the end of e by node: where a painted crossing is mapped there, not where an unpainted one is,
-  // and where nothing is said, only at traffic lights
+  // and where nothing is said, only at traffic lights. Lamp: and not on a leg with no crossing mapped at a light whose
+  // other legs have theirs: there the map's crossings are the junction's, and the bare leg is one people don't cross
+  // (Fuller Rd, Stadium Blvd: the arterial's own legs left bare where the side street's are painted)
   const paintedEnd = (e, s, node) => {
     const [x, z] = at(e, s, 0);
     const near = crossingsNear(x, z, e.half + 5);
     for (const c of near) c.used = true;
     if (near.some((c) => c.marked === 1)) return true;
     if (near.some((c) => c.marked === 0)) return false;
+    if (!near.length && crossingsNear(node.x, node.z, 40).length >= 2) return false;
     return signalled(node);
   };
 
@@ -345,10 +439,18 @@ function buildRoadPaint(scene, network, sharedBuilder = null) {
     // Lamp: bike lanes along the curb (offsets in e's frame), `width` the lane and any buffer, `bk` its kind:
     // a solid white line on the traffic side; a buffer's second line and hatching (16, 32), or a curb's line (64);
     // a two-way lane's dashed yellow centre (512); and the bike and arrow in each direction it's ridden
+    // Lamp: and, as Ann Arbor paints them, the lane green for its last and first 15 m at a traffic light, where
+    // turning cars cross it (Dexter at Maple, Miller, S Industrial), the bike and arrow white on the green
     const bikeLane = (curb, width, bk, f) => {
       const sgn = Math.sign(curb);
       const lane = bk & 512 ? 3 : 1.7;
       const inner = curb - sgn * lane;
+      const G = Math.min(15, e.len / 2 - 1);
+      if (G > 4) {
+        const mid = curb - sgn * lane / 2;
+        if (!e.from.shape && signalled(e.from)) strip(...at(e, 0.2, mid), ...at(e, G, mid), lane - 0.2, GREEN);
+        if (!e.to.shape && signalled(e.to)) strip(...at(e, e.len - G, mid), ...at(e, e.len - 0.2, mid), lane - 0.2, GREEN);
+      }
       along(e, inner, 0.15, WHITE);
       if (width > lane + 0.3) {
         const outer = curb - sgn * width;
@@ -367,8 +469,9 @@ function buildRoadPaint(scene, network, sharedBuilder = null) {
     // (not on a divided road's two halves, whose half-width spans both: their curbs aren't known here)
     // Lamp: a parking lane along each curb (curb-parking.js) ends in a solid white line, any bike lane beside it
     const pR = e.divided ? 0 : e.parkR || 0, pL = e.divided ? 0 : e.parkL || 0;
-    if (pR) along(e, e.half - pR, 0.12, WHITE);
-    if (pL) along(e, -e.half + pL, 0.12, WHITE);
+    // (a residential street's unmarked curbside parking has no line: curb-parking.js `marked`)
+    if (pR && e.parkMarked !== false) along(e, e.half - pR, 0.12, WHITE);
+    if (pL && e.parkMarked !== false) along(e, -e.half + pL, 0.12, WHITE);
     const bk = e.bk || 0;
     if (!e.divided) {
       if (bk & 128) { // advisory lanes: dashed, inside the street's width, either side
@@ -382,11 +485,18 @@ function buildRoadPaint(scene, network, sharedBuilder = null) {
       if (e.bikeR) bikeLane(e.half - pR, e.bikeR, bk, 1);
       if (!back && e.bikeL) bikeLane(-e.half + pL, e.bikeL, bk, 1);
       if (back && back.bikeR) bikeLane(-e.half + pL, back.bikeR, back.bk || 0, -1);
-      // shared-lane arrows in the outermost travel lane, a little toward the curb, every 50 m
+      // shared-lane arrows in the outermost travel lane, a little toward the curb: Lamp: as the MUTCD places them, one
+      // just past the intersection the rider comes from and then every 75 m (250 ft), none in the last 25 m before
+      // the next, so a street's approach to a corner is bare (E Washington at Fourth, Fourth at Ann), not one at
+      // each end of every block
+      const sharrows = (o, f) => {
+        if (e.len < 30) return;
+        for (let d = 12; d <= e.len - 25 || d === 12; d += 75) picture(f > 0 ? d - 1.6 : e.len - d + 1.6, o, f, SHARROW);
+      };
       const rightLane = (f) => f.lanes.length ? f.lanes[f.lanes.length - 1] : null;
-      if (e.share && rightLane(e) != null) pictures(Math.min(rightLane(e) + 0.3, e.half - pR - 1.2), 1, 50, SHARROW);
-      if (!back && e.shareL && e.lanes.length) pictures(Math.max(e.lanes[0] - 0.3, -e.half + pL + 1.2), 1, 50, SHARROW);
-      if (back && back.share && rightLane(back) != null) pictures(-Math.min(rightLane(back) + 0.3, back.half - pL - 1.2), -1, 50, SHARROW);
+      if (e.share && rightLane(e) != null) sharrows(Math.min(rightLane(e) + 0.3, e.half - pR - 1.2), 1);
+      if (!back && e.shareL && e.lanes.length) sharrows(Math.max(e.lanes[0] - 0.3, -e.half + pL + 1.2), 1);
+      if (back && back.share && rightLane(back) != null) sharrows(-Math.min(rightLane(back) + 0.3, back.half - pL - 1.2), -1);
     }
 
     // Stop bars across the lanes arriving at each stop line, from the centre line (or median) to the curb, only where
@@ -411,6 +521,57 @@ function buildRoadPaint(scene, network, sharedBuilder = null) {
       if (!bends.has(node.id)) bends.set(node.id, []);
       bends.get(node.id).push({ e, end, lines: lines.slice(firstLine) });
     }
+  }
+
+  // Lamp: lane-use arrows on the approaches OpenStreetMap gives turn lanes (turn-lanes-data.js): one in each lane 8 m
+  // before the stop line and, on a long approach, another 30 m back, where the map's lanes and the street's agree in
+  // number: left, through and right arrows and their pairs (State at Huron, Scio Church at Main)
+  {
+    const arrowCells = new Map();
+    for (const a of TURN_LANES) {
+      const k = Math.floor(a[0] / 40) + ',' + Math.floor(a[1] / 40);
+      if (!arrowCells.has(k)) arrowCells.set(k, []);
+      arrowCells.get(k).push(a);
+    }
+    const TAIL = -2.6; // (an arrow's near end, back from its spot)
+    const arrowSpots = []; // [x, z, along x, along z, picture: an arrow's code (bits 1 left, 2 ahead, 4 right) or 0 for ONLY]
+    let painted = 0, unmatched = 0;
+    for (const f of network.paintEdges || network.edges) {
+      if (f.to.shape || f.cls === 0 || f.len < 14 || !f.lanes.length) continue;
+      const ex = f.sx + f.dx * f.len, ez = f.sz + f.dz * f.len;
+      let best = null, bestD = 22;
+      for (let i = Math.floor((ex - 22) / 40); i <= Math.floor((ex + 22) / 40); i++) {
+        for (let j = Math.floor((ez - 22) / 40); j <= Math.floor((ez + 22) / 40); j++) {
+          for (const a of arrowCells.get(i + ',' + j) || []) {
+            const d = Math.hypot(a[0] - ex, a[1] - ez);
+            if (d < bestD && a[2] * f.dx + a[3] * f.dz > 0.9) { best = a; bestD = d; }
+          }
+        }
+      }
+      if (!best) continue;
+      // the map's lanes onto the street's: the same number, or one more where the map's leftmost is a left-turn lane
+      // (into the street's centre turn lane, where it has one: S Main, Stadium; else left out) or its rightmost a
+      // right-turn lane (left out)
+      let codes = best.slice(4);
+      const lanes = [...f.lanes].sort((p, q) => p - q);
+      if (codes.length === lanes.length + 1 && codes[0] === 1) {
+        codes = codes.slice(1);
+        if (f.turn) { lanes.unshift(0); codes.unshift(1); }
+      } else if (codes.length === lanes.length + 1 && codes[codes.length - 1] === 4) codes = codes.slice(0, -1);
+      if (codes.length !== lanes.length) { unmatched++; continue; }
+      for (const s of f.len > 60 ? [f.len - 12, f.len - 42] : [f.len - 12]) {
+        lanes.forEach((o, k) => {
+          const c = codes[k];
+          if (!c) return;
+          // (Lamp: drawn crisp from a picture of each arrow, as the ONLY is: paint strips came out worn and faded)
+          arrowSpots.push([...at(f, s + TAIL, o), f.dx, f.dz, c & 7]);
+          // (no ONLY: the town paints it on some turn lanes and not others, and the map doesn't say which)
+        });
+      }
+      painted++;
+    }
+    console.info(`[road paint] lane-use arrows on ${painted} approaches (${unmatched} tagged ones whose lanes don't match the street's)`);
+    if (arrowSpots.length) scene.add(laneWords(arrowSpots));
   }
 
   // Lamp: painted crossings mid-block (by a school, a park path, a campus walk), wherever one wasn't an intersection's
@@ -590,6 +751,7 @@ function buildRoadPaint(scene, network, sharedBuilder = null) {
 
   // Lamp: each parallel-parking stall's marks (curb-parking.js), from the parking lane's line to near the curb
   for (const st of curbStalls()) {
+    if (st.marked === false) continue;
     for (const end of [-0.5, 0.5]) {
       const cx = st.x + st.tx * st.length * end, cz = st.z + st.tz * st.length * end;
       const h = st.lane / 2;

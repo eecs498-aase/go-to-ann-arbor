@@ -116,7 +116,7 @@ class GamepadControls {
     const items = list ? pressables(list) : pressables(document.getElementById('hud-toolbar'));
     const s = stick(pad, 0), now = performance.now();
     // the stick steps once as it's pushed, then again every quarter second while it's held
-    const dir = Math.abs(s.x) > 0.5 || Math.abs(s.y) > 0.5 ? (Math.abs(s.x) > Math.abs(s.y) ? Math.sign(s.x) : -Math.sign(s.y)) : 0;
+    const dir = Math.abs(s.x) > 0.5 || Math.abs(s.y) > 0.5 ? (Math.abs(s.x) > Math.abs(s.y) ? Math.sign(s.x) : Math.sign(s.y)) : 0; // (down the list as the d-pad's down: a pad's y is down-positive)
     let step = (edge(15) || edge(13) ? 1 : 0) - (edge(14) || edge(12) ? 1 : 0);
     if (!step && dir) {
       if (dir !== this._menuDir || now - this._menuAt > 250) step = dir;
@@ -222,7 +222,7 @@ class GamepadControls {
     const cycleCamera = edge(3), recenter = edge(11), getInOut = edge(2);
     const radio = Number(Boolean(edge(15))) - Number(Boolean(edge(14)));
     // View: the toolbar; B: the horn (a bicycle's bell; on the map B is back); Y on the map: clear the route set with X
-    const menu = edge(8), horn = edge(1), clear = edge(3);
+    const menu = edge(8) && !this.viewIsSplit, horn = edge(1), clear = edge(3);
     // the pad's up: a cruiser's or the ambulance's lights and siren (main.js toggleSiren)
     const siren = edge(12);
     const menuEdges = Array.from({ length: BUTTON_COUNT }, (_, i) => edge(i));
@@ -281,7 +281,9 @@ class GamepadControls {
     if (revision !== this.revision) return;
     if (cycleCamera) this.callbacks.onCycleCamera?.(1);
     if (revision !== this.revision) return;
-    if (recenter) this.camera.resetOrbit();
+    // the right stick's click: in a car with nitrous, held, the nitrous (controllers.js); otherwise the camera recentred
+    const bottle = this.controller.activeMode === 'car' && !!this.controller.entities?.car?.nos;
+    if (recenter && !bottle) this.camera.resetOrbit();
     if (horn) this.callbacks.onHorn?.();
     if (siren) this.callbacks.onSiren?.();
     if (radio) this.callbacks.onRadio?.(radio);
@@ -297,16 +299,24 @@ class GamepadControls {
     } else if (mode === 'helicopter') {
       vertical = buttonValue(pad, 7) - buttonValue(pad, 6);
     }
-    this.controller.setGamepadInput('forward', Math.max(0, drive));
-    this.controller.setGamepadInput('backward', Math.max(0, -drive));
+    // (both triggers in a car stopped or near it: the throttle and the brake both held, for a burnout, controllers.js)
+    const rt = buttonValue(pad, 7), lt = buttonValue(pad, 6);
+    const own = this.controller.entities?.car;
+    const burnout = mode === 'car' && own && !own.bike && rt > 0.5 && lt > 0.3 && Math.abs(own.speed || 0) < 2.5;
+    this.controller.setGamepadInput('forward', burnout ? rt : Math.max(0, drive));
+    this.controller.setGamepadInput('backward', burnout ? lt : Math.max(0, -drive));
     this.controller.setGamepadInput('left', Math.max(0, -movement.x));
     this.controller.setGamepadInput('right', Math.max(0, movement.x));
     // A: jump, the car's handbrake, the bicycle's brake
     this.controller.setGamepadInput('up', mode === 'person' || mode === 'car' || mode === 'cyclist' ? Number(Boolean(held(0))) : Math.max(0, vertical));
     // the left stick's click, held: look behind (cameras.js)
     this.controller.setGamepadInput('lookBack', Boolean(held(10)));
+    this.controller.setGamepadInput('boost', bottle && Boolean(held(11)));
     this.controller.setGamepadInput('down', Math.max(0, -vertical));
-    const zoom = Number(Boolean(held(13))) - Number(Boolean(held(12)));
+    // (towing, the pad's up held is the trailer let go at speed (main.js tickTowHold), not the zoom)
+    const towing = mode === 'car' && !!(this.controller.entities?.car?.trailer || this.controller.entities?.car?.lifted);
+    this.callbacks.onTowHold?.(mode === 'car' && Boolean(held(12)));
+    const zoom = Number(Boolean(held(13))) - Number(Boolean(held(12)) && !towing);
     this.camera.applyGamepadInput(look.x, look.y, zoom, Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0);
   }
 }

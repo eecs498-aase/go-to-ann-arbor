@@ -1,3 +1,4 @@
+import { ROUNDABOUTS } from './roundabout-data.js';
 import { historicDistrictAt, neighborhoodAt } from './districts.js';
 import { GEO } from './city-geodata.js';
 import { CHAMPION_TREES } from './champion-trees.js';
@@ -319,6 +320,14 @@ const BLOCKS = GEO.blocks.map(([flat, rects, park, parkName, isRect, frames, law
     // (Ingalls Mall, with Burton Tower, Hill Auditorium and the League), not a planted median
     median: Math.min(maxX - minX, maxZ - minZ) < 9
   };
+// Lamp: but not the little island a roundabout's ring encloses: roundabouts.js draws its central island there, and
+// traffic circles it (road-network.js)
+}).filter((b) => {
+  for (let i = 0; i < ROUNDABOUTS.length; i += 3) {
+    const cx = ROUNDABOUTS[i], cz = ROUNDABOUTS[i + 1], r = ROUNDABOUTS[i + 2];
+    if (b.poly.every((p) => Math.hypot(p.x - cx, p.z - cz) < r + 4)) return false;
+  }
+  return true;
 });
 // Spatial index of the blocks (64 m cells)
 const BLOCK_CELL = 64;
@@ -417,6 +426,16 @@ LANDMARKS.push({ id: 'gandy', name: 'The Gandy Dancer', short: 'Gandy Dancer', x
 LANDMARKS.push({ id: 'graffiti', name: 'Graffiti Alley', short: 'Graffiti Alley', x: 487, z: 12, district: districtLabel(districtAt(487, 12)) });
 // Huron High School on Fuller Rd (by the city survey's outline: OpenStreetMap's point for it sits off the building)
 LANDMARKS.push({ id: 'huron', name: 'Huron High School', short: 'Huron High', x: 3746, z: -205, district: districtLabel(districtAt(3746, -205)) });
+// Places modelled on their own that the map and Teleport didn't name: Nickels Arcade's passage (more-landmarks.js),
+// Atomic Object on Ashley at Ann (more-landmarks.js), the West Park Band Shell (band-shell.js), the Ann Arbor
+// Skatepark in Veterans Memorial Park (skate-park.js) and the Municipal Airport's FBO by its apron (airport.js)
+for (const [id, name, short, x, z] of [
+  ['nickels', 'Nickels Arcade', 'Nickels Arcade', 576, 140],
+  ['atomic', 'Atomic Object', 'Atomic Object', -134, -280],
+  ['bandshell', 'West Park Band Shell', 'Band Shell', -736, -490],
+  ['skatepark', 'Ann Arbor Skatepark', 'Skatepark', -2561, -534],
+  ['airport', 'Ann Arbor Municipal Airport', 'Airport', 223, 6026]
+]) LANDMARKS.push({ id, name, short, x, z, district: districtLabel(districtAt(x, z)) });
 // The Argo Cascades beside Argo Dam: the middle of their channel (cascades.js)
 LANDMARKS.push({ id: 'cascades', name: 'Argo Cascades', short: 'Argo Cascades', x: 419, z: -1228, district: districtLabel(districtAt(419, -1228)) });
 
@@ -478,6 +497,9 @@ const TELEPORT_LOCATIONS = {
   skyline: view(-2521, -2642, -2380, -2837, 2), // Skyline High from its lot
   vets: view(-2380, -503, -2441, -421, 0), // Veterans Memorial Park
   huron: view(3688, -98, 3768, -205, 1), // Huron High School, its spine and round pods from the south-west
+  nickels: { ...view(621, 140.2, 590, 140.6, 1), foot: true }, // at Nickels Arcade's State St end, looking down its passage
+  atomic: view(-101, -281, -134, -280, 1), // Atomic Object's brick front across Ashley
+  bandshell: { ...view(-737, -528, -737, -490, 1), foot: true }, // on West Park's lawn, facing the band shell
   airport: view(130, 6052, 130, 6075, 0), // Ann Arbor Municipal's apron by the FBO, facing the parked helicopters (airport.js)
   ...GOLF_TEES // each golf course's first tee, on foot
 };
@@ -583,11 +605,12 @@ function placeLabel(x, z, prefer = null) {
 // Lamp: the city's neighbourhood names are a public-safety program's, some of them two or three run together, and
 // round the middle of town they're wide umbrellas: inside one of those, the local name of the hand-drawn area the
 // point is in (AREAS) is the more specific ("Water Hill", not "West Park–Miller"; "Kerrytown", not "North Central")
+// (by the names districts.js keeps: a double name's last part, 'Miller' for 'West Park–Miller')
 const LOCAL_NAMES = {
   'North Central': ['kerrytown', 'water_hill', 'lower_town'],
-  'West Park–Miller': ['water_hill'],
-  'Mack School–Sunset': ['water_hill'],
-  'Broadway–Riverside': ['lower_town'],
+  'Miller': ['water_hill'],
+  'Sunset': ['water_hill'],
+  'Riverside': ['lower_town'],
   'Downtown': ['state_street', 'kerrytown'],
   'Central Campus Medical': ['central_campus', 'medical_campus']
 };
@@ -617,21 +640,65 @@ function isTypingInField(e) {
 // amber until the end of the cycle. Pedestrians cross with the traffic that runs parallel to them, stepping off
 // only on the WALK, the first `walk` seconds of its green: long enough before the cross traffic's green for the
 // slowest walker to get across the widest avenue.
-const SIGNAL_TIMING = { cycle: 60, avenueAmber: 26, avenueRed: 30, streetAmber: 56, walk: 7 };
+// Lamp: where the avenue has a left-turn lane (a junction's `leftPhase`), its lefts lead, both ways at once, on a
+// green arrow until leftGreen and a yellow arrow until leftAmber, its through traffic held on red meanwhile; then the
+// lefts flash a yellow arrow (turn when clear) through the avenue's green, a steady yellow arrow with its amber and a
+// red arrow after, as the town's four-section left-turn heads do. The avenue's WALK waits for the lead lefts to finish.
+// Lamp: an all-red moment between the roads' turns (avenueRed to streetGreen, streetRed to the end), so the last car
+// through on the amber clears the junction before the other road goes. Each junction keeps the one cycle but runs it
+// from its own point (road-network.js `offset`, seconds added to the clock there): along a corridor the greens follow
+// one another at about the speed limit, as the city's coordinated signals do.
+const SIGNAL_TIMING = { cycle: 72, leftGreen: 7, leftAmber: 10, avenueAmber: 36, avenueRed: 40, streetGreen: 42, streetAmber: 66, streetRed: 70, walk: 7 };
 
-// 'green', 'amber' or 'red' for avenue or cross street traffic at a given time
-function signalPhase(time, isAvenue) {
-  const { cycle, avenueAmber, avenueRed, streetAmber } = SIGNAL_TIMING;
+// 'green', 'amber' or 'red' for avenue or cross street traffic at a given time (the junction's own: the clock plus its
+// offset; the avenue's through traffic held for the lead lefts at a junction with `leftPhase`)
+function signalPhase(time, isAvenue, leftPhase = false) {
+  const { cycle, leftAmber, avenueAmber, avenueRed, streetGreen, streetAmber, streetRed } = SIGNAL_TIMING;
   const t = ((time % cycle) + cycle) % cycle;
-  if (isAvenue) return t < avenueAmber ? 'green' : t < avenueRed ? 'amber' : 'red';
-  return t < avenueRed ? 'red' : t < streetAmber ? 'green' : 'amber';
+  if (isAvenue) return leftPhase && t < leftAmber ? 'red' : t < avenueAmber ? 'green' : t < avenueRed ? 'amber' : 'red';
+  return t < streetGreen ? 'red' : t < streetAmber ? 'green' : t < streetRed ? 'amber' : 'red';
+}
+
+// A left-turn head's arrow: 'green' (protected), 'amber', 'flash' (flashing yellow: turn when clear) or 'red'. The
+// avenue's lead lefts where `leftPhase`; elsewhere a left-turn lane's arrow flashes through its road's green.
+function leftArrow(time, isAvenue, leftPhase = false) {
+  const { cycle, leftGreen, leftAmber } = SIGNAL_TIMING;
+  const t = ((time % cycle) + cycle) % cycle;
+  if (isAvenue && leftPhase && t < leftAmber) return t < leftGreen ? 'green' : 'amber';
+  const p = signalPhase(time, isAvenue, leftPhase);
+  return p === 'green' ? 'flash' : p;
+}
+
+// Lamp: a crosswalk's pedestrian signal, as the town's coordinated downtown signals run theirs: the WALK comes up a
+// moment before the parallel traffic's green (a leading interval, in the all-red; at a junction with lead lefts, once
+// the lefts, which turn over it, are done) and rests on WALK through the green until there's just time left for
+// someone stepping off to get across at 3.5 ft/s (1.07 m/s, the federal manual's walking speed) on the flashing
+// DON'T WALK, which counts down to the parallel amber; a steady hand after. `width` is the road crossed, m. Seconds
+// into the cycle (the start may be before 0: the end of the cycle before).
+function pedTiming(isAvenue, leftPhase = false, width = 14) {
+  const { cycle, leftAmber, avenueAmber, avenueRed, streetAmber, streetRed } = SIGNAL_TIMING;
+  const start = isAvenue ? (leftPhase ? leftAmber : streetRed - cycle) : avenueRed;
+  const end = isAvenue ? avenueAmber : streetAmber;
+  const clear = Math.min(end - start - SIGNAL_TIMING.walk, Math.max(7, Math.ceil(width / 1.07)));
+  return { start, walkEnd: end - clear, end };
+}
+
+// A crosswalk's pedestrian signal at a given time (the junction's own clock): 'walk', 'flash' (the flashing hand,
+// with `left` seconds on its countdown) or 'dont' (the steady hand), for people walking alongside the avenue
+// (isAvenue) or the cross street
+const pedOut = { state: 'dont', left: 0 };
+function pedSignal(time, isAvenue, leftPhase = false, width = 14) {
+  const { start, walkEnd, end } = pedTiming(isAvenue, leftPhase, width);
+  const { cycle } = SIGNAL_TIMING;
+  const t = (((time - start) % cycle) + cycle) % cycle;
+  pedOut.state = t < walkEnd - start ? 'walk' : t < end - start ? 'flash' : 'dont';
+  pedOut.left = pedOut.state === 'flash' ? end - start - t : 0;
+  return pedOut;
 }
 
 // Do pedestrians walking alongside avenue (or cross street) traffic have the WALK at a given time?
-function walkSignal(time, isAvenue) {
-  const { cycle, avenueRed, walk } = SIGNAL_TIMING;
-  const t = (((time - (isAvenue ? 0 : avenueRed)) % cycle) + cycle) % cycle;
-  return t < walk;
+function walkSignal(time, isAvenue, leftPhase = false, width = 14) {
+  return pedSignal(time, isAvenue, leftPhase, width).state === 'walk';
 }
 
 export {
@@ -671,5 +738,8 @@ export {
   fromOldFrame,
   isTypingInField,
   signalPhase,
-  walkSignal
+  leftArrow,
+  walkSignal,
+  pedSignal,
+  pedTiming
 };

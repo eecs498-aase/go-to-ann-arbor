@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { TIER, XBOX } from './device-tier.js';
 import { groundHeight, riverbedHeight, stadiumGround, waterLevel, riverDepth } from './terrain.js';
 import { hot, log } from '../lamp-game.js';
+import { polygonContains } from './building-collision.js';
 
 // Lamp: the camera systems made, kept through a change of this file (lamp-game.js, "Changes while it's played"), so a
 // changed preset is put on the camera in use at once (the end of this file).
@@ -24,7 +25,7 @@ const clamp01 = (t) => Math.max(0, Math.min(1, t));
 // (less on the Xbox, whose drawing budget a wider view strains); a hit shakes it briefly, a fast car hums it faintly
 // and it leans a touch into a bend. The shake, hum and lean are left out for a player who asks their system for
 // reduced motion
-const SPEED_FOV = XBOX ? 5 : 10;
+const SPEED_FOV = XBOX ? 5 : 10, NOS_FOV = XBOX ? 2 : 4;
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 const STREET_VIEWS = new Set(['diag', 'mainStreet', 'stateLiberty', 'burtonTower', 'burtonTop', 'bigHouse', 'arbRiver']);
@@ -244,7 +245,15 @@ class CameraSystem {
         vz = cs * entity.speed + (entity.vz || 0);
       }
       const h = Math.max(0, p.y - surface(p.x, p.z));
-      const tLeft = (vy + Math.sqrt(vy * vy + 19.6 * h)) / 9.8;
+      let tLeft = (vy + Math.sqrt(vy * vy + 19.6 * h)) / 9.8;
+      // Lamp: where the arc really comes down, the ground ahead followed along it (the stadium's stands rising ahead of
+      // a car that left the field land it in a moment, not where flat ground would), so a hop up a slope isn't taken
+      // for a flight and the camera is set beside the one there is
+      if (!launch) {
+        for (let t = 0.05; t < tLeft; t += 0.05) {
+          if (p.y + vy * t - 4.9 * t * t <= surface(p.x + vx * t, p.z + vz * t)) { tLeft = t; break; }
+        }
+      }
       // only the big ones: well over a second still to fly, or a body flung fast and far (it tumbles on past where it
       // first comes down, so the camera's mark is a little farther along)
       const hv = Math.hypot(vx, vz);
@@ -254,37 +263,66 @@ class CameraSystem {
       const ax = p.x + vx * reach, az = p.z + vz * reach;
       const sx = vz / hv, sz = -vx / hv;
       const side = launch ? Math.min(11, 6 + hv * 0.2) : Math.min(16, 8 + hv * 0.25);
-      // what stands in the way: a building the camera would be inside, or a pole, tree or sign between it and the arc
-      const blocked = (x, z) => {
-        let n = 0;
-        for (const k of this.controllerManager.nearColliders(x, z, side)) {
-          if (!k.thin) {
-            if (x > k.minX && x < k.maxX && z > k.minZ && z < k.maxZ) n += 10;
-            continue;
-          }
-          const kx = (k.minX + k.maxX) / 2, kz = (k.minZ + k.maxZ) / 2;
-          const t = clamp01(((kx - x) * (ax - x) + (kz - z) * (az - z)) / (side * side));
-          if (Math.hypot(x + (ax - x) * t - kx, z + (az - z) * t - kz) < 1.6) n++;
-        }
-        return n;
-      };
-      // either side, near or a little farther back, whichever sees the arc clearest
-      let best = null;
-      for (const s of [1, -1]) {
-        for (const back of [0, 0.35, -0.3]) {
-          const x = ax + sx * side * s - (vx / hv) * side * back, z = az + sz * side * s - (vz / hv) * side * back;
-          const n = blocked(x, z) + Math.abs(back) * 0.5;
-          if (!best || n < best.n) best = { x, z, n };
-        }
-      }
-      const cx = best.x, cz = best.z;
       // never below the arc's lower end (the take-off or where it lands), so a bowl or a dip doesn't hide it
       const landY = surface(p.x + vx * tLeft, p.z + vz * tLeft);
       // and over the river, above its water (the ground there is its bed), so the car is seen going in, not landing
       // on what looks like dry ground under the surface
       const above = (x, z) => (riverDepth(x, z) > 0 ? Math.max(surface(x, z), waterLevel(x, z) ?? -Infinity) : surface(x, z));
-      const camY = Math.max(above(cx, cz) + (best.n >= 1 ? 3.2 : 1.1),
-        Math.min(p.y, Math.max(landY, above(p.x + vx * tLeft, p.z + vz * tLeft))) + 1.4);
+      const floorY = Math.min(p.y, Math.max(landY, above(p.x + vx * tLeft, p.z + vz * tLeft))) + 1.4;
+      // Where it can see the flight from: either side, near or a little farther back, and low (the best look) or up to
+      // 14 m higher and farther out. Each is tried for what hides the car from it at the take-off's end of the view, the
+      // top of the arc and where it comes down: a building (or the camera inside one), a tree's crown or trunk, a pole
+      // or sign, or a rise of the ground. The lowest that sees all three, or failing that the one that sees the most
+      const at3 = (t) => [p.x + vx * t, Math.max(p.y + vy * t - 4.9 * t * t, surface(p.x + vx * t, p.z + vz * t)) + 0.6, p.z + vz * t];
+      const marks = [at3(Math.min(0.15, tLeft * 0.2)), at3(Math.min(tLeft, Math.max(0, vy / 9.8))), at3(reach), at3(tLeft)];
+      const near = [...this.controllerManager.nearColliders(ax, az, side * 2.2 + hv * tLeft * 0.6)];
+      const hides = (x, y, z) => {
+        if (y < surface(x, z) + 0.15) return true;
+        for (const k of near) {
+          const tree = k.knock?.kind === 'tree' && !k.knock.down ? k.knock : null;
+          if (tree) {
+            // its crown (a column round the trunk from a third of the way up) and its trunk
+            const g = k.knock.g, top = g + (tree.height || 8), d = Math.hypot(x - tree.x, z - tree.z);
+            if (y < top && ((y > g + (top - g) * 0.3 && d < Math.max(1.4, (top - g) * 0.26)) || d < 0.35)) return true;
+            continue;
+          }
+          if (k.knock?.down) continue;
+          if (x < k.minX || x > k.maxX || z < k.minZ || z > k.maxZ || y > k.maxY || y < (k.minY ?? -Infinity)) continue;
+          if (k.polygon && !polygonContains(k.polygon, x, z)) continue;
+          return true;
+        }
+        return false;
+      };
+      const sees = (x, y, z, m) => {
+        const dx = m[0] - x, dy = m[1] - y, dz = m[2] - z, len = Math.hypot(dx, dy, dz), n = Math.ceil(len / 0.8);
+        // (not the last metre or so round the car itself)
+        for (let i = 1; i < n; i++) {
+          const f = i / n;
+          if (len * (1 - f) < 1.5) break;
+          if (hides(x + dx * f, y + dy * f, z + dz * f)) return false;
+        }
+        return true;
+      };
+      let best = null;
+      for (const lift of [0, 4, 8, 14]) {
+        const out = 1 + lift * 0.04;
+        for (const s of [1, -1]) {
+          for (const back of [0, 0.35, -0.3]) {
+            const x = ax + sx * side * out * s - (vx / hv) * side * back, z = az + sz * side * out * s - (vz / hv) * side * back;
+            const y = Math.max(above(x, z) + 1.1, floorY) + lift;
+            if (hides(x, y, z)) continue;
+            // (the top of the arc and the landing count most)
+            const w = [1, 2, 1.5, 2];
+            let missed = 0;
+            marks.forEach((m, i) => { if (!sees(x, y, z, m)) missed += w[i]; });
+            const n = missed * 10 + lift * 0.35 + Math.abs(back) * 0.5;
+            if (!best || n < best.n) best = { x, y, z, n, missed, lift };
+          }
+        }
+        if (best && best.missed === 0) break;
+      }
+      best ??= { x: ax + sx * side, y: floorY + 8, z: az + sz * side, missed: -1, lift: 8 };
+      const cx = best.x, cz = best.z, camY = best.y;
       jc = this.jumpCam = { entity, after: 0, pos: new THREE.Vector3(cx, camY, cz), flight: launch ? tLeft : 0 };
       // Lamp: for the jump's numbers once it lands (a car's: airtime, how far, how high): where it left the ground, back
       // along its flight so far, and the highest it gets over the ground under it
@@ -298,7 +336,7 @@ class CameraSystem {
       this.currentPos.copy(jc.pos);
       this.currentLookAt.set(p.x, p.y + 0.6, p.z);
       this.setFov(40);
-      log(launch ? `[jump cam] cut to the side of a wipeout at ${Math.round(hv * 2.237)} mph` : `[jump cam] cut to the side for about ${tLeft.toFixed(1)} s in the air`);
+      log((launch ? `[jump cam] cut to the side of a wipeout at ${Math.round(hv * 2.237)} mph` : `[jump cam] cut to the side for about ${tLeft.toFixed(1)} s in the air`) + `, ${best.lift} m up${best.missed ? ' (partly hidden)' : ''}`);
     }
     // a body is down once it lies still (or has tumbled a good while), a car once it lands
     const s = jc.stats;
@@ -334,11 +372,40 @@ class CameraSystem {
         log(`[jump cam] landed: ${air.toFixed(1)} s in the air, ${Math.round(ft)} ft, ${Math.round(s.high * 3.281)} ft up`);
       }
     }
-    if (jc.after > (jc.stats ? 1.0 : 0.8)) return this.endJumpCam(), false;
-    // the camera stays put and pans with the car, a little lazily so it feels hand-held
+    // Lamp: a police cruiser chasing them that follows them off it (main.js gives the chasing cruisers: pursuers) is
+    // kept in the shot too: the nearest one coming after them or in the air behind them, and the shot held until it's
+    // down as well (a couple of seconds at most past the car's own landing)
     const p = at(this._jumpAt);
+    let cop = null;
+    if (!jc.flight) {
+      let best = Infinity;
+      for (const u of this.pursuers?.() ?? []) {
+        const d = Math.hypot(u.x - p.x, u.z - p.z);
+        if (d < best && d < (u.airborne ? 90 : 55)) { best = d; cop = u; }
+      }
+      if (cop?.airborne) jc.copFlew = true;
+      // (counted from its touchdown: held 0.6 s after it's down, not while it drives on near them)
+      if (cop?.airborne) jc.copSeen = 0; else jc.copSeen = (jc.copSeen ?? 0) + dt;
+    }
+    const copHolds = cop && jc.copFlew && (cop.airborne || jc.copSeen < 0.6) && jc.after < 3;
+    if (jc.after > (jc.stats ? 1.0 : 0.8) && !copHolds) return this.endJumpCam(), false;
+    // the camera stays put and pans with the car, a little lazily so it feels hand-held; with a cruiser, at a point
+    // between the two, and opened wide enough to hold both
     this.currentPos.copy(jc.pos);
     this._desiredLook.set(p.x, p.y + 0.6, p.z);
+    if (cop) {
+      const c = jc.pos;
+      const ax = p.x - c.x, ay = p.y - c.y, az = p.z - c.z, bx = cop.x - c.x, by = cop.y - c.y, bz = cop.z - c.z;
+      const la = Math.hypot(ax, ay, az) || 1, lb = Math.hypot(bx, by, bz) || 1;
+      const apart = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by + az * bz) / (la * lb)))) * 180 / Math.PI;
+      if (apart < 70) {
+        const w = 0.38;
+        this._desiredLook.set(p.x * (1 - w) + cop.x * w, (p.y * (1 - w) + cop.y * w) + 0.6, p.z * (1 - w) + cop.z * w);
+        const fov = Math.min(68, Math.max(40, apart * 1.25 + 14));
+        if (Math.abs(fov - this.baseFov) > 0.5) { this.baseFov += (fov - this.baseFov) * (1 - Math.exp(-dt * 4)); this.projectFov(); }
+        if (!jc.copLogged && jc.copFlew) { jc.copLogged = true; log('[jump cam] a cruiser follows them off it'); }
+      }
+    }
     this.currentLookAt.lerp(this._desiredLook, 1 - Math.exp(-dt * 9));
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
@@ -390,6 +457,67 @@ class CameraSystem {
     this._desiredPos.set(px, Math.max(alt, groundHeight(px, pz) + 3), pz);
     this._desiredLook.set(f.x, f.g + f.height * 0.5, f.z);
     const k = 1 - Math.exp(-dt * (f.t < 2.5 ? 1.6 : 6));
+    this.currentPos.lerp(this._desiredPos, k);
+    this.currentLookAt.lerp(this._desiredLook, k);
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLookAt);
+    return true;
+  }
+
+  // Lamp: on a playground swing (controllers.js boardSwing) or sat down anywhere (sitDown: a bench, a cafe chair, a
+  // picnic table, the bleachers), from the chase or action view, the camera eases well back and up behind them, a wide
+  // view out over what they face, and looks slowly about it, side to side and a little up and down, as someone taking
+  // in the scenery would; the follow view glides back when they're up again
+  updateSwingCam(entity, dt) {
+    const cm = this.controllerManager, person = entity.type === 'person';
+    const sw = person && cm.swings ? entity.swing : null, sit = person && !sw ? entity.sitting : null;
+    const followView = this.activePresetId === 'chase' || this.activePresetId === 'action';
+    let sc = this.swingCam;
+    const what = sw ? sw.seat : sit ? sit.seat : null;
+    if (!what || !followView) {
+      if (sc) { this.swingCam = null; this.followEntity = null; this.setCameraPreset(this.activePresetId); }
+      return false;
+    }
+    // where they are and the way they face
+    let ox, oz, fx, fz;
+    if (sw) {
+      const st = cm.swings.state(sw.seat, this._swingSt || (this._swingSt = { pivot: new THREE.Vector3(), along: new THREE.Vector3(), point: new THREE.Vector3(), vel: new THREE.Vector3() }));
+      ox = st.pivot.x; oz = st.pivot.z; fx = st.along.x * sw.side; fz = st.along.z * sw.side;
+    } else {
+      ox = what.x; oz = what.z; fx = Math.sin(what.yaw); fz = Math.cos(what.yaw);
+    }
+    if (!sc || sc.what !== what) {
+      sc = this.swingCam = { what, t: 0 };
+      this.setFov(55);
+    }
+    sc.t += dt;
+    // looking about: two slow swings of the head that never quite repeat, and the eyes rising and falling a little
+    const a = 0.45 * Math.sin(sc.t * 0.16) + 0.2 * Math.sin(sc.t * 0.41 + 1.3);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const dx = fx * ca - fz * sa, dz = fx * sa + fz * ca;
+    const g0 = groundHeight(ox, oz);
+    // (the camera swings round behind them less than the view turns, so they stay in the lower middle of it)
+    const b2 = a * 0.35, cb = Math.cos(b2), sb = Math.sin(b2);
+    const bx = fx * cb - fz * sb, bz = fx * sb + fz * cb;
+    // (closer in where a building or a wall stands behind them: sat at a cafe table against a shopfront)
+    let back = 12;
+    if (cm.solidAt) {
+      const hy = g0 + 1.6;
+      const blocked = (d) => {
+        for (let i = 1; i <= 8; i++) {
+          const t = (d * i) / 8;
+          if (cm.solidAt(ox - bx * t, hy + (1.3 * t) / 12, oz - bz * t)) return true;
+        }
+        return false;
+      };
+      while (back > 3 && blocked(back)) back -= 1.5;
+    }
+    sc.back = sc.back == null ? back : sc.back + (back - sc.back) * Math.min(1, dt * 2);
+    const cx = ox - bx * sc.back, cz = oz - bz * sc.back;
+    // (low enough, under 3 m, to see out under the park's trees rather than from inside their leaves)
+    this._desiredPos.set(cx, Math.max(groundHeight(cx, cz) + 1.7, g0 + 1.6 + 1.3 * sc.back / 12), cz);
+    this._desiredLook.set(ox + dx * 30, g0 + 2.2 + 1.3 * Math.sin(sc.t * 0.11 + 0.7), oz + dz * 30);
+    const k = 1 - Math.exp(-dt * (sc.t < 3 ? 0.8 : 1.8));
     this.currentPos.lerp(this._desiredPos, k);
     this.currentLookAt.lerp(this._desiredLook, k);
     this.camera.position.copy(this.currentPos);
@@ -460,6 +588,66 @@ class CameraSystem {
     );
   }
 
+  // The chase view of a rig (a tractor or pickup and its trailer, controllers.js `trailer`): behind the trailer's end,
+  // turned with the trailer (eased: a trailer swinging about shouldn't swing the view as hard), looking up the rig to
+  // the cab; backing up (or about to), higher and further back, looking down at the trailer's end and the ground
+  // behind it, so a dock or a parking spot can be aimed at. The orbit drag and looking back turn it as any chase view.
+  rigChase(entity, dt, back) {
+    const t = entity.trailer, s = t.spec, keys = this.controllerManager.keys || {};
+    const backing = entity.speed < -0.3 || (keys.backward && entity.speed < 0.6);
+    // the view's heading eases after the trailer's (its own swing, unwrapped)
+    let want = t.yaw + this.orbitYawOffset + back;
+    const now = performance.now();
+    if (this._rigYaw === undefined || this._snap || now - (this._rigAt ?? -1e9) > 500) { this._rigYaw = want; this._rigBack = backing ? 1 : 0; }
+    this._rigAt = now;
+    this._rigBack += ((backing ? 1 : 0) - this._rigBack) * (1 - Math.exp(-dt * 1.4));
+    const k = this._rigBack;
+    want = this._rigYaw + Math.atan2(Math.sin(want - this._rigYaw), Math.cos(want - this._rigYaw));
+    this._rigYaw += (want - this._rigYaw) * (1 - Math.exp(-dt * 2.2));
+    const yaw = this._rigYaw, sn = Math.sin(yaw), cs = Math.cos(yaw);
+    // the trailer's end
+    const ex = t.hx + Math.sin(t.yaw) * s.rear, ez = t.hz + Math.cos(t.yaw) * s.rear;
+    const y = entity.position.y;
+    const zoom = this.zoomMultiplier;
+    const dist = (6 + entity.chaseDistance * 0.45 + k * 6) * zoom;
+    // high enough, going forward, to see over the trailer's roof (or its load) to the road and the cab ahead, as the
+    // view over a tall van does; backing up, higher again to look down behind it
+    const over = (s.top ?? 4) + 2.6 + dist * 0.16;
+    const height = (over + k * (3 + s.halfL * 0.25)) * zoom + Math.sin(this.orbitPitchOffset) * dist;
+    let px = ex - sn * dist, pz = ez - cs * dist, py = y + height;
+    // backed up to a wall (a loading dock), the view can't be behind it: it comes in over the trailer's end and up
+    const cm = this.controllerManager;
+    if (cm.solidAt) {
+      const top = y + 4.6;
+      let clear = 1;
+      for (let i = 1; i <= 8; i++) {
+        const f = i / 8;
+        if (cm.solidAt(ex + (px - ex) * f, top + (py - top) * f, ez + (pz - ez) * f)) { clear = (i - 1) / 8; break; }
+      }
+      this._rigClear = clear < (this._rigClear ?? 1) ? clear : (this._rigClear ?? 1) + (clear - (this._rigClear ?? 1)) * (1 - Math.exp(-dt * 2));
+      const c = this._rigClear;
+      if (c < 1) {
+        px = ex + (px - ex) * c - sn * 0; pz = ez + (pz - ez) * c;
+        // (and over the trailer, a little ahead of its end, looking down along the rig)
+        const inward = (1 - c) * s.halfL * 1.1;
+        px += sn * inward; pz += cs * inward;
+        py += (1 - c) * 8;
+      }
+    }
+    this._desiredPos.set(px, Math.max(floorUnder(px, pz, y) + 0.65, py), pz);
+    // looking up the rig (forward) or down at the end of the trailer (backing)
+    // (forward, a point on the road just ahead of the cab; backing, the trailer's end)
+    const fx = entity.position.x + Math.sin(entity.heading) * 6, fz = entity.position.z + Math.cos(entity.heading) * 6;
+    let lx = fx + (ex - fx) * k, lz = fz + (ez - fz) * k;
+    // (with the view brought in over the trailer, it looks on past the cab instead)
+    const blocked = 1 - (this._rigClear ?? 1);
+    if (blocked > 0) {
+      const hx = entity.position.x + Math.sin(entity.heading) * 10, hz = entity.position.z + Math.cos(entity.heading) * 10;
+      lx += (hx - lx) * blocked * (1 - k); lz += (hz - lz) * blocked * (1 - k);
+    }
+    this._desiredLook.set(lx, y + 1.2 * (1 - k) + 0.5, lz);
+  }
+
   update(dt, elapsed) {
     const entity = this.controllerManager.getActiveEntity();
     const desiredPos = this._desiredPos;
@@ -496,10 +684,15 @@ class CameraSystem {
     if (this.updateOverride(dt)) return;
     if (this.updateJumpCam(entity, dt)) return;
     if (this.updateFlyover(dt)) return;
+    if (this.updateSwingCam(entity, dt)) return;
 
     switch (this.activePresetId) {
       case 'chase': {
-        const dist = entity.chaseDistance * this.zoomMultiplier * (1 + Math.min(0.25, this.smoothedSpeed * 0.01));
+        // Lamp: a semi or a pickup towing (trailers.js): the view is of the whole rig, from behind its trailer, and
+        // backing up it rises and pulls back over the trailer's end to show where it's going (rigChase)
+        if (entity.trailer?.placed) { this.rigChase(entity, dt, back); break; }
+        // (back a little further on a car's nitrous, as it pulls away from the view)
+        const dist = entity.chaseDistance * this.zoomMultiplier * (1 + Math.min(0.25, this.smoothedSpeed * 0.01) + (entity.nos?.on || 0) * 0.1);
         const height = entity.chaseHeight * this.zoomMultiplier + Math.sin(this.orbitPitchOffset) * dist * 0.85;
         const horizDist = Math.cos(this.orbitPitchOffset) * dist + speedLag;
 
@@ -549,8 +742,9 @@ class CameraSystem {
           fwdOffset = 1.65;
           eyeY = 1.65;
         } else if (entity.type === 'kayak') {
-          fwdOffset = -0.05;
-          eyeY = 0.98;
+          // (a canoe's paddler sits at its stern, a rowboat's rower faces back: the eye just behind their head)
+          fwdOffset = entity.pov ? entity.pov.z : entity.boat === 'motorboat' ? -0.25 : -0.05;
+          eyeY = entity.pov ? entity.pov.y : entity.boat === 'motorboat' ? 1.36 : 0.98;
         }
 
         desiredPos.set(
@@ -727,7 +921,9 @@ class CameraSystem {
     const cm = this.controllerManager;
     const follow = this.activePresetId === 'chase' || this.activePresetId === 'action';
     const riding = entity.type === 'car' || entity.type === 'cyclist';
-    const extra = follow && riding ? SPEED_FOV * clamp01((this.smoothedSpeed - 8) / 22) : 0;
+    // (and a few degrees more with the nitrous open, as it eases open and shut: none for reduced motion)
+    const nos = follow && riding && !reducedMotion?.matches ? entity.nos?.on || 0 : 0;
+    const extra = follow && riding ? SPEED_FOV * clamp01((this.smoothedSpeed - 8) / 22) + NOS_FOV * nos : 0;
     if (Math.abs(extra - (this.fovExtra || 0)) > 0.05 || (extra === 0 && this.fovExtra)) {
       this.fovExtra = extra;
       this.projectFov();

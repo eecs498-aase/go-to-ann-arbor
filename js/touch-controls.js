@@ -29,6 +29,10 @@ class TouchControls {
     this.onSiren = null; // (main.js) lights and siren on or off, shown only in a cruiser or the ambulance (setSiren)
     this.siren = this.root?.querySelector('[data-touch-tap="siren"]') ?? null;
     this.sirenCan = false;
+    this.onTow = null; // (main.js) what's towed let go or taken on, shown when there's something to do (setTow)
+    this.onTowHold = null; // (main.js) the tow button held down, or let go
+    this.tow = this.root?.querySelector('[data-touch-tap="tow"]') ?? null;
+    this.towWords = '';
 
     if (!this.root || !this.stick || !this.knob) return;
 
@@ -96,6 +100,18 @@ class TouchControls {
       this.onSiren?.();
     });
 
+    this.tow?.addEventListener('pointerdown', (event) => {
+      if (!this.canInteract() || this.tow.hidden || event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // (held by this finger wherever it slides, till it's lifted)
+      this.tow.setPointerCapture?.(event.pointerId);
+      this.onTow?.();
+      this.onTowHold?.(true);
+    });
+    // held: the trailer let go at speed (main.js tickTowHold)
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) this.tow?.addEventListener(type, () => this.onTowHold?.(false));
+
     window.addEventListener('blur', () => this.reset());
     window.addEventListener('resize', () => this.reset());
     document.addEventListener('visibilitychange', () => {
@@ -151,6 +167,7 @@ class TouchControls {
     if (this.horn) this.horn.hidden = mode !== 'car';
     this.mode = mode;
     if (this.siren) this.siren.hidden = mode !== 'car' || !this.sirenCan;
+    if (this.tow) this.tow.hidden = mode !== 'car' || !this.towWords;
     const labels = { up: mode === 'helicopter' ? 'Ascend' : mode === 'car' ? 'Handbrake' : 'Jump', down: 'Descend' };
     for (const button of this.buttons) {
       const action = button.getAttribute('data-touch-action');
@@ -160,10 +177,20 @@ class TouchControls {
     }
   }
 
+  // what the tow button would do now, in words; '' hides it
+  setTow(words) {
+    this.towWords = words;
+    if (!this.tow) return;
+    this.tow.hidden = this.mode !== 'car' || !words;
+    if (words) this.tow.setAttribute('aria-label', words);
+  }
+
   // whether the car has a siren (a cruiser, the ambulance) and whether it's on
-  setSiren(can, on) {
+  // (`words`: 'Strobes' for a plow's or a tow truck's amber ones, which nobody pulls over for)
+  setSiren(can, on, words = 'Siren') {
     this.sirenCan = Boolean(can);
     if (!this.siren) return;
+    this.siren.setAttribute('aria-label', words);
     this.siren.hidden = this.mode !== 'car' || !this.sirenCan;
     this.siren.classList.toggle('is-on', Boolean(on));
     this.siren.setAttribute('aria-pressed', String(Boolean(on)));
@@ -224,6 +251,8 @@ class TouchControls {
       button.setAttribute('aria-pressed', 'false');
     }
     this.controller.clearTouchInput();
+    // (and the tow button let go of: a hold isn't left running through a blur or a reset)
+    this.onTowHold?.(false);
   }
 }
 

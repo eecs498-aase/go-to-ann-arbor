@@ -23,6 +23,7 @@ import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 const UNDER_TINT = new THREE.Color(0.32, 0.55, 0.46);
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
+import { installShadowCadence } from './shadow-cadence.js';
 import { cityUniforms } from './tsl-materials.js';
 import { groundHeight } from './terrain.js';
 import { hot } from '../lamp-game.js';
@@ -73,20 +74,22 @@ const TIME_PRESETS = {
     // the sun carries the day and the sky's fill is the baked sky's (envIntensity) more than the hemisphere's: with both
     // at full the shade sat only ~1.5 stops under the sun and the whole street read flat and washed out
     sunIntensity: 6.3,
-    hemiSky: 0xc8d8ec,
+    // (Lamp: the shade under the street trees lit more and less blue: midday's tree shadow on the asphalt read near
+    // navy, three stops under the sun, where the town's shaded streets are a mid grey a stop and a half under it)
+    hemiSky: 0xdcdedf,
     hemiGround: 0xb89678, // Warm sunlit masonry & pavement bounce
-    hemiIntensity: 1.0,
-    skyTop: 0x225ea8,
-    skyHorizon: 0xc8dff5,
-    fogColor: 0xc6dcf2,
-    fogDensity: 0.00018,
+    hemiIntensity: 2.0,
+    skyTop: 0x3468a8,
+    skyHorizon: 0xd6e3ee,
+    fogColor: 0xcfdbe6,
+    fogDensity: 0.00026,
     interiorGlow: 0.24,
     roadWetness: 0.08,
-    envIntensity: 0.42,
+    envIntensity: 0.45,
     canyonBounce: 0.58,
-    turbidity: 3.5, // clearer air: the horizon (and the haze, which takes its color) no longer goes white
-    rayleigh: 2.4,
-    mieCoefficient: 0.004,
+    turbidity: 4.6, // a Michigan summer's light haze: the sky pales toward the horizon without going white
+    rayleigh: 2.0,
+    mieCoefficient: 0.0055,
     mieDirectionalG: 0.86,
     cloudCoverage: 0.32,
     cloudDensity: 0.35,
@@ -241,6 +244,31 @@ function skyMoved(b, p) {
   );
 }
 
+// A change of time of day, `t` (eased) of the way from the preset shown `a` to `b`: colors and amounts mixed, the sky's
+// exposure on a log scale (0.02 at night to over 1 by day), the sun moved along the sky. Where the light swings a long
+// way (the sun to the moon) it fades out and back in rather than sweeping every shadow round the streets
+const COLOR_KEY = /Color|^hemi(Sky|Ground)$|^sky(Top|Horizon)$/;
+function slerpDir(a, b, t) {
+  const angle = a.angleTo(b), s = Math.sin(angle);
+  if (s < 1e-4) return (t < 0.5 ? a : b).clone();
+  return a.clone().multiplyScalar(Math.sin((1 - t) * angle) / s).addScaledVector(b, Math.sin(t * angle) / s);
+}
+function blendPresets(a, b, t) {
+  const out = { ...(t < 0.5 ? a : b), id: b.id, look: b.look, lookBlend: b.lookBlend };
+  for (const k of Object.keys(b)) {
+    const x = a[k], y = b[k];
+    if (typeof y !== 'number' || typeof x !== 'number') continue;
+    out[k] = COLOR_KEY.test(k) ? mixColor(x, y, t) : k === 'skyExposure' ? x * Math.pow(y / x, t) : x + (y - x) * t;
+  }
+  const da = a.sunDir.clone().normalize(), db = b.sunDir.clone().normalize();
+  if (da.angleTo(db) > 50 * RAD) {
+    out.sunDir = t < 0.5 ? da : db;
+    out.sunIntensity = (t < 0.5 ? a : b).sunIntensity * Math.abs(1 - 2 * t);
+  } else out.sunDir = slerpDir(da, db, t);
+  out.skySunDir = slerpDir((a.skySunDir || a.sunDir).clone().normalize(), (b.skySunDir || b.sunDir).clone().normalize(), t);
+  return out;
+}
+
 class LightingSystem {
   // Lamp: the kept part it belongs to was built again (main.js). While the part is kept, so is this.
   release() { systems.delete(this); }
@@ -314,6 +342,8 @@ class LightingSystem {
     this.sunLight = new SunLight(0xffca92, 5.8);
     this.sunLight.position.copy(TIME_PRESETS.golden.sunDir);
     this.sunLight.castShadow = true;
+    // its far cascade drawn every other frame (shadow-cadence.js)
+    installShadowCadence();
     // Two cascades share an atlas: use 1536px tiles for fast shadow passes without pegging the GPU.
     const tile = TIER.shadowTile || 1536;
     this.sunLight.shadow.mapSize.set(tile, tile);
@@ -378,7 +408,8 @@ class LightingSystem {
     this.scene.add(this.sky);
   }
 
-  applyPreset(presetId, force = false) {
+  // `seconds`: a change of time of day the player made, blended from what is shown over that long (update())
+  applyPreset(presetId, force = false, seconds = 0) {
     // (Burton Tower's clock and bells keep the time shown: game-clock.js)
     setClockPreset(presetId === 'now' ? 'now' : TIME_PRESETS[presetId] ? presetId : 'golden');
     // Lamp: "Now" is Ann Arbor's real sky, with its weather (weather.js) on it
@@ -391,7 +422,18 @@ class LightingSystem {
     // the color grade and the night sounds follow the preset nearest to it
     this.lookId = p.look || p.id;
     this.lookBlend = p.lookBlend || null;
+    if (seconds > 0 && this.shown && this.envRenderTarget) {
+      this.transition = { from: this.shown, to: p, start: performance.now(), seconds, baked: -Infinity };
+      return;
+    }
+    this.transition = null;
+    this.put(p);
+  }
 
+  // Put preset `p` on the city. `bake`: true or false to bake the sky's reflections or not, left out to bake only once
+  // the sky has moved enough to see
+  put(p, bake) {
+    this.shown = p;
     this.sunLight.color.setHex(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;
     this.sunLight.position.copy(p.sunDir);
@@ -439,13 +481,23 @@ class LightingSystem {
     // don't each set off a bake: the sun's bearing (5 degrees, about 20 minutes; it counts less as night takes over the
     // sky, since the night color covers it), how far night has come in, and the relative change of the sky's
     // brightness, clouds and air. About three bakes an hour by day and at most six in the hour of sunset
-    if (this.envRenderTarget === null || skyMoved(this.baked, p) >= 1) {
+    if (bake ?? (this.envRenderTarget === null || skyMoved(this.baked, p) >= 1)) {
       this.baked = { ...p, sunDir: p.sunDir.clone().normalize(), skySunDir: (p.skySunDir || p.sunDir).clone().normalize() };
       this.bakeEnvironmentMap();
     }
   }
 
   update(focusPos) {
+    if (this.transition) {
+      // eased in and out. A bake of the sky's reflections takes a few ms of the GPU's time: during a change it's baked
+      // 15 times a second, and on arrival
+      const tr = this.transition, now = performance.now();
+      const t = Math.min(1, (now - tr.start) / (tr.seconds * 1000));
+      const bake = t >= 1 || now - tr.baked >= 1000 / 15;
+      if (bake) tr.baked = now;
+      if (t >= 1) this.transition = null;
+      this.put(t >= 1 ? tr.to : blendPresets(tr.from, tr.to, t * t * (3 - 2 * t)), bake);
+    }
     // SunLightShadow automatically fits & texel-snaps its 2 cascades to the view camera frustum
     // every frame inside SunShadowNode.renderShadow(), splitting [near, far] halfway between a uniform and a
     // logarithmic split (the near cascade ends at ~far / 4). Keep far at 200 m at street level so the near cascade

@@ -57,8 +57,11 @@ function realClosures(edges, real) {
     sites.push(best);
     streets.add(best.street);
   }
+  // (a stretch too short for a work zone that lies along a closure is shut too, with no work zone of its own: left
+  // open between two shut blocks, a car turning into it had no way on but through the barricades)
+  const short = [];
   for (const e of edges) {
-    if (e.closed || e.sx === undefined || e.len < 34) continue;
+    if (e.closed || e.sx === undefined) continue;
     if (e.reverse && (e.reverse.x0 < e.x0 || (e.reverse.x0 === e.x0 && e.reverse.z0 < e.z0))) continue;
     const reach = Math.max(9, (e.half || 5) + 4);
     let hits = 0, c = null;
@@ -70,11 +73,28 @@ function realClosures(edges, real) {
     e.closed = true;
     if (e.reverse) e.reverse.closed = true;
     e.closure = c;
-    sites.push(e);
+    (e.len < 34 ? short : sites).push(e);
     streets.add(e.street || c.street);
   }
-  log(`[road work] real closures: ${sites.length} blocks shut on ${[...streets].filter(Boolean).join(', ') || 'no mapped street'}`);
-  return sites;
+  // No trap: a shut block that leaves a car on an open road into either of its ends with no way on but turning round
+  // (every turn it could make there into a shut block) is opened again, until no open road ends that way
+  const shut = [...sites, ...short];
+  const into = new Map();
+  for (const x of edges) if (x.to) (into.get(x.to) || into.set(x.to, []).get(x.to)).push(x);
+  const stuck = (n) => (into.get(n) || []).some((x) => !x.closed && x.moves?.length && !x.moves.some((m) => !m.to.closed && m.to !== x.reverse));
+  const traps = (e) => stuck(e.from) || stuck(e.to);
+  for (let again = true; again;) {
+    again = false;
+    for (const e of shut) {
+      if (!e.closed || !traps(e)) continue;
+      e.closed = false;
+      if (e.reverse) e.reverse.closed = false;
+      again = true;
+    }
+  }
+  const kept = sites.filter((e) => e.closed);
+  log(`[road work] real closures: ${kept.length} blocks shut on ${[...streets].filter(Boolean).join(', ') || 'no mapped street'}${kept.length < sites.length ? ` (${sites.length - kept.length} left open so no junction is a trap)` : ''}`);
+  return kept;
 }
 
 // Which blocks are shut: side streets and collectors (never the main roads TheRide runs on) between junctions with
@@ -265,7 +285,7 @@ function fender(parts, x, y, z, r, w, hex, from = 0, to = Math.PI) {
 
 // a tandem-axle dump truck, the kind Ann Arbor's paving contractors run: a conventional cab behind a long hood,
 // a ribbed steel box with a cab shield, its load heaped in it; facing +z, about 9 m long
-function dumpTruckGeo(withTyres = true) {
+function dumpTruckGeo(withTyres = true, load = 0x4e3c2b) {
   const tyre = withTyres ? tyreAt : () => {};
   const P = 0xd9531e, P2 = 0xb8441a, CH = 0xd8dadc, DK = 0x2b2c2e, GL = 0x1d272d;
   const parts = [];
@@ -323,8 +343,9 @@ function dumpTruckGeo(withTyres = true) {
   for (const sx of [-1, 1]) parts.push(box(0.2, 0.2, 0.12, DK, sx * 1.05, 2.86, z0 - 0.1));
   parts.push(box(2.3, 0.1, 0.1, P2, 0, 1.7, z0 - 0.1));
   // the load, heaped
-  parts.push(earthy(piece(moundGeo(2.7, 2.24, 0.7, 5.1), 0x4e3c2b, 0, 2.6, zc)));
-  { const c = []; clods(c, 5.1, 2.0, 0.65, 4.8, 18, 0x4a3828); for (const g of c) { g.translate(0, 2.6, zc); parts.push(g); } }
+  // (or a snowplow's salt, special-vehicles.js)
+  parts.push(earthy(piece(moundGeo(2.7, 2.24, 0.7, 5.1), load, 0, 2.6, zc)));
+  { const c = []; clods(c, 5.1, 2.0, 0.65, 4.8, 18, load === 0x4e3c2b ? 0x4a3828 : load); for (const g of c) { g.translate(0, 2.6, zc); parts.push(g); } }
   // the hoist ram under the box's front
   ram(parts, [0, 1.0, 1.4], [0, 1.5, 0.75], 0.11, DK);
   // tandem rear: dual tyres, flat fenders, mud flaps, tail lamps

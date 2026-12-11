@@ -4,11 +4,13 @@ import { TIER, XBOX } from './device-tier.js';
 const MERGE_TREES = TIER.mergeTrees;
 import { log } from '../lamp-game.js';
 import * as THREE from 'three/webgpu';
+import { multiRangeInstanced } from './multi-range.js';
 import { createTreeMaterial, cityUniforms } from './tsl-materials.js';
 import { onSeason } from './seasons.js';
+import { festive, lightStringMaterial, LightStrings, windRound } from './holidays.js';
 import { groundHeight } from './terrain.js';
 import { polygonBoxOverlaps } from './building-collision.js';
-import { dropBuffers } from './gpu-only.js';
+import { dropBuffers, gpuOnly, handBack } from './gpu-only.js';
 
 // Seeded street and park trees with three geometry levels, regrouped by spatial cell as the camera moves.
 // Bark tubes and leaf cards share a material; atlas mipmaps preserve leaf coverage at a distance.
@@ -999,10 +1001,45 @@ function buildTreeGeometries(speciesIndex, variant, tileMeters) {
   return geos;
 }
 
+// Christmas lights on a tree of a species and variant, in its own frame (holidays.js): round the trunk and limbs in
+// warm white
+const treeLights = new Map();
+function treeLightsGeometry(sp, variant) {
+  const key = sp * 2 + variant;
+  if (treeLights.has(key)) return treeLights.get(key);
+  const strings = new LightStrings();
+  for (const b of growTree(SPECIES[sp], 7919 * (sp + 1) + 104729 * (variant + 1))) {
+    if (b.level > 1) continue;
+    // the trunk from the ground, the limbs to most of the way out
+    const n = b.level === 0 ? b.pts.length : Math.ceil(b.pts.length * 0.8);
+    windRound(strings, b.pts.slice(0, n), b.rad.slice(0, n), b.level === 0 ? 0.34 : 0.42, 0);
+  }
+  const g = strings.geometry();
+  treeLights.set(key, g);
+  return g;
+}
+// Main Street's trees, as the city lights them
+// (Lamp: downtown's street trees nearly all lit: Main Street's, and the blocks from Ashley to State and Huron to
+// William, State Street's along campus and Kerrytown's; none elsewhere)
+const DOWNTOWN = [[-140, 640, -210, 215], [590, 665, -210, 460], [-20, 140, -600, -190]];
+function litTree(t, sp) {
+  // (no evergreens, and none in the yards: the homes' lights are on the houses)
+  if (t.wild || sp === 6) return false;
+  const h = hashPos(t.x, 9.7, t.z);
+  if (!t.likeStreet) {
+    if (Math.abs(t.x) < 45 && t.z > -330 && t.z < 420) return h < 0.9;
+    if (DOWNTOWN.some(([x0, x1, z0, z1]) => t.x > x0 && t.x < x1 && t.z > z0 && t.z < z1)) return h < 0.75;
+  }
+  return false;
+}
+const LIT_FAR = 420;
+// the lit trees in a square this big are one draw: their lights, of every species, laid into one geometry where they stand
+const LIT_CELL = 400;
+
 // =====================================================================================================================
 // 5. TREE FIELD: per-tree level of detail, with spatial cells culled separately in the view and shadow passes
 // =====================================================================================================================
-const TREE_CELL_SIZE = 200;
+const TREE_CELL_SIZE = 400; // (twice the side it was: a cell is a draw per kind and level, in the view and each shadow cascade)
 const LOD_NEAR = 105; // full detail within (m)
 const LOD_MID = 420; // coarse cards & branches within; whole-crown cards beyond
 const LOD_HYSTERESIS = 6;
@@ -1179,13 +1216,39 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
       const b = treeBounds[sp][variant].bounds, wide = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) || 1;
       const hs = Math.min(45, t.height) / heightOf[sp][variant], ws = t.spread / wide;
       dummy.scale.set(ws, hs, ws);
-    } else dummy.scale.set(s * (0.9 + r3 * 0.2) * (t.sx || 1), s * (0.88 + r1 * 0.24), s * (0.9 + r2 * 0.2) * (t.sz || 1));
+    } else {
+      // a grown tree spreads wider than its model does at scale: an old street maple or oak over 12 m reaches out
+      // about as far as it stands tall, so its crown is widened up to a third (not an evergreen's)
+      const h = heightOf[sp][variant] * s, spread = sp === 6 ? 1 : Math.min(1.35, 1 + Math.max(0, h - 12) * 0.03);
+      dummy.scale.set(s * (0.9 + r3 * 0.2) * (t.sx || 1) * spread, s * (0.88 + r1 * 0.24), s * (0.9 + r2 * 0.2) * (t.sz || 1) * spread);
+      dummy.userData.spread = spread;
+    }
     dummy.updateMatrix();
     // (a champion stands where it really does, whatever the city's outlines say is next to it)
     if (!cleared && !t.spread) {
       const tree = treeBounds[sp][variant];
       worldBounds.copy(tree.bounds).applyMatrix4(dummy.matrix).expandByScalar(tree.margin);
-      if (!clearOfBuildings(worldBounds)) return null;
+      // (widened into a building, it keeps its model's own spread instead)
+      if (dummy.userData.spread > 1 && !clearOfBuildings(worldBounds)) {
+        dummy.scale.x /= dummy.userData.spread;
+        dummy.scale.z /= dummy.userData.spread;
+        dummy.updateMatrix();
+        worldBounds.copy(tree.bounds).applyMatrix4(dummy.matrix).expandByScalar(tree.margin);
+      }
+      if (!clearOfBuildings(worldBounds)) {
+        // a street tree by the facades (downtown's tree pits, a sidewalk hard by the shops) is pruned back off the
+        // building, not left out: its crown narrowed to two thirds, the test then only round its trunk and the
+        // middle of its crown, so a crown may brush the wall as the real ones do
+        if (t.likeStreet || !(t.pitRot != null || t.tier)) return null;
+        dummy.scale.x *= 0.66;
+        dummy.scale.z *= 0.66;
+        dummy.updateMatrix();
+        worldBounds.copy(tree.bounds).applyMatrix4(dummy.matrix);
+        const cx = (worldBounds.min.x + worldBounds.max.x) / 2, cz = (worldBounds.min.z + worldBounds.max.z) / 2;
+        const hx = (worldBounds.max.x - worldBounds.min.x) * 0.22, hz = (worldBounds.max.z - worldBounds.min.z) * 0.22;
+        worldBounds.min.x = cx - hx; worldBounds.max.x = cx + hx; worldBounds.min.z = cz - hz; worldBounds.max.z = cz + hz;
+        if (!clearOfBuildings(worldBounds)) return null;
+      }
     }
     return { sp, variant, s, y, r1, r2, r3 };
   }
@@ -1225,6 +1288,8 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   const cells = new Map();
   const meshes = [];
   const counts = [];
+  const lit = new Map(), litMeshes = [];
+  const litOf = new Map(); // (Lamp: a lit tree's index to its lights' group and instance, to knock them over with it)
 
   for (let n = 0; n < list.length; n++) {
     if ((n & 31) === 31) yield;
@@ -1238,6 +1303,14 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     trunkR[i] = SPECIES[sp].trunk.r * dummy.scale.x;
     treeH[i] = heightOf[sp][variant] * dummy.scale.y;
     dummy.matrix.toArray(mats, i * 16);
+    if (festive() && litTree(t, sp)) {
+      const key = `${Math.floor(t.x / LIT_CELL)},${Math.floor(t.z / LIT_CELL)}`;
+      if (!lit.has(key)) lit.set(key, { x0: t.x, x1: t.x, z0: t.z, z1: t.z, trees: [] });
+      const l = lit.get(key);
+      l.x0 = Math.min(l.x0, t.x); l.x1 = Math.max(l.x1, t.x); l.z0 = Math.min(l.z0, t.z); l.z1 = Math.max(l.z1, t.z);
+      litOf.set(i, [l, l.trees.length]);
+      l.trees.push({ shape: treeLightsGeometry(sp, variant), matrix: dummy.matrix.clone(), at: 0 });
+    }
     seasonTint(sp, r1, r2, r3, tint);
     data.set([tint.r, tint.g, tint.b, sp + r2 * 0.999], i * 4);
     px[i] = t.x;
@@ -1354,6 +1427,9 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     counts.push(0);
     return mesh;
   });
+
+  // (the cells' meshes of each kind of tree drawn as one, each cell still culled on its own: multi-range.js)
+  multiRangeInstanced(instanced);
 
   // Repack only cells whose trees changed level; the meshes and their buffer capacities stay fixed.
   const dirtyCells = new Set();
@@ -1537,6 +1613,51 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     return changed;
   }
 
+  // the Christmas lights on some of them, shown near the camera: a square's lit trees one draw, each tree's lights
+  // laid where it stands (and moved there again when it's knocked over: lay)
+  // (Lamp: the square's positions kept on the GPU only, gpu-only.js: a knock lays all its trees' lights again, each
+  // where it stands now, into a new array that's sent up and let go in turn)
+  const _lay = new THREE.Vector3();
+  function lay(l, k, matrix, dst) {
+    const { shape, at } = l.trees[k], src = shape.attributes.position.array;
+    for (let v = 0; v < src.length; v += 3) _lay.fromArray(src, v).applyMatrix4(matrix).toArray(dst, at + v);
+  }
+  for (const l of lit.values()) {
+    let verts = 0, indices = 0;
+    for (const t of l.trees) { t.at = verts * 3; verts += t.shape.attributes.position.count; indices += t.shape.index.count; }
+    const position = new Float32Array(verts * 3), bulb = new Float32Array(verts * 3), index = new Uint32Array(indices);
+    let io = 0;
+    for (const t of l.trees) {
+      bulb.set(t.shape.attributes.bulb.array, t.at);
+      const src = t.shape.index.array, base = t.at / 3;
+      for (let j = 0; j < src.length; j++) index[io + j] = src[j] + base;
+      io += src.length;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geo.setAttribute('bulb', new THREE.BufferAttribute(bulb, 3));
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
+    const m = new THREE.Mesh(geo, lightStringMaterial());
+    l.mesh = m;
+    l.trees.forEach((t, k) => lay(l, k, t.matrix, position));
+    geo.computeBoundingSphere();
+    gpuOnly(m);
+    m.name = 'TreeLights';
+    m.visible = false;
+    m.userData.litBox = [l.x0, l.x1, l.z0, l.z1];
+    if (litMeshes.length) m.userData.sharesPipelineWith = litMeshes[0];
+    group.add(m);
+    litMeshes.push(m);
+  }
+  function showLights(p) {
+    const far = LIT_FAR * Math.max(0.6, TIER.farCut || 1), on = festive();
+    for (const m of litMeshes) {
+      // by the nearest of its trees' square
+      const [x0, x1, z0, z1] = m.userData.litBox;
+      m.visible = on && Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)) < far;
+    }
+  }
+
   // Tree placements are world-space instance matrices; the field, cells and meshes keep identity transforms.
   // Freezing both avoids recomputing thousands of dormant objects in every view and shadow pass.
   // Lamp: each tree was stood on the ground as it was planted: setting the street details on the ground leaves it be
@@ -1557,6 +1678,17 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     if (i === undefined) return;
     if (!standing) standing = mats.slice();
     _m.fromArray(standing, i * 16).premultiply(turn).toArray(mats, i * 16);
+    // its Christmas lights go over with it
+    const lights = litOf.get(i);
+    if (lights?.[0].mesh) {
+      const [l, k] = lights, a = l.mesh.geometry.attributes.position, dst = new Float32Array(a.count * 3);
+      l.trees[k].now = _m.clone();
+      l.trees.forEach((t, j) => lay(l, j, t.now || t.matrix, dst));
+      a.array = dst;
+      a.needsUpdate = true;
+      l.mesh.geometry.computeBoundingSphere();
+      handBack(a);
+    }
     // only the cell drawing it at its level now (a level-2 tree is in the far cell, a hidden one in neither)
     if (lod[i] === 255) return;
     dirtyCells.add(lod[i] === 2 ? farOf[i] : cellOf[i]);
@@ -1581,6 +1713,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   function dispose() {
     seasonFields.delete(retint);
     group.removeFromParent();
+    for (const m of litMeshes) m.geometry.dispose(); // (each square's lights its own)
     for (const mesh of instanced) {
       dropBuffers([mesh.instanceMatrix, mesh.geometry.attributes.aTreeData, mesh.geometry.attributes.aTreeKind].filter(Boolean));
       for (const type of types) { const k = type.meshes.indexOf(mesh); if (k >= 0) type.meshes.splice(k, 1); }
@@ -1588,7 +1721,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
       mesh.dispose();
     }
   }
-  return { group, update, info, pose, instanced, dispose, get N() { return N; }, indexOf, list };
+  return { group, update: (p, ...more) => { showLights(p); return update(p, ...more); }, info, pose, instanced, dispose, get N() { return N; }, indexOf, list };
   }
 
   // the trunks of a field's trees, solid to the player, each to be knocked over (knockdowns.js)

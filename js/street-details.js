@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, float, color, positionWorld, uniform, mod, fract, step, smoothstep, mix, uv, fwidth, abs, min, max } from 'three/tsl';
-import { groundHeight, groundHeightNode, groundStreamCenter } from './terrain.js';
+import { groundHeight, groundHeightNode, groundStreamCenter, deckTop, drawOver } from './terrain.js';
 import { TIER } from './device-tier.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -23,12 +23,104 @@ import { log } from '../lamp-game.js';
 import { REAL_TREES, REAL_TREE_KINDS, REAL_TREE_HEIGHTS } from './tree-geodata.js';
 import { placeStreetTrees, dropCanopyFill } from './tree-placements.js';
 import { yardTreeSites, yardLeaves } from './drafted-yards.js';
+import { woodsTrees } from './yards.js';
+import { LIFT } from './ground-lifts.js';
+import { REAL_BUILDINGS } from './building-geodata.js';
 import { CHAMPION_TREES } from './champion-trees.js';
 import { createFoodCartParts } from './street-props.js';
 import { pavedPlazaRects, bigParkClearings, parkTreeSites, parkLampSites, parkLampMeshes } from './city-grid.js';
 import { bryantParkLawn } from './landmarks.js';
 import { GEO } from './city-geodata.js';
 import { createParkLampPoolMaterial } from './tsl-materials.js';
+
+// the surveyed buildings in 25 m cells (by their boxes), for the woods' understory to keep out of yards
+let buildingCells = null;
+
+function nearBuildings(cx, cz) {
+  if (!buildingCells) {
+    buildingCells = new Map();
+    for (const b of REAL_BUILDINGS) {
+      for (let i = Math.floor((b.minX - 25) / 25); i <= Math.floor((b.maxX + 25) / 25); i++) {
+        for (let j = Math.floor((b.minZ - 25) / 25); j <= Math.floor((b.maxZ + 25) / 25); j++) {
+          const k = i + ',' + j;
+          if (!buildingCells.has(k)) buildingCells.set(k, []);
+          buildingCells.get(k).push(b);
+        }
+      }
+    }
+  }
+  return buildingCells.get(cx + ',' + cz) || [];
+}
+
+// Lamp: the floor of the woods: under each tree of a wood (yards.js woodsTrees kind 0, and the canopy's own woods
+// away from buildings, as the understory has them) a ragged patch of fallen leaves, dead wood and low brush 4 to 6 m
+// across, laid just over the lawn on the slope of the ground there, the patches running together under a wood so its floor is brown and
+// dark green rather than the mown lawn round the houses. [x, z, r, ...]; drawn within 220 m
+let woodsFloorTexture = null;
+function woodsFloor(list) {
+  if (!woodsFloorTexture) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // a ragged blob: overlapping blotches, densest in the middle, mostly the shaded dark greens of low brush and
+    // ground cover, with some of last year's leaves
+    for (let k = 0; k < 160; k++) {
+      const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * 46, r = 5 + rnd() * 14;
+      const v = rnd();
+      g.fillStyle = v < 0.7 ? `rgb(${44 + rnd() * 18},${60 + rnd() * 20},${28 + rnd() * 12})`
+        : v < 0.88 ? `rgb(${58 + rnd() * 16},${70 + rnd() * 16},${34 + rnd() * 10})` : `rgb(${84 + rnd() * 20},${72 + rnd() * 16},${48 + rnd() * 12})`;
+      g.beginPath();
+      g.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    woodsFloorTexture = new THREE.CanvasTexture(c);
+    woodsFloorTexture.colorSpace = THREE.SRGBColorSpace;
+  }
+  const n = list.length / 3;
+  const mat = new THREE.MeshStandardNodeMaterial({ map: woodsFloorTexture, alphaTest: 0.5, roughness: 1, metalness: 0 });
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, n);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), p = new THREE.Vector3(),
+    sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3(), tint = new THREE.Color();
+  // (kept off the sidewalk: a patch no wider than its distance in from the block's sidewalk ring allows)
+  const SIDEWALK = GEO.frame?.sidewalk || 4.6;
+  const inFromCurb = (x, z) => {
+    const b = blockAt(x, z);
+    if (!b) return 0;
+    let d = Infinity;
+    const P = b.poly;
+    for (let a = 0, c = P.length - 1; a < P.length; c = a++) {
+      const ax = P[c].x, az = P[c].z, ex = P[a].x - ax, ez = P[a].z - az, L = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L));
+      d = Math.min(d, Math.hypot(x - ax - t * ex, z - az - t * ez));
+    }
+    return d - SIDEWALK - 0.4;
+  };
+  let kept = 0;
+  for (let i = 0; i < n; i++) {
+    const x = list[i * 3], z = list[i * 3 + 1], r = list[i * 3 + 2];
+    const size = Math.min(8 + r * 4, 2 * inFromCurb(x, z));
+    if (size < 3) continue;
+    // the ground's slope there, from its heights a couple of metres either way
+    const hx = groundHeight(x + 2, z) - groundHeight(x - 2, z), hz = groundHeight(x, z + 2) - groundHeight(x, z - 2);
+    nrm.set(-hx / 4, 1, -hz / 4).normalize();
+    q.setFromUnitVectors(up, nrm).multiply(q2.setFromAxisAngle(up, r * 97));
+    mesh.setMatrixAt(kept, m4.compose(p.set(x, groundHeight(x, z) + LIFT.lawn + LIFT.over, z), q, sc.set(size, 1, size)));
+    mesh.setColorAt(kept++, tint.setScalar(0.8 + ((r * 31.7) % 1) * 0.3));
+  }
+  mesh.count = kept;
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.instanceColor.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.name = 'WoodsFloor';
+  mesh.receiveShadow = true;
+  mesh.userData.cullDistance = 220;
+  mesh.userData.fixedCount = true; // (fewer patches than it was made for: still cut into squares and culled, scene-culling.js)
+  mesh.userData.terrain = 'set';
+  log(`[trees] woods floor: ${kept} patches (${n - kept} by a sidewalk left out)`);
+  return mesh;
+}
 
 // Instanced street furniture, traffic signals, trees and nearby light pools.
 
@@ -95,12 +187,13 @@ function createTrafficSignalLensMaterial(isAvenueHead, clock) {
 // Pedestrian signal for crossing alongside the avenue: WALK, then a flashing hand until the avenue's amber, then a
 // steady hand
 function createWalkSignalMaterial(clock) {
-  const { cycle, avenueAmber, walk } = SIGNAL_TIMING;
+  const { cycle, leftAmber, avenueAmber, walk } = SIGNAL_TIMING;
   const mat = new THREE.MeshBasicNodeMaterial();
   mat.colorNode = Fn(() => {
-    const t = mod(clock, cycle);
-    const isWalk = float(1.0).sub(step(walk, t));
-    const isFlashing = step(walk, t).mul(float(1.0).sub(step(avenueAmber, t)));
+    // (Lamp: from the end of the avenue's lead left turns, when its through traffic gets the green)
+    const t = mod(clock, cycle).sub(leftAmber);
+    const isWalk = step(0, t).mul(float(1.0).sub(step(walk, t)));
+    const isFlashing = step(walk, t).mul(float(1.0).sub(step(avenueAmber - leftAmber, t)));
     const handLit = float(1.0).sub(isFlashing.mul(step(0.5, fract(t))));
     const hand = mix(color(0x14181e), color(0xff5518), handLit);
     return mix(hand, color(0xf4f9ff), isWalk);
@@ -108,7 +201,7 @@ function createWalkSignalMaterial(clock) {
   return mat;
 }
 
-function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStructure = null, draftedYard = []) {
+function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStructure = null, draftedYard = [], keepOut = []) {
   const group = new THREE.Group();
   group.name = 'StreetDetails';
 
@@ -179,6 +272,18 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     new THREE.CylinderGeometry(0.14, 0.07, 0.16, 10).translate(0, 3.62, 0)
   ]);
   const pedGlobeGeo = new THREE.SphereGeometry(0.23, 8, 6).translate(0, 3.84, 0);
+  // Ann Arbor's downtown ornamental streetlight: a black fluted post about 4.5 m tall with a scrolled crossarm and two
+  // white globes, along Main, Liberty, Washington, Fourth and Fifth (GEO.streetlights kind 2)
+  const ornatePostGeo = mergeGeometries([
+    new THREE.CylinderGeometry(0.13, 0.19, 0.95, 10).translate(0, 0.475, 0),
+    new THREE.CylinderGeometry(0.07, 0.095, 3.2, 10).translate(0, 2.55, 0),
+    new THREE.CylinderGeometry(0.12, 0.07, 0.18, 10).translate(0, 4.2, 0),
+    new THREE.CylinderGeometry(0.035, 0.035, 1.02, 6).rotateZ(Math.PI / 2).translate(0, 4.32, 0),
+    ...[-0.48, 0.48].map((ax) => new THREE.CylinderGeometry(0.1, 0.05, 0.14, 8).translate(ax, 4.42, 0)),
+    new THREE.ConeGeometry(0.05, 0.3, 6).translate(0, 4.68, 0)
+  ]);
+  const ornateGlobeGeo = mergeGeometries([-0.48, 0.48].map((ax) => new THREE.SphereGeometry(0.21, 10, 8).translate(ax, 4.68, 0)));
+  const ornateMetalMat = new THREE.MeshStandardNodeMaterial({ color: 0x1c1e20, roughness: 0.5, metalness: 0.55 });
 
   // =========================================================================
   // 1. NYC CANTILEVERED TRAFFIC SIGNALS, STREET BLADES & WALK SIGNALS
@@ -194,6 +299,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   const signalIntersections = [];
   const lampHeadMatrices = [];
   const pedPostMatrices = [];
+  const ornateMatrices = [];
   const cobraLampSites = [];
   const streetPointSites = [];
   // Only nearby poles can conflict, even with street furniture across the whole island.
@@ -215,6 +321,8 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     pole?.parts.push(list, list.length);
     list.push(dummy.matrix.clone());
   };
+  // (a post-top light's globe: its list and its place in it, for it to go dark in a blackout, below)
+  const globeOf = (list) => [list, list.length - 1];
 
   const plazaRects = pavedPlazaRects || [];
   const inPlaza = (x, z, m = 1.0) =>
@@ -363,17 +471,32 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   const realLights = GEO.streetlights || [];
   const lightPools = [];
   for (let i = 0; i < realLights.length; i += 4) {
-    const lx = realLights[i], lz = realLights[i + 1], post = realLights[i + 2] === 1;
+    const lx = realLights[i], lz = realLights[i + 1], post = realLights[i + 2] === 1, ornate = realLights[i + 2] === 2;
     const a = realLights[i + 3] * Math.PI / 180, outX = Math.cos(a), outZ = Math.sin(a);
     if (!isClearOfPoles(lx, lz, 1.2)) continue;
+    // (Lamp) none over a bridge's open span, where the ground it's set on is the road or the tracks under the deck
+    // (E Stadium Blvd's lights stood between the rails under it): the bridge's own lamps light its deck (river.js)
+    if (deckTop(lx, lz) - groundHeight(lx, lz) > 2) continue;
     addPole(lx, lz, 0.4);
+    if (ornate) {
+      // the crossarm along the curb, the globes either side of the post
+      dummy.position.set(lx, 0.18, lz);
+      dummy.rotation.set(0, Math.atan2(-outZ, outX) + Math.PI / 2, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      own(ornateMatrices);
+      dummy.rotation.set(0, 0, 0);
+      streetPointSites.push({ x: lx, y: 4.7, z: lz, color: 0xffe0aa, intensity: 34, dist: 16.0, globe: globeOf(ornateMatrices) });
+      lightPools.push(lx, lz, 11);
+      continue;
+    }
     if (post) {
       dummy.position.set(lx, 0.18, lz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       own(pedPostMatrices);
-      streetPointSites.push({ x: lx, y: 4.02, z: lz, color: 0xffe0aa, intensity: 28, dist: 14.0 });
+      streetPointSites.push({ x: lx, y: 4.02, z: lz, color: 0xffe0aa, intensity: 28, dist: 14.0, globe: globeOf(pedPostMatrices) });
       lightPools.push(lx, lz, 9);
       continue;
     }
@@ -519,6 +642,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
           dummy.updateMatrix();
           own(pedPostMatrices);
           streetPointSites.push({
+            globe: globeOf(pedPostMatrices),
             x: px,
             y: 4.02,
             z: pz,
@@ -550,6 +674,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
           dummy.updateMatrix();
           own(pedPostMatrices);
           streetPointSites.push({
+            globe: globeOf(pedPostMatrices),
             x: px,
             y: 4.02,
             z: pz,
@@ -589,7 +714,13 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   addMatrixArrayInstanced(walkHousingGeo, signalHousingMat, walkBoxMatrices, false);
   addMatrixArrayInstanced(walkPanelGeo, walkSignalGlow, walkBoxMatrices, false);
   addMatrixArrayInstanced(lampHousingGeo, poleMetalMat, lampHeadMatrices, false);
-  addMatrixArrayInstanced(lampLensGeo, lampBulbGlow, lampHeadMatrices, false);
+  // (each lens its own colour, white, so one whose line's come down goes dark with its light: blackout, below)
+  const lampLensMesh = addMatrixArrayInstanced(lampLensGeo, lampBulbGlow, lampHeadMatrices, false);
+  if (lampLensMesh) {
+    const white = new THREE.Color(1, 1, 1);
+    for (let i = 0; i < lampHeadMatrices.length; i++) lampLensMesh.setColorAt(i, white);
+    lampLensMesh.instanceColor.needsUpdate = true;
+  }
   const pedPosts = addMatrixArrayInstanced(pedLampPostGeo, poleMetalMat, pedPostMatrices);
   // ~28k posts: they cast as 4-sided base + shaft (16 triangles instead of 120; scene-culling.js shadow stand-ins)
   if (pedPosts) {
@@ -598,7 +729,17 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       new THREE.CylinderGeometry(0.072, 0.094, 2.85, 4, 1, true).translate(0, 2.275, 0)
     ]);
   }
-  addMatrixArrayInstanced(pedGlobeGeo, pedGlobeGlow, pedPostMatrices, false);
+  // (the globes each their own colour too, white, to go dark in a blackout as the lenses do)
+  const globeMeshes = new Map();
+  globeMeshes.set(pedPostMatrices, addMatrixArrayInstanced(pedGlobeGeo, pedGlobeGlow, pedPostMatrices, false));
+  addMatrixArrayInstanced(ornatePostGeo, ornateMetalMat, ornateMatrices);
+  globeMeshes.set(ornateMatrices, addMatrixArrayInstanced(ornateGlobeGeo, pedGlobeGlow, ornateMatrices, false));
+  for (const [list, mesh] of globeMeshes) {
+    if (!mesh) continue;
+    const white = new THREE.Color(1, 1, 1);
+    for (let i = 0; i < list.length; i++) mesh.setColorAt(i, white);
+    mesh.instanceColor.needsUpdate = true;
+  }
 
   // (New York's golden-hour 'canyon' sun shafts: none in Ann Arbor, whose downtown has no tower canyons)
 
@@ -780,7 +921,8 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     addFootprint(x, z, 1.5, 2.2);
     streetPointSites.push({ x, y: 2.15, z, color: 0xffdf9e, intensity: 28, dist: 9.5 });
   }
-  for (const part of createFoodCartParts()) {
+  // (none in Ann Arbor: the carts' parts made only where there are carts)
+  if (cartMatrices.length) for (const part of createFoodCartParts()) {
     addMatrixArrayInstanced(part.geometry, part.material, cartMatrices, part.castShadow);
   }
 
@@ -915,6 +1057,9 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   for (let i = 0; i < AM.length; i += 4) {
     const x = AM[i], z = AM[i + 1], kind = FURN_KINDS[AM[i + 2]];
     if (!kind || !blockAt(x, z)) continue; // a point in a street is a slip of the map
+    // (Lamp: nor one under a field's bleachers (bleachers.js `keepOut`), where the map's bench or table is the stand's
+    // own seating: Allmendinger Park's ball field)
+    if (keepOut.some((b) => x > b.minX - 2.5 && x < b.maxX + 2.5 && z > b.minZ - 2.5 && z < b.maxZ + 2.5)) continue;
     // one whose way the map doesn't say (OpenStreetMap's, yaw 9): on a sidewalk it faces the street, in a park as it falls
     let yaw = AM[i + 3];
     if (yaw === 9) yaw = isOnCurbIsland(x, z, 0) ? Math.PI / 2 - towardStreet(x, z) : (Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) * Math.PI * 2;
@@ -1136,10 +1281,8 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
     g.computeVertexNormals();
-    const courtMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
-    courtMat.polygonOffset = true;
-    courtMat.polygonOffsetFactor = -2;
-    courtMat.polygonOffsetUnits = -4;
+    // over the lawn, the more so the flatter it's seen, so the grass doesn't flicker through the courts far off
+    const courtMat = drawOver(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 }));
     const courts = new THREE.Mesh(g, courtMat);
     courts.name = 'ParkCourts';
     courts.receiveShadow = true;
@@ -1404,8 +1547,110 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   const treeField = createTreeField(scene, keptTrees, colliders,
     { stream: TIER.stream, at: TIER.stream ? groundStreamCenter() : null });
   group.add(treeField.group);
+  // (on a phone the streamed field keeps its trees packed: the parks' sites, about 370,000 of them and 40 MB as
+  // objects, are let go now; a live change to this module there plants the parks' trees again only on a reload)
+  if (TIER.name === 'phone' && TIER.stream && parkTreeSites) parkTreeSites.length = 0;
   // the drafted houses' shrubs and hedges, in the trees' own leaves
   if (draftedYard.length) group.add(createShrubs(treeField, yardLeaves(draftedYard)));
+  // Lamp: the understory of the mapped woods (OpenStreetMap's woods, yards.js woodsTrees kind 0): a bush or a clump of
+  // saplings beside three in four of their trees, drawn only within 160 m, so a wood reads as a thicket from its road
+  if (TIER.name !== 'phone') {
+    const W = woodsTrees(), bushes = [], floor = [];
+    const greens = [0x3d5c2a, 0x4a6a30, 0x557236, 0x3a5528, 0x5e7a3a];
+    // (Lamp: a wood's tree has its brush: a bush or a clump of saplings, and a second, smaller one round it from the
+    // first in most, and the floor of leaves and brush under it, not the mown lawn: woodsFloor below)
+    const brush = (x0, z0, r, second) => {
+      for (let k = 0; k < (second ? 2 : 1); k++) {
+        const a = r * 40 + k * 2.4, d = 1.6 + ((r * 7.3 + k * 0.37) % 1) * 2.6, x = x0 + Math.cos(a) * d, z = z0 + Math.sin(a) * d;
+        const rad = (1.3 + ((r * 13.1 + k * 0.53) % 1) * 1.4) * (k ? 0.8 : 1);
+        bushes.push({ x, y: groundHeight(x, z) + 0.13, z, yaw: a, w: rad * 2.2, h: rad * 1.4, len: rad * 1.9,
+          color: new THREE.Color(greens[Math.floor(r * 50 + k) % greens.length]) });
+      }
+    };
+    for (let i = 0; i < W.length; i += 3) {
+      if (W[i + 2] !== 0) continue;
+      const x0 = W[i], z0 = W[i + 1];
+      const r = Math.abs(Math.sin(x0 * 12.9898 + z0 * 78.233) * 43758.5453) % 1;
+      floor.push(x0, z0, r);
+      if (r > 0.85) continue;
+      brush(x0, z0, r, r < 0.6);
+    }
+    // and the canopy's trees in the city's nature areas (the Arb, Bird Hills, the Barton, Furstenberg and Dolph nature
+    // areas...), parks left wild that the woods map doesn't cover, a bush beside half of them
+    const WILD = /arboretum|nature|woods|preserve|natural/i;
+    for (const t of keptTrees) {
+      if (!t.likeStreet) continue;
+      const blk = blockAt(t.x, t.z);
+      if (!blk?.parkName || !WILD.test(blk.parkName)) continue;
+      const r = Math.abs(Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453) % 1;
+      if (r > 0.5) continue;
+      const a = r * 40, d = 1.6 + (r * 7.3 % 1) * 2.6, x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
+      const rad = 1.3 + (r * 13.1 % 1) * 1.4;
+      bushes.push({ x, y: groundHeight(x, z) + 0.13, z, yaw: a, w: rad * 2.2, h: rad * 1.4, len: rad * 1.9,
+        color: new THREE.Color(greens[Math.floor(r * 50) % greens.length]) });
+    }
+    // (Lamp: and the canopy's own woods on private land and in parks: a canopy tree (yards.js woodsTrees kind 1 or 2)
+    // with three or more others within 10 m, in a run of unbroken canopy, and no building within 15 m, is in a wooded
+    // lot or a park's woods left to grow up in brush (Earhart, Washtenaw and Eisenhower's wooded edges, Gallup's
+    // riverbank), not a yard's or a lawn's tree: a bush beside half of them. (The fill is about 7.5 m apart but not on a
+    // grid: in full canopy a tree has two or three others within 8 m, three to five within 10; the houses' yards, under
+    // the old streets' canopy, are kept by the distance to a building.) Where the city's canopy map leaves a real wood
+    // out (most of Washtenaw's and Eisenhower's edges have a tree or two to 1,000 m²), there's nothing to put one by)
+    const fill = [], FC = 10, fillCells = new Map();
+    for (let i = 0; i < W.length; i += 3) {
+      if (W[i + 2] === 0) continue;
+      const t = { x: W[i], z: W[i + 1] }, k = Math.floor(t.x / FC) + ',' + Math.floor(t.z / FC);
+      fill.push(t);
+      if (!fillCells.has(k)) fillCells.set(k, []);
+      fillCells.get(k).push(t);
+    }
+    const BC = 25, houseCells = new Set();
+    for (const b of REAL_BUILDINGS) {
+      for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) houseCells.add((Math.floor(b.cx / BC) + a) + ',' + (Math.floor(b.cz / BC) + c));
+    }
+    const nearBuilding = (x, z) => {
+      if (!houseCells.has(Math.floor(x / BC) + ',' + Math.floor(z / BC))) return false;
+      const cx = Math.floor(x / BC), cz = Math.floor(z / BC);
+      for (const b of nearBuildings(cx, cz)) {
+        if (x > b.minX - 15 && x < b.maxX + 15 && z > b.minZ - 15 && z < b.maxZ + 15) return true;
+      }
+      return false;
+    };
+    let wildLots = 0;
+    for (const t of fill) {
+      const r = Math.abs(Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453) % 1;
+      let n = 0;
+      const cx = Math.floor(t.x / FC), cz = Math.floor(t.z / FC);
+      for (let a = -1; a <= 1 && n < 3; a++) for (let c = -1; c <= 1 && n < 3; c++) {
+        for (const o of fillCells.get((cx + a) + ',' + (cz + c)) || []) if (o !== t && (o.x - t.x) ** 2 + (o.z - t.z) ** 2 < 100 && ++n >= 3) break;
+      }
+      if (n < 3 || nearBuilding(t.x, t.z)) continue;
+      floor.push(t.x, t.z, r);
+      if (r > 0.85) continue;
+      brush(t.x, t.z, r, r < 0.5);
+      wildLots++;
+    }
+    // (Lamp: none on the Border to Border Trail: a bush whose spread reaches within 0.4 m of its tread's edge is left
+    // out, as the trees beside it are stepped off it above)
+    let offPath = 0;
+    keepWhere(bushes, (b) => {
+      const reach = Math.max(b.w, b.len) / 2;
+      const n = b2bNearest(b.x, b.z, reach + B2B_TREAD + 2, true);
+      if (!n || n.d >= (n.way.width || B2B_TREAD) / 2 + reach + 0.4) return true;
+      offPath++;
+      return false;
+    });
+    if (offPath) log(`[trees] understory: ${offPath} bushes kept off the Border to Border Trail`);
+    log(`[trees] understory: ${bushes.length} bushes, ${wildLots} of them in the canopy's own woods away from buildings`);
+    if (bushes.length) {
+      const under = createShrubs(treeField, { bushes });
+      under.name = 'WoodsUnderstory';
+      under.traverse((o) => { if (o.isInstancedMesh) { o.userData.cullDistance = 160; o.castShadow = false; } });
+      group.add(under);
+      console.info(`[streetDetails] ${bushes.length} bushes under the woods`);
+    }
+    if (floor.length) group.add(woodsFloor(floor));
+  }
   sidewalkTreePositions = sidewalkTreePositions.filter((t) => treeField.sites.has(t));
   console.info(`[streetDetails] ${treeField.stats.trees} trees (${sidewalkTreePositions.length} street trees)`);
 
@@ -1514,7 +1759,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   const cobraCells = indexLights(cobraLampSites);
   const pointCells = indexLights(streetPointSites);
 
-  function nearbyLights(cells, camera, range, active) {
+  function nearbyLights(cells, camera, range, active, now = performance.now() / 1000) {
     const { x: cx, z: cz } = camera.position;
     const cy = camera.position.y - groundHeight(cx, cz); // Lamp: above the ground
     const me = camera.matrixWorld.elements;
@@ -1524,6 +1769,9 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       for (let iz = Math.floor((cz - range) / LIGHT_CELL); iz <= Math.floor((cz + range) / LIGHT_CELL); iz++) {
         for (const s of cells.get(ix + ',' + iz) || []) {
           if (s.out) continue; // its pole was knocked over
+          // its line down (blackout): flickering, then dark a while
+          s._dim = s.dark ? darkLevel(s, darkClock) : 1;
+          if (s._dim <= 0) continue;
           const dx = s.x - cx, dz = s.z - cz;
           const d2 = dx * dx + dz * dz + cy * cy;
           if (d2 > range * range) continue;
@@ -1547,8 +1795,121 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     return t * t * (3 - 2 * t);
   }
 
+  // Blackouts: a utility pole knocked down (utility-poles.js) takes the power off the streetlights along its lines and
+  // a pole or two on: each flickers for a fraction of a second as the lines go, then is dark, its lens and the pool of
+  // light under it with it, for 15 to 30 s before it comes back on. `lines`: [ax, az, bx, bz, ...] the wires' spans
+  // (as far as the far side of a wide avenue's lights from the poles along its curb)
+  const DARK_REACH = 18;
+  // the blackouts' own clock, run by the game's frames (update's `dt`), so a pause or a slow frame holds the flicker
+  let darkClock = 0;
+  const darkened = [];
+  const cobraLens = lampLensMesh && cobraLampSites.length === lampHeadMatrices.length;
+  // how lit a site in a blackout is now: 0 dark, 1 on, between while it flickers
+  function darkLevel(s, now) {
+    const d = s.dark, e = now - d.at;
+    if (e < 0) return 1;
+    if (e < d.flick) {
+      // stutters out: on and off, mostly off by the end
+      const f = Math.sin(e * 61 + d.seed) + Math.sin(e * 23.7 + d.seed * 2.3);
+      return f > (e / d.flick) * 1.6 - 0.4 ? 0.35 + 0.65 * Math.abs(Math.sin(e * 140 + d.seed)) : 0;
+    }
+    if (e < d.flick + d.off) return 0;
+    // back on: a stutter, then steady
+    const b = e - d.flick - d.off;
+    return b < 0.25 ? (Math.sin(b * 90 + d.seed) > 0 ? 0.6 : 0) : 1;
+  }
+  const lensColor = new THREE.Color(), zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  // a pool of light under two lights or more goes dark while any of them is, and comes back as it was (`poolBase`,
+  // taken as it first goes) once none is; one under a light knocked over (lightsOut) stays dark
+  const poolDark = new Map(), poolBase = new Map(), poolOut = new Set();
+  const setInst = (mesh, i, mat, col) => {
+    while (mesh.userData.movedTo?.[i]) [mesh, i] = mesh.userData.movedTo[i];
+    if (mat) { mesh.setMatrixAt(i, mat); mesh.instanceMatrix.needsUpdate = true; }
+    if (col && mesh.instanceColor) { mesh.setColorAt(i, col); mesh.instanceColor.needsUpdate = true; }
+  };
+  const getInst = (mesh, i, out) => {
+    while (mesh.userData.movedTo?.[i]) [mesh, i] = mesh.userData.movedTo[i];
+    return mesh.getMatrixAt(i, out);
+  };
+  // shows a site in a blackout as lit `level`: its lens dimmed and its pool of light gone while it's dark
+  function showDark(s, level) {
+    const lit = level > 0.3;
+    if (s.dark.shown === lit) return;
+    s.dark.shown = lit;
+    if (s.lens != null) setInst(lampLensMesh, s.lens, null, lensColor.setScalar(lit ? 1 : 0.16));
+    const globe = s.globe && globeMeshes.get(s.globe[0]);
+    if (globe) setInst(globe, s.globe[1], null, lensColor.setScalar(lit ? 1 : 0.16));
+    for (const k of s.dark.pools) {
+      const was = poolDark.get(k) || 0;
+      if (!lit) {
+        if (!was && !poolOut.has(k)) {
+          if (!poolBase.has(k)) poolBase.set(k, getInst(poolMesh, k, new THREE.Matrix4()) ?? null);
+          setInst(poolMesh, k, zeroM, null);
+        }
+        poolDark.set(k, was + 1);
+      } else if (was) {
+        poolDark.set(k, was - 1);
+        if (was === 1 && !poolOut.has(k) && poolBase.get(k)) setInst(poolMesh, k, poolBase.get(k), null);
+      }
+    }
+  }
+  // (`from`: where the pole went down, the lights nearest it going first)
+  function blackout(lines, from = null) {
+    if (!lines?.length) return 0;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < lines.length; i += 2) {
+      x0 = Math.min(x0, lines[i]); x1 = Math.max(x1, lines[i]); z0 = Math.min(z0, lines[i + 1]); z1 = Math.max(z1, lines[i + 1]);
+    }
+    const near = (x, z) => {
+      for (let i = 0; i < lines.length; i += 4) {
+        const ax = lines[i], az = lines[i + 1], ex = lines[i + 2] - ax, ez = lines[i + 3] - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+        if (Math.hypot(x - ax - ex * t, z - az - ez * t) < DARK_REACH) return true;
+      }
+      return false;
+    };
+    const now = darkClock;
+    let n = 0;
+    for (const [cells, cobra] of [[cobraCells, true], [pointCells, false]]) {
+      for (let ix = Math.floor((x0 - DARK_REACH) / LIGHT_CELL); ix <= Math.floor((x1 + DARK_REACH) / LIGHT_CELL); ix++) {
+        for (let iz = Math.floor((z0 - DARK_REACH) / LIGHT_CELL); iz <= Math.floor((z1 + DARK_REACH) / LIGHT_CELL); iz++) {
+          for (const s of cells.get(ix + ',' + iz) || []) {
+            if (s.out || !near(s.x, s.z)) continue;
+            if (cobra && cobraLens && s.lens == null) s.lens = cobraLampSites.indexOf(s);
+            const pools = [];
+            for (let k = 0; poolMesh && k < lightPools.length; k += 3) {
+              if (Math.hypot(lightPools[k] - s.x, lightPools[k + 1] - s.z) > 4.5) continue;
+              pools.push(k / 3);
+            }
+            if (s.dark) showDark(s, 1);
+            // (the nearer the pole, the sooner it goes: down the line from it at about 250 m/s)
+            const far = from ? Math.hypot(s.x - from.x, s.z - from.z) : 0;
+            s.dark = { at: now + far / 250 + Math.random() * 0.05, flick: 0.2 + Math.random() * 0.4, off: 15 + Math.random() * 15, seed: Math.random() * 10, pools, shown: true };
+            if (!darkened.includes(s)) darkened.push(s);
+            n++;
+          }
+        }
+      }
+    }
+    return n;
+  }
+  function updateDark() {
+    const now = darkClock;
+    // (by day the lamps are off anyway: their lenses and pools left as they are, the blackout running on unseen)
+    const day = (cityUniforms.uInteriorGlow.value - 0.36) * 1.15 <= 0.001;
+    for (let i = darkened.length - 1; i >= 0; i--) {
+      const s = darkened[i];
+      if (s.out) { showDark(s, 0); s.dark = null; darkened.splice(i, 1); continue; }
+      const level = darkLevel(s, now);
+      showDark(s, day ? 1 : level);
+      if (now - s.dark.at > s.dark.flick + s.dark.off + 0.3) { showDark(s, 1); s.dark = null; darkened.splice(i, 1); }
+    }
+  }
+
   // `camera2`: the second player's in split screen, whose trees are planted and detailed from where they are too
-  function update(camera, camera2 = null) {
+  function update(camera, camera2 = null, dt = 1 / 60) {
+    darkClock += dt;
+    if (darkened.length) updateDark();
     if (!camera) return;
     treeField.update(camera.position, camera2?.position ?? null);
     // without the clustered lighting main.js takes every small light out of the scene: nothing left to place
@@ -1582,7 +1943,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       spot.position.set(s.x, s.g + s.y, s.z);
       spot.target.position.set(s.tx, s.g, s.tz);
       spot.target.updateMatrixWorld();
-      spot.intensity = 88.0 * lampScale * fade;
+      spot.intensity = 88.0 * lampScale * fade * s._dim;
     }
     for (let i = spotUsed; i < STREETLIGHT_SPOT_POOL; i++) {
       streetlightSpotPool[i].intensity = 0;
@@ -1603,7 +1964,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       s.g ??= groundHeight(s.x, s.z);
       pt.position.set(s.x, s.g + s.y, s.z);
       pt.distance = s.dist;
-      pt.intensity = s.intensity * lampScale * fade;
+      pt.intensity = s.intensity * lampScale * fade * s._dim;
     }
     for (let i = ptUsed; i < STREET_POINT_POOL; i++) {
       streetPointPool[i].intensity = 0;
@@ -1629,6 +1990,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     }
     for (let k = 0; poolMesh && k < lightPools.length; k += 3) {
       if (Math.hypot(lightPools[k] - p.x, lightPools[k + 1] - p.z) > 4.5) continue;
+      poolOut.add(k / 3); // (not lit again as a blackout ends)
       let mesh = poolMesh, i = k / 3;
       while (mesh.userData.movedTo?.[i]) [mesh, i] = mesh.userData.movedTo[i];
       mesh.setMatrixAt(i, pm0);
@@ -1665,20 +2027,26 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   // and trash cans and park benches are thrown, tumbling, by a car that hits them
   if (furnMeshes.trash) furnSites.trash.forEach((t, i) => obstacles.push({ x: t.x, z: t.z, r: 0.3, kind: 'trash', height: 0.9, parts: [furnMeshes.trash, i] }));
   if (furnMeshes.bench) furnSites.bench.forEach((b, i) => obstacles.push({ x: b.x, z: b.z, yaw: b.yaw, r: 0.6, kind: 'bench', height: 0.8, parts: [furnMeshes.bench, i] }));
-  // picnic tables are shoved over like the cafes' and recycling carts thrown like trash cans; the rest stand fast:
-  // a shelter's four posts, a flagpole, a grill or a drinking fountain on its post, a mailbox bolted down, a bike rack
+  // picnic tables are shoved over like the cafes' and recycling carts and mailboxes thrown like trash cans; a flagpole,
+  // a drinking fountain and a bike rack tip over, a grill's thrown off its post, and a shelter whose post is hit sags
+  // over (its four posts as one: `together`)
+  if (furnMeshes.mailbox) furnSites.mailbox.forEach((t, i) => obstacles.push({ x: t.x, z: t.z, r: 0.3, kind: 'mailbox', height: 1.3, parts: [furnMeshes.mailbox, i] }));
   if (furnMeshes.table) furnSites.table.forEach((t, i) => obstacles.push({ x: t.x, z: t.z, yaw: t.yaw, r: 0.8, kind: 'picnic', height: 0.8, parts: [furnMeshes.table, i] }));
   if (furnMeshes.recycling) furnSites.recycling.forEach((t, i) => obstacles.push({ x: t.x, z: t.z, r: 0.35, kind: 'cart', height: 1, parts: [furnMeshes.recycling, i] }));
-  for (const t of furnSites.shelter) {
-    const c = Math.cos(t.yaw), sn = Math.sin(t.yaw);
+  furnSites.shelter.forEach((t, i) => {
+    const c = Math.cos(t.yaw), sn = Math.sin(t.yaw), together = [];
     for (const [lx, lz] of [[-3, -2.4], [3, -2.4], [-3, 2.4], [3, 2.4]]) {
-      obstacles.push({ x: t.x + lx * c + lz * sn, z: t.z - lx * sn + lz * c, r: 0.12, kind: 'post', height: 2.6, fixed: true });
+      const o = { x: t.x + lx * c + lz * sn, z: t.z - lx * sn + lz * c, r: 0.12, kind: 'shelter', height: 3.5, together };
+      if (furnMeshes.shelter) o.parts = [furnMeshes.shelter, i]; else o.fixed = true;
+      together.push(o);
+      obstacles.push(o);
     }
+  });
+  for (const [kind, r, height] of [['flagpole', 0.1, 9], ['grill', 0.25, 1.1], ['fountain', 0.25, 1], ['rack', 0.4, 0.8]]) {
+    furnSites[kind].forEach((t, i) => obstacles.push({ x: t.x, z: t.z, r, kind, height,
+      ...(furnMeshes[kind] ? { parts: [furnMeshes[kind], i] } : { fixed: true }) }));
   }
-  for (const [kind, r, height] of [['flagpole', 0.1, 9], ['grill', 0.25, 1.1], ['fountain', 0.25, 1], ['mailbox', 0.3, 1.3], ['rack', 0.4, 0.8]]) {
-    for (const t of furnSites[kind]) obstacles.push({ x: t.x, z: t.z, r, kind, height, fixed: true });
-  }
-  return { group, footprints, signalClock, signalIntersections, audioSignals, treeField, obstacles, update, canopy };
+  return { group, footprints, signalClock, signalIntersections, audioSignals, treeField, obstacles, update, canopy, blackout };
 }
 
 export { buildStreetDetails, createTrafficSignalLensMaterial };

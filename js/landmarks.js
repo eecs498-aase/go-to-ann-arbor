@@ -6,9 +6,9 @@ import { buildMoreLandmarks } from './more-landmarks.js';
 import { buildDiagM } from './diag-m.js';
 import { buildGraffitiAlley } from './graffiti-alley.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
-import { STADIUM, N, radiiAt, setWallTops, FIELD_Y, WALL_TOP, SEAT_TOP, RIM_Y, WALL_Y, AISLE_IN, CONCOURSE } from './stadium-shape.js';
+import { STADIUM, N, radiiAt, bowlSurface, wallTopAt, FIELD_Y, WALL_TOP, SEAT_TOP, RIM_Y, WALL_Y, AISLE_IN, CONCOURSE } from './stadium-shape.js';
 import { mergeStatic, splitByCell } from './merge-static.js';
-import { TIER } from './device-tier.js';
+import { TIER, phoneCanvas } from './device-tier.js';
 
 // Ann Arbor's landmarks are the city's own surveyed buildings (Burton Tower, Hill Auditorium, the Union...), drawn by
 // buildings.js. What the survey can't give is Michigan Stadium, "the Big House": a bowl dug into the ground, its stands
@@ -26,7 +26,8 @@ function buildBigHouse(group, colliders) {
   const ROWS = 72, AISLE_EVERY = 6;
   const pos = [], col = [];
   const C = (hex) => new THREE.Color(hex); // already linear: three converts a hex color as it's set
-  const bench = C(0xb9bdc2), riser = C(0x6d727a), aisle = C(0xd2cdc2), concrete = C(0xa6a39b), blue = C(0x00274c),
+  // the bench rows read slate blue from across the bowl (blue-painted benches over gray concrete risers)
+  const bench = C(0x7d8da6), riser = C(0x56606e), aisle = C(0xd2cdc2), concrete = C(0xa6a39b), blue = C(0x00274c),
     maize = C(0xffcb05), brick = C(0x8a4d37), stone = C(0xcfc6b4), turfDark = C(0x2f6b2c);
   const quad = (a, b, c, d, color) => {
     pos.push(...a, ...b, ...c, ...a, ...c, ...d);
@@ -37,29 +38,16 @@ function buildBigHouse(group, colliders) {
     const a = (k / N) * Math.PI * 2;
     return [cx + Math.cos(a) * r, G + y, cz + Math.sin(a) * r];
   };
-  // the outer wall stands at least a parapet's height over the ground outside it, where the hill rises above the
-  // lowest of it (the north end, up the slope from Main St)
-  const wallTop = [];
-  for (let k = 0; k <= N; k++) {
-    const a = (k / N) * Math.PI * 2, r = radiiAt(a)[1] + 4;
-    wallTop.push(Math.max(WALL_Y, groundHeight(cx + Math.cos(a) * r, cz + Math.sin(a) * r) - G + 1.6));
-  }
-  // smoothed round the ring (the ground's bumps would make it a sawtooth)
-  const raw = wallTop.slice(0, N);
-  for (let k = 0; k <= N; k++) {
-    let sum = 0;
-    for (let d = -8; d <= 8; d++) sum += raw[(k + d + N) % N];
-    wallTop[k] = Math.max(WALL_Y, sum / 17);
-  }
-  // the parapet walked and driven on (carSurface) is this stone's top
-  setWallTops(wallTop);
+  // Lamp: the outer wall is a low stone curb, a car's to hop: 0.4 m over the concourse, which rises to meet the apron
+  // outside where the hill stands higher (terrain.js digBowl works it out: stadium-shape.js wallTopAt)
+  const wallTop = Array.from({ length: N + 1 }, (_, k) => wallTopAt((k / N) * Math.PI * 2));
   for (let k = 0; k < N; k++) {
     const k1 = k + 1, wy0 = wallTop[k], wy1 = wallTop[k1];
     const [i0, o0] = radiiAt((k / N) * Math.PI * 2), [i1, o1] = radiiAt((k1 / N) * Math.PI * 2);
     const isAisle = k % AISLE_EVERY === 0;
-    // the field wall: blue padding with a maize line along its top
-    quad(at(k, i0, FIELD_Y), at(k1, i1, FIELD_Y), at(k1, i1, WALL_TOP - 0.25), at(k, i0, WALL_TOP - 0.25), blue);
-    quad(at(k, i0, WALL_TOP - 0.25), at(k1, i1, WALL_TOP - 0.25), at(k1, i1, WALL_TOP), at(k, i0, WALL_TOP), maize);
+    // the field wall: red brick round the field under a concrete cap
+    quad(at(k, i0, FIELD_Y), at(k1, i1, FIELD_Y), at(k1, i1, WALL_TOP - 0.25), at(k, i0, WALL_TOP - 0.25), brick);
+    quad(at(k, i0, WALL_TOP - 0.25), at(k1, i1, WALL_TOP - 0.25), at(k1, i1, WALL_TOP), at(k, i0, WALL_TOP), concrete);
     // the walk around the field
     quad(at(k, i0, WALL_TOP), at(k1, i1, WALL_TOP), at(k1, i1 + AISLE_IN, WALL_TOP), at(k, i0 + AISLE_IN, WALL_TOP), concrete);
     // the rows: a riser and a tread each
@@ -69,14 +57,14 @@ function buildBigHouse(group, colliders) {
       const ya = WALL_TOP + (SEAT_TOP - WALL_TOP) * t0, yb = WALL_TOP + (SEAT_TOP - WALL_TOP) * t1;
       const ra0 = s0 + (e0 - s0) * t0, ra1 = s1 + (e1 - s1) * t0, rb0 = s0 + (e0 - s0) * t1, rb1 = s1 + (e1 - s1) * t1;
       quad(at(k, ra0, ya), at(k1, ra1, ya), at(k1, ra1, yb), at(k, ra0, yb), isAisle ? aisle : riser);
-      quad(at(k, ra0, yb), at(k1, ra1, yb), at(k1, rb1, yb), at(k, rb0, yb), isAisle ? aisle : (row % 2 ? bench : C(0xaeb3b8)));
+      quad(at(k, ra0, yb), at(k1, ra1, yb), at(k1, rb1, yb), at(k, rb0, yb), isAisle ? aisle : (row % 2 ? bench : C(0x74849d)));
     }
     // the halo: blue fascia with a maize stripe over the top row, then the concourse to the outer wall
     quad(at(k, e0, SEAT_TOP), at(k1, e1, SEAT_TOP), at(k1, e1, RIM_Y - 0.15), at(k, e0, RIM_Y - 0.15), blue);
     quad(at(k, e0, RIM_Y - 0.15), at(k1, e1, RIM_Y - 0.15), at(k1, e1, RIM_Y), at(k, e0, RIM_Y), maize);
-    quad(at(k, e0, RIM_Y), at(k1, e1, RIM_Y), at(k1, o1 - 0.6, RIM_Y), at(k, o0 - 0.6, RIM_Y), concrete);
-    // the outer wall: a stone parapet over brick, down to the ground (and a little under it, on a slope)
-    quad(at(k, o0 - 0.6, RIM_Y), at(k1, o1 - 0.6, RIM_Y), at(k1, o1 - 0.6, wy1), at(k, o0 - 0.6, wy0), brick);
+    quad(at(k, e0, RIM_Y), at(k1, e1, RIM_Y), at(k1, o1 - 0.6, wy1 - 0.4), at(k, o0 - 0.6, wy0 - 0.4), concrete);
+    // the outer wall: a stone curb over brick, down to the ground (and a little under it, on a slope)
+    quad(at(k, o0 - 0.6, wy0 - 0.4), at(k1, o1 - 0.6, wy1 - 0.4), at(k1, o1 - 0.6, wy1), at(k, o0 - 0.6, wy0), stone);
     quad(at(k, o0 - 0.6, wy0), at(k1, o1 - 0.6, wy1), at(k1, o1, wy1), at(k, o0, wy0), stone);
     quad(at(k, o0, wy0), at(k1, o1, wy1), at(k1, o1, wy1 - 0.7), at(k, o0, wy0 - 0.7), stone);
     quad(at(k, o0, wy0 - 0.7), at(k1, o1, wy1 - 0.7), at(k1, o1, -3), at(k, o0, -3), brick);
@@ -120,29 +108,31 @@ function buildBigHouse(group, colliders) {
     return m;
   };
   const W = 48.8, L = 91.4, EZ = 9.1; // 53⅓ yards wide, 100 yards and two end zones long
-  for (let i = 0; i < 20; i++) flat(W + 6, L / 20, i % 2 ? 0x3b8a35 : 0x347f30, 0.0, 0, -L / 2 + (i + 0.5) * (L / 20));
-  flat(W + 6, EZ + 3, 0x00274c, 0.01, 0, -(L / 2 + (EZ + 3) / 2));
-  flat(W + 6, EZ + 3, 0x00274c, 0.01, 0, L / 2 + (EZ + 3) / 2);
+  for (let i = 0; i < 20; i++) flat(W + 6, L / 20, i % 2 ? 0x356f2e : 0x2f672a, 0.0, 0, -L / 2 + (i + 0.5) * (L / 20));
+  // the end zones are turf, MICHIGAN across each in maize outlined in blue (below)
+  flat(W + 6, EZ + 3, 0x2f672a, 0.01, 0, -(L / 2 + (EZ + 3) / 2));
+  flat(W + 6, EZ + 3, 0x2f672a, 0.01, 0, L / 2 + (EZ + 3) / 2);
   for (let yd = 0; yd <= 100; yd += 5) flat(W, yd % 10 ? 0.12 : 0.22, 0xf2f2ee, 0.03, 0, -L / 2 + (yd / 100) * L);
   for (const sx of [-1, 1]) flat(0.2, L + EZ * 2, 0xf2f2ee, 0.03, sx * W / 2, 0);
   for (const sz of [-1, 1]) flat(W, 0.2, 0xf2f2ee, 0.03, 0, sz * (L / 2 + EZ));
   // hash marks
   for (let yd = 1; yd < 100; yd++) for (const hx of [-6.096, 6.096]) flat(0.6, 0.1, 0xf2f2ee, 0.03, hx, -L / 2 + (yd / 100) * L);
-  // MICHIGAN across each end zone in maize outlined in white, its tops toward the end line
+  // MICHIGAN across each end zone in maize outlined in Michigan blue, its tops toward the end line
   {
     const cv = document.createElement('canvas');
     cv.width = 2048; cv.height = 300;
     const g = cv.getContext('2d');
     g.font = 'bold 270px "Arial Black", "Helvetica Neue", Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineJoin = 'round'; g.lineWidth = 22; g.strokeStyle = '#ffffff';
+    g.lineJoin = 'round'; g.lineWidth = 30; g.strokeStyle = '#00274c';
     g.strokeText('MICHIGAN', 1024, 160, 1960);
     g.fillStyle = '#ffcb05';
     g.fillText('MICHIGAN', 1024, 160, 1960);
-    const tex = new THREE.CanvasTexture(cv);
+    const tex = new THREE.CanvasTexture(phoneCanvas(cv)); // (half its size on a phone)
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
-    const mat = new THREE.MeshStandardNodeMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.85,
+    // (cut out, not blended: a blended decal on the field didn't show over the end zone)
+    const mat = new THREE.MeshStandardNodeMaterial({ map: tex, alphaTest: 0.5, roughness: 0.85,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const geo = new THREE.PlaneGeometry(W - 4, (W - 4) * 300 / 2048).rotateX(-Math.PI / 2);
     for (const s of [-1, 1]) {
@@ -236,8 +226,8 @@ function buildBigHouse(group, colliders) {
   // The press box and suites (2010) along the west side, the suites along the east, over the top rows. Toward the
   // field, tiers of glass in slim mullions (suites, club and, on the west, the press box at the top) each standing out
   // over the one below, a blue panelled fascia under each with a maize line, a maize stripe under the precast cap.
-  // Toward the street, brick in tall bays between proud piers, two storeys of glass and a precast spandrel in each
-  // bay, a precast cap; stair and lift cores at both ends rising past the roof, its camera booths and units on top.
+  // Toward the street, brick bays between proud piers, two tiers of round arches set from the sidewalk (the gates and
+  // the concourse glass), a precast cap; stair and lift cores at both ends rising past the roof, booths and units on top.
   // Brick down to the ground on the outside. Two meshes (masonry, glass: lit at night) of vertex colours.
   const SB = builder();
   const lin = (hex) => { const c = new THREE.Color(hex); return [c.r ** (1 / 2.2), c.g ** (1 / 2.2), c.b ** (1 / 2.2)]; };
@@ -256,8 +246,21 @@ function buildBigHouse(group, colliders) {
     const xb = (d0, d1, ya, yb, za, zb, col, m = SB.stone) => SB.box(X(d0), X(d1), G + ya, G + yb, za, zb, col, m);
     // the body, and its flat roof
     xb(0, t.depth, y0, t.top, z0, z1, BRICK);
-    // solid to a car driving round the top of the stands (one passing under its overhang clears it)
-    colliders.push({ minX: Math.min(innerX, outerX), maxX: Math.max(innerX, outerX), minZ: z0, maxZ: z1, minY: G + y0, maxY: G + t.top, solid: true });
+    // Lamp: closed underneath, down to the stands: a brick wall along its field face and across both ends (a car or
+    // the camera went through the gap under it and the stair cores drawn down into it), and solid from the ground up
+    const under = (x, z) => (bowlSurface(x, z) ?? -3) - 0.4;
+    for (let z = z0; z < z1 - 0.01; z += 2) {
+      const zb = Math.min(z1, z + 2), x = X(t.depth);
+      xb(t.depth - 0.3, t.depth, Math.min(under(x, z), under(x, zb)), y0 + 0.05, z, zb, BRICK_DARK);
+    }
+    for (let d = 0; d < t.depth - 0.01; d += 2) {
+      const db = Math.min(t.depth, d + 2);
+      for (const [za, zb] of [[z0, z0 + 0.3], [z1 - 0.3, z1]]) {
+        const zm = (za + zb) / 2;
+        xb(d, db, Math.min(under(X(d), zm), under(X(db), zm)), y0 + 0.05, za, zb, BRICK);
+      }
+    }
+    colliders.push({ minX: Math.min(innerX, outerX), maxX: Math.max(innerX, outerX), minZ: z0, maxZ: z1, minY: G - 3, maxY: G + t.top, solid: true });
     // the field side's tiers
     let prevTop = y0;
     for (const [ga, gb, proj] of t.tiers) {
@@ -281,19 +284,39 @@ function buildBigHouse(group, colliders) {
     xb(topFace, topFace + 0.25, t.top - 2.4, t.top - 1.2, z0 + 3, z1 - 3, MAIZE);
     xb(t.depth, topFace + 0.3, prevTop + 0.12, t.top - 2.4, z0 + 3, z1 - 3, BLUE);
     xb(-0.4, topFace + 0.4, t.top - 0.1, t.top + 0.5, z0 - 0.3, z1 + 0.3, PRECAST);
-    // the street side: piers, two storeys of glass a bay, a precast spandrel, the cap
-    const bays = Math.round((t.half * 2 - 16) / 4.4), bw = (t.half * 2 - 16) / bays;
+    // the street side (Lamp: as the 2010 brick wall is, with its photo): brick bays between proud piers, two tiers of
+    // tall round-arched openings, the gates' at the sidewalk on precast panels and the concourse's glass above, a
+    // precast string course between; the arches' heads stepped to their curve
+    const bays = Math.round((t.half * 2 - 16) / 6.4), bw = (t.half * 2 - 16) / bays;
+    const arch = (za, zb, ya, spring, col, m) => {
+      const r = (zb - za) / 2, zc = (za + zb) / 2;
+      xb(-0.05, 0.02, ya, spring, za, zb, col, m);
+      for (let i = 0; i < 5; i++) {
+        const y = (i + 0.5) / 5 * r, hw = Math.sqrt(r * r - y * y);
+        xb(-0.05, 0.02, spring + (i / 5) * r, spring + ((i + 1) / 5) * r, zc - hw, zc + hw, col, m);
+      }
+      // the brick arch round it, a header course
+      for (let i = 0; i < 6; i++) {
+        const a0 = (i / 6) * Math.PI, a1 = ((i + 1) / 6) * Math.PI, R = r + 0.25;
+        const za0 = zc - Math.cos(a0) * R, za1 = zc - Math.cos(a1) * R, ya0 = spring + Math.sin(a0) * R, ya1 = spring + Math.sin(a1) * R;
+        xb(-0.12, 0, Math.min(ya0, ya1) - 0.12, Math.max(ya0, ya1) + 0.12, Math.min(za0, za1), Math.max(za0, za1), BRICK_DARK);
+      }
+    };
+    // (the sidewalk outside stands well over the bowl's ground: both tiers are set from it)
+    const st = Math.max(0, groundHeight(X(-4), cz) - G);
     for (let k = 0; k <= bays; k++) {
       const z = z0 + 8 + k * bw;
-      xb(-0.45, 0, y0 - 3, t.top - 0.1, z - 0.45, z + 0.45, BRICK);
+      xb(-0.45, 0, -3, t.top - 0.1, z - 0.5, z + 0.5, BRICK);
       if (k === bays) break;
-      for (let fl = 0; fl + 6.5 <= t.top - y0 - 2; fl += 7.2) {
-        xb(-0.05, 0.02, y0 + fl + 0.8, y0 + fl + 5.6, z + 0.6, z + bw - 0.6, SGLASS, SB.glass);
-        xb(-0.12, 0, y0 + fl + 3.1, y0 + fl + 3.25, z + 0.6, z + bw - 0.6, MULL);
-        xb(-0.12, 0, y0 + fl + 0.8, y0 + fl + 5.6, z + bw / 2 - 0.05, z + bw / 2 + 0.05, MULL);
-        xb(-0.2, 0, y0 + fl + 5.6, y0 + fl + 7.2, z + 0.5, z + bw - 0.5, PRECAST);
-      }
+      const za = z + 0.95, zb = z + bw - 0.95, r = (zb - za) / 2;
+      // the gates at the sidewalk: an iron-dark opening on a precast panel
+      xb(-0.08, 0.02, st - 1, st + 1.6, za, zb, PRECAST);
+      arch(za, zb, st + 1.6, st + 6.2 - r, MULL);
+      // the concourse's tall arched glass, a transom bar across
+      arch(za, zb, st + 7.4, st + 14.2 - r, SGLASS, SB.glass);
+      xb(-0.12, 0, st + 10.6, st + 10.75, za, zb, MULL);
     }
+    xb(-0.25, 0, st + 6.5, st + 6.9, z0 + 8, z1 - 8, PRECAST);
     // the cores at both ends, a little proud, past the roof
     for (const [za, zb] of [[z0, z0 + 8], [z1 - 8, z1]]) {
       xb(-0.6, t.depth + 0.4, y0 - 3, t.top + 3.2, za, zb, BRICK);
@@ -339,7 +362,7 @@ function buildBigHouse(group, colliders) {
   cx2.font = '900 250px "Helvetica Neue", Helvetica, Arial, sans-serif';
   cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
   cx2.fillText('GO BLUE', 620, 212, 1100);
-  const screenTex = new THREE.CanvasTexture(cv);
+  const screenTex = new THREE.CanvasTexture(phoneCanvas(cv));
   screenTex.colorSpace = THREE.SRGBColorSpace;
   screenTex.anisotropy = 8;
   const screenMat = new THREE.MeshBasicNodeMaterial({ map: screenTex });
@@ -356,7 +379,7 @@ function buildBigHouse(group, colliders) {
     bx.closePath();
     bx.fillStyle = '#ffcb05'; bx.fill();
   }
-  const backTex = new THREE.CanvasTexture(bv);
+  const backTex = new THREE.CanvasTexture(phoneCanvas(bv));
   backTex.colorSpace = THREE.SRGBColorSpace;
   backTex.anisotropy = 8;
   const backMat = new THREE.MeshStandardNodeMaterial({ map: backTex, roughness: 0.55 });
