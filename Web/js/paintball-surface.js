@@ -127,6 +127,7 @@ export function stepFoamBall(position, velocity, dt, nearby, ground) {
   const step = dt / count;
   let bounced = false;
   let settled = false;
+  let contacted = false;
   for (let i = 0; i < count; i++) {
     velocity.y -= 12.5 * step;
     const distance = velocity.length() * step;
@@ -138,6 +139,7 @@ export function stepFoamBall(position, velocity, dt, nearby, ground) {
       position.addScaledVector(velocity, step);
       continue;
     }
+    contacted = true;
     motion.at(contact.distance, position).addScaledVector(contact.normal, 0.004);
     const along = velocity.dot(contact.normal);
     velocity.addScaledVector(contact.normal, -1.46 * along).multiplyScalar(contact.normal.y > 0.55 ? 0.70 : 0.83);
@@ -148,5 +150,5 @@ export function stepFoamBall(position, velocity, dt, nearby, ground) {
       break;
     }
   }
-  return { bounced, settled };
+  return { bounced, settled, contacted };
 }

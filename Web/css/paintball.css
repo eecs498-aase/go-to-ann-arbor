@@ -89,11 +89,13 @@ body.hud-minimized #foam-hud, body.hud-minimized #foam-reticle { display: none; 
   #foam-hud kbd, #foam-hud .foam-keyboard { display: none; }
 }
 
-#foam-marker {
+#foam-flight, #foam-marker {
   position: fixed;
   z-index: 9;
   pointer-events: none;
 }
+
+#foam-flight { z-index: 8; }
 
 #foam-marker[hidden], body.hud-minimized #foam-marker { display: none; }
 
