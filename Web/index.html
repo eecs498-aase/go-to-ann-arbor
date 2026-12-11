@@ -121,6 +121,7 @@
       <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m20 20-4.6-4.6"/></symbol>
       <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M3.5 16.5a8.5 8.5 0 1 1 17 0"/><path d="M12 16.5l4.2-5.2"/><circle cx="12" cy="16.5" r="1.4"/><path d="M6.4 11.2l1 .8M12 7.5v1.3M17.6 11.2l-1 .8"/></symbol>
+      <symbol id="i-nos" viewBox="0 0 24 24"><path d="M13.5 2.5 5.5 13.5h6l-1 8 8-11h-6z"/></symbol>
       <symbol id="i-horn" viewBox="0 0 24 24"><circle cx="9.5" cy="12" r="6.5"/><circle cx="9.5" cy="12" r="1.8"/><path d="M3 12h4.7M11.3 12H16M9.5 13.8v4.7"/><path d="M18.6 8.6a5 5 0 0 1 0 6.8M21 6.4a8.2 8.2 0 0 1 0 11.2"/></symbol>
       <symbol id="i-tow" viewBox="0 0 24 24"><path d="M2.5 8h11v7h-11zM13.5 13.5h8M21.5 11.5v4"/><circle cx="8" cy="17" r="2.2"/></symbol>
       <symbol id="i-siren" viewBox="0 0 24 24"><path d="M7 17v-5a5 5 0 0 1 10 0v5"/><path d="M5 17h14v3H5z"/><path d="M12 2.5v2.2M4.2 5.7l1.6 1.6M19.8 5.7l-1.6 1.6M2.5 12h1.8M19.7 12h1.8"/></symbol>
@@ -244,6 +245,10 @@
     <button id="tp-buhr" class="pop-item tp-btn" data-teleport="buhr" type="button"><span class="pop-name">Buhr Park</span><span class="pop-sub">Packard St · Southeast</span></button>
     <button id="tp-countyfarm" class="pop-item tp-btn" data-teleport="countyfarm" type="button"><span class="pop-name">County Farm Park</span><span class="pop-sub">Platt Rd · Southeast</span></button>
     <button id="tp-leslie" class="pop-item tp-btn" data-teleport="leslie" type="button"><span class="pop-name">Leslie Park</span><span class="pop-sub">Traver Rd · North side</span></button>
+    <div class="pop-title">Races</div>
+    <button id="tp-race-downtown" class="pop-item tp-btn" data-teleport="race-downtown" type="button"><span class="pop-name">Downtown Loop race</span><span class="pop-sub">E Liberty St · 3 laps</span></button>
+    <button id="tp-race-bighouse" class="pop-item tp-btn" data-teleport="race-bighouse" type="button"><span class="pop-name">Big House Circuit race</span><span class="pop-sub">E Stadium Blvd · 3 laps</span></button>
+    <button id="tp-race-campus" class="pop-item tp-btn" data-teleport="race-campus" type="button"><span class="pop-name">Central Campus race</span><span class="pop-sub">S University Ave · 2 laps</span></button>
     <div class="pop-title">Golf</div>
     <button id="tp-golf-huron-hills-golf-course" class="pop-item tp-btn" data-teleport="golf-huron-hills-golf-course" type="button"><span class="pop-name">Huron Hills</span><span class="pop-sub">E Huron River Dr · 18 holes</span></button>
     <button id="tp-golf-leslie-park-golf-course" class="pop-item tp-btn" data-teleport="golf-leslie-park-golf-course" type="button"><span class="pop-name">Leslie Park</span><span class="pop-sub">Traver Rd · 18 holes</span></button>
@@ -356,6 +361,9 @@
     <div class="touch-actions" role="group" aria-label="Hold to perform an action">
       <button class="touch-action" data-touch-action="up" type="button" aria-label="Jump" aria-pressed="false" hidden>
         <svg class="icon" data-touch-icon="up" aria-hidden="true"><use href="#i-jump"/></svg>
+      </button>
+      <button class="touch-action" data-touch-action="boost" type="button" aria-label="Nitrous" aria-pressed="false" hidden>
+        <svg class="icon" data-touch-icon="boost" aria-hidden="true"><use href="#i-nos"/></svg>
       </button>
       <button class="touch-action" data-touch-action="down" type="button" aria-label="Descend" aria-pressed="false" hidden>
         <svg class="icon" data-touch-icon="down" aria-hidden="true"><use href="#i-descend"/></svg>

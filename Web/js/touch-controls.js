@@ -6,7 +6,7 @@ const MAX_RADIUS = 44;
 
 // Each action button shows a picture only; its words stay as the button's spoken name.
 const TOUCH_ICONS = {
-  Jump: 'i-jump', Handbrake: 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend',
+  Jump: 'i-jump', Handbrake: 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend', Nitrous: 'i-nos',
   'Get in': 'i-get-in', 'Get out': 'i-get-out', 'Jump out': 'i-jump-out',
 };
 
@@ -168,10 +168,10 @@ class TouchControls {
     this.mode = mode;
     if (this.siren) this.siren.hidden = mode !== 'car' || !this.sirenCan;
     if (this.tow) this.tow.hidden = mode !== 'car' || !this.towWords;
-    const labels = { up: mode === 'helicopter' ? 'Ascend' : mode === 'car' ? 'Handbrake' : 'Jump', down: 'Descend' };
+    const labels = { up: mode === 'helicopter' ? 'Ascend' : mode === 'car' ? 'Handbrake' : 'Jump', down: 'Descend', boost: 'Nitrous' };
     for (const button of this.buttons) {
       const action = button.getAttribute('data-touch-action');
-      button.hidden = (action === 'up' && mode !== 'person' && mode !== 'helicopter' && mode !== 'car') || (action === 'down' && mode !== 'helicopter');
+      button.hidden = (action === 'up' && mode !== 'person' && mode !== 'helicopter' && mode !== 'car') || (action === 'down' && mode !== 'helicopter') || (action === 'boost' && mode !== 'car'); // (races: the nitrous button shows only in a race, style.css)
       button.setAttribute('aria-label', labels[action]);
       this.setIcon(action, TOUCH_ICONS[labels[action]]);
     }

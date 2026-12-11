@@ -115,6 +115,10 @@ const NOS_KINDS = new Set(['sports', 'coupe', 'gt', 'muscle', 'supercar', 'roads
 // nitrous lifts the front into a wheelie (wheelie)
 const BIKE_NOS_TIPS = { sportbike: [[-0.17, 0.627, -0.585, 0.59]], adventure: [[-0.222, 0.94, -0.745, 0.62]] };
 const NOS = { pull: 0.6, top: 0.25, seconds: 6, refill: 120, pump: 1 };
+// races: a race's bottle lasts 5 s, never refills by itself (main.js keeps the gas station from filling it; earned back by driving instead, race-play.js);
+// the free-roam values come back on exit
+const NOS_FREE = { ...NOS };
+export function raceNos(on) { Object.assign(NOS, on ? { seconds: 5, refill: Infinity } : NOS_FREE); }
 // Pops from the exhaust on the overrun (updateCar): lifting off after the revs have built, or the nitrous closing,
 // gives up to `n` short pops, `chance` of the time, a flash from the pipes `size` long (nos-flame.js pop) and a crackle
 // (audio-system.js ownCar); rowdy on the muscle car, the hot hatch and the supercar, crisp on the others, and never
@@ -617,6 +621,7 @@ class ThirdPersonControllerManager {
 
   // Reuse one synchronous event; consumers must copy retained fields. Normal points from b toward a.
   reportCollision(a, b, kind, x, y, z, nx, ny, nz, speed) {
+    if (speed > 1.5 && a === this.entities.car) this.raceHits = (this.raceHits || 0) + 1; // races: counted, for a clean gate
     if (!this._collisionListener || speed <= 0.5) return;
     const event = this._collisionEvent;
     event.a = a; event.b = b; event.kind = kind;
@@ -3358,7 +3363,7 @@ class ThirdPersonControllerManager {
     if (this.activeMode === 'car') {
       this._motoThrow = 0;
       const c = this.entities.car, px = c.position.x, pz = c.position.z, py = c.position.y;
-      this.updateCar(dt, elapsed);
+      if (this.raceHold) { c.speed = 0; c.vx = 0; c.vz = 0; } else this.updateCar(dt, elapsed); // races: held on the grid until GO (race-play.js)
       this.pools?.trap(c, px, py, pz, dt);
       if (this._motoThrow) this.throwMotoRider(this._motoThrow);
     } else if (this.activeMode === 'cyclist') {
@@ -5639,4 +5644,4 @@ live.data.taxiTextures = texturesNow;
 live.accept((next, { changed }) => texturesNow === texturesBefore
   && !changed.some((name) => /\.(create\w*Entity|bindKeyboard)$/.test(name)));
 
-export { ThirdPersonControllerManager, TRAIN_STEP_DOWN };
+export { ThirdPersonControllerManager, TRAIN_STEP_DOWN, CAR_HANDLING }; // races: CAR_HANDLING, for the car cards' bars

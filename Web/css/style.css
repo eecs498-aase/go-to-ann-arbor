@@ -1829,3 +1829,181 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* Street Races: the "Enter race?" prompt and the finish menu (race-hud.js), in the underground look of the readout below */
+#race-prompt, #race-finish { display: none; position: fixed; padding-left: 44px !important; padding-right: 44px !important; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 60;
+  flex-direction: column; align-items: center; gap: 14px; padding: 18px 26px; min-width: 280px; max-width: calc(100% - 32px);
+  color: #fff; text-align: center; text-shadow: 0 1px 2px #000;
+  font: 700 15px/1.2 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.08em; }
+#race-prompt.show, #race-finish.show { display: flex; }
+#race-prompt .race-ask, #race-finish .race-ftime { font-size: 26px; font-style: italic; color: #ffcb05; }
+#race-finish .race-ftime { font-size: 48px; }
+#race-finish .race-flaps { display: flex; flex-direction: column; gap: 4px; font-size: 15px; color: #cfe9ff; }
+#race-prompt .race-row, #race-finish .race-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+#race-prompt button, #race-finish button { clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); font-style: italic; font: inherit; letter-spacing: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid #19d9ff;
+  padding: 10px 26px; cursor: pointer; min-height: 44px; }
+#race-prompt button.race-yes, #race-finish button.race-yes { background: #19d9ff; color: #00274c; }
+#race-prompt button:hover, #race-prompt button:focus-visible, #race-finish button:hover, #race-finish button:focus-visible { filter: brightness(1.25); outline: none; }
+
+/* Street Races: the screen fades through black round entering and leaving a race (race-hud.js), and the free-roam HUD
+   is gone while racing (touch controls stay: they drive the car) */
+#race-fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 80; transition: opacity 0.5s linear; }
+#race-fade.on { opacity: 1; pointer-events: auto; }
+#race-fade.now { transition: none; }
+/* the nitrous touch button, in a race only */
+.touch-action[data-touch-action="boost"] { display: none; }
+body.racing .touch-action[data-touch-action="boost"]:not([hidden]) { display: flex; color: #ffcb05; border-color: #ffcb05; }
+body.racing .hud:not(.hud-bottom-center), body.racing #mode-popover, body.racing #camera-popover, body.racing #radio-popover { display: none !important; }
+@media (prefers-reduced-motion: reduce) { #race-fade { transition-duration: 0.01s; } }
+
+/* Street Races: the race readout (race-hud.js), the underground look (design §8.1). Near-black Michigan-blue parallelogram panels with
+   a thin neon edge (two clipped layers, so no glow filter), heavy skewed italic JetBrains Mono, hatch accents. Nothing here animates
+   but transform and opacity, and there is no backdrop-filter: the picture behind changes every frame. */
+:root { --race-cyan: #19d9ff; --race-maize: #ffcb05; --race-red: #ff2e88; --race-navy: #00274c; }
+#race-hud { display: none; position: fixed; inset: 0; z-index: 55; pointer-events: none; color: #fff;
+  font: 800 14px/1.15 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.1em; text-shadow: 0 1px 2px #000; }
+#race-hud.show { display: block; }
+#race-hud .rh-panel, #race-pause, #race-prompt, #race-finish, #race-select { --edge: var(--race-cyan); isolation: isolate; }
+#race-hud .rh-panel { position: absolute; padding: 7px 22px; }
+#race-hud .rh-panel::before, #race-hud .rh-panel::after, #race-pause::before, #race-pause::after,
+#race-prompt::before, #race-prompt::after, #race-finish::before, #race-finish::after, #race-select::before, #race-select::after
+  { content: ''; position: absolute; z-index: -1; clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+#race-hud .rh-panel::before, #race-pause::before, #race-prompt::before, #race-finish::before, #race-select::before { inset: 0; background: var(--edge); }
+#race-hud .rh-panel::after, #race-pause::after, #race-prompt::after, #race-finish::after, #race-select::after { inset: 2px;
+  background: repeating-linear-gradient(115deg, rgba(25, 217, 255, 0.07) 0 3px, transparent 3px 9px), linear-gradient(180deg, rgba(0, 39, 76, var(--pa, 0.94)), rgba(2, 12, 26, var(--pa, 0.94))); }
+#race-hud .rh-tl { top: 12px; left: 14px; --edge: var(--race-cyan); }
+#race-hud .rh-tr { top: 12px; right: 14px; --edge: var(--race-maize); text-align: right; }
+#race-hud .rh-br { right: 16px; bottom: 16px; width: 230px; padding: 8px 26px 12px; --edge: var(--race-cyan); }
+#race-hud .rh-tc { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#race-hud .rh-tc .rh-panel { position: relative; min-width: 190px; text-align: center; }
+#race-hud .race-lap { font-size: 22px; font-style: italic; color: var(--race-cyan); text-shadow: 0 0 10px rgba(25, 217, 255, 0.7); transform: skewX(-12deg); }
+#race-hud .race-last { font-size: 12px; opacity: 0.8; min-height: 14px; margin-top: 3px; }
+#race-hud .race-time { font-size: 38px; font-style: italic; color: #fff; transform: skewX(-12deg); text-shadow: 0 0 12px rgba(25, 217, 255, 0.55); }
+#race-hud .race-split { font-size: 15px; min-height: 17px; font-style: italic; }
+#race-hud .race-split[data-dir="fast"] { color: #3dff8a; } #race-hud .race-split[data-dir="slow"] { color: var(--race-red); }
+#race-hud .race-best { font-size: 15px; font-style: italic; color: var(--race-maize); }
+#race-hud .race-medal { font-size: 12px; min-height: 14px; margin-top: 3px; opacity: 0.9; }
+#race-hud .race-medal[data-medal="gold"] { color: #ffd54a; } #race-hud .race-medal[data-medal="silver"] { color: #d6e2ee; } #race-hud .race-medal[data-medal="bronze"] { color: #e0925a; }
+#race-hud .race-spdrow { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
+#race-hud .race-speed { font-size: 54px; font-style: italic; transform: skewX(-12deg); text-shadow: 0 0 12px rgba(25, 217, 255, 0.6); }
+#race-hud .race-unit { font-size: 13px; font-style: italic; color: var(--race-cyan); }
+#race-hud .race-nosrow { margin-top: 4px; font-size: 11px; color: var(--race-maize); }
+/* the segmented bars: a mask cuts the fill into 14 steps; the fill only scales */
+#race-hud .race-seg { position: relative; height: 9px; margin-top: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 14 - 3px), transparent calc(100% / 14 - 3px) calc(100% / 14)); mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 14 - 3px), transparent calc(100% / 14 - 3px) calc(100% / 14)); }
+#race-hud .race-seg i { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); }
+#race-hud .race-seg.spd i { background: var(--race-cyan); }
+#race-hud .race-seg.nos i { background: var(--race-maize); }
+#race-hud .race-speed, #race-hud .race-nostag { transition: none; }
+#race-hud.nos-on .race-seg.nos { box-shadow: none; }
+#race-hud.nos-on .race-seg.nos i { background: #fff3b0; }
+#race-hud.nos-on .race-speed { color: var(--race-maize); text-shadow: 0 0 18px var(--race-maize), 0 0 4px #fff; }
+#race-hud.nos-on .rh-br { --edge: var(--race-maize); }
+#race-hud .race-guide { display: none; flex-direction: column; align-items: center; position: relative; color: #fff; margin-top: 2px; }
+#race-hud .race-guide.show { display: flex; }
+#race-hud .race-chev { filter: drop-shadow(0 0 8px currentColor); }
+#race-hud .race-turn { position: absolute; left: calc(50% + 44px); top: 18px; font-size: 22px; opacity: 0.85; }
+#race-hud .race-dist { font-size: 20px; font-style: italic; transform: skewX(-12deg); }
+#race-hud .race-cp { font-size: 11px; opacity: 0.75; margin-top: 2px; }
+#race-hud .race-banner { display: none; margin-top: 8px; padding: 4px 18px; font-size: 20px; font-style: italic; color: #fff; text-shadow: none;
+  background: repeating-linear-gradient(115deg, rgba(0, 0, 0, 0.18) 0 4px, transparent 4px 10px), var(--race-red); clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+#race-hud .race-banner.show { display: block; animation: race-in 0.28s ease-out both; }
+@keyframes race-in { from { transform: translateX(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* the big banner: 3 · 2 · 1 · GO, LAP 2, FINAL LAP, FINISH; it is moved and faded by script (hud.slam) */
+#race-hud .race-slam { display: none; position: absolute; left: 0; right: 0; top: 36%; text-align: center; will-change: transform, opacity; }
+#race-hud .race-slam.show { display: block; }
+#race-hud .race-slam span { display: inline-block; padding: 0 0.4em; font-size: clamp(44px, 11vw, 120px); font-style: italic; font-weight: 900; letter-spacing: 0.06em; transform: skewX(-12deg); color: #fff; text-shadow: 0 0 24px currentColor, 0 4px 0 rgba(0, 0, 0, 0.5); }
+#race-hud .race-slam[data-tone="cyan"] span { color: var(--race-cyan); } #race-hud .race-slam[data-tone="maize"] span { color: var(--race-maize); } #race-hud .race-slam[data-tone="red"] span { color: var(--race-red); }
+#race-hud .race-reset { position: absolute; left: 50%; bottom: 16px; margin-left: -62px; width: 124px; pointer-events: auto; padding: 9px 0; font: inherit; font-size: 12px; font-style: italic; color: #fff; text-shadow: none;
+  background: rgba(0, 39, 76, 0.9); border: 1px solid var(--race-maize); cursor: pointer; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+/* panels slide in at the start of a race */
+#race-hud.show .rh-tl { animation: race-from-l 0.45s ease-out both; } #race-hud.show .rh-tr { animation: race-from-r 0.45s ease-out both; }
+#race-hud.show .rh-br { animation: race-from-r 0.45s 0.08s ease-out both; } #race-hud.show .rh-tc { animation: race-from-t 0.45s ease-out both; }
+@keyframes race-from-l { from { transform: translateX(-120%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes race-from-r { from { transform: translateX(120%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes race-from-t { from { transform: translate(-50%, -140%); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  #race-hud.show .rh-tl, #race-hud.show .rh-tr, #race-hud.show .rh-br, #race-hud.show .rh-tc, #race-hud .race-banner.show { animation: none; }
+}
+/* narrow windows (phones in portrait): smaller panels, the time stays centred, nothing runs into anything */
+@media (max-width: 640px) {
+  #race-hud { font-size: 11px; letter-spacing: 0.06em; }
+  #race-hud .rh-panel { padding: 5px 14px; }
+  #race-hud .rh-tl { top: 8px; left: 6px; } #race-hud .rh-tr { top: 8px; right: 6px; }
+  #race-hud .race-lap { font-size: 15px; } #race-hud .race-last, #race-hud .race-medal { font-size: 9px; } #race-hud .race-best { font-size: 11px; }
+  #race-hud .rh-tc { top: 60px; } #race-hud .rh-tc .rh-panel { min-width: 150px; } #race-hud .race-time { font-size: 28px; }
+  #race-hud .rh-br { right: 6px; bottom: 8px; width: 150px; padding: 5px 16px 8px; } #race-hud .race-speed { font-size: 36px; }
+  #race-hud .race-reset { bottom: 8px; left: auto; right: 168px; margin: 0; width: 100px; }
+  #race-hud .race-chev { width: 52px; height: 52px; }
+}
+@media (max-height: 460px) { #race-hud .rh-br { width: 170px; } #race-hud .race-speed { font-size: 38px; } #race-hud .race-time { font-size: 28px; } }
+#race-edge { display: none; position: fixed; left: 0; top: 0; z-index: 54; width: 0; height: 0; pointer-events: none; }
+#race-edge.show { display: block; }
+#race-edge::after { content: ''; position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #ffcb05; box-shadow: 0 0 12px #ffcb05; }
+
+/* Street Races: car select (race-hud.js): plain until the underground look (step 9) */
+#race-select { display: none; position: fixed; left: 50%; bottom: 4vh; transform: translateX(-50%); z-index: 70; width: min(760px, 94vw); padding: 14px 40px; text-align: center; color: #fff;
+  --edge: #ffcb05; text-shadow: 0 1px 2px #000; font: 700 14px/1.3 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.08em; }
+#race-select.show { display: block; }
+#race-select .race-sinfo { opacity: 0.8; margin-bottom: 10px; }
+#race-select .race-cards { display: flex; gap: 10px; justify-content: center; margin-bottom: 10px; }
+#race-select .race-card { flex: 1; min-width: 0; padding: 10px 14px; font: inherit; color: #fff; background: rgba(255, 255, 255, 0.07); border: 0; cursor: pointer; text-align: left; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); box-shadow: inset 0 -3px 0 transparent; }
+#race-select .race-card.sel { background: rgba(25, 217, 255, 0.22); box-shadow: inset 0 -3px 0 #19d9ff; }
+#race-select .race-cname { font-size: 16px; font-style: italic; } #race-select .race-crole { opacity: 0.7; font-size: 12px; margin-bottom: 6px; }
+#race-select .race-bar { display: flex; align-items: center; gap: 6px; font-size: 11px; margin-top: 3px; }
+#race-select .race-bar span { width: 46px; opacity: 0.8; }
+#race-select .race-bar i { display: block; height: 6px; background: #ffcb05; }
+#race-select .race-times { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
+#race-select .race-time-btn { padding: 6px 14px; font: inherit; font-size: 12px; font-style: italic; color: #fff; background: rgba(255, 255, 255, 0.07); border: 0; cursor: pointer; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+#race-select .race-time-btn.sel { background: rgba(255, 203, 5, 0.2); box-shadow: inset 0 -3px 0 #ffcb05; color: #ffcb05; }
+#race-select .race-shint { font-size: 11px; opacity: 0.6; margin-bottom: 8px; }
+#race-select .race-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+#race-select .race-row button { clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); font-style: italic; font: inherit; letter-spacing: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid #19d9ff; padding: 10px 26px; cursor: pointer; min-height: 44px; }
+#race-select .race-row button.race-yes { background: #19d9ff; color: #00274c; }
+#race-select button:focus-visible, #race-select button:hover { filter: brightness(1.25); outline: none; }
+
+/* the menus: titles and the finish time in the same skewed italic; blurred glass on the normal tier, solid on the phone and slow ones */
+#race-prompt .race-title, #race-finish .race-title, #race-select .race-title { font-size: 18px; font-style: italic; color: #19d9ff; text-shadow: 0 0 10px rgba(25, 217, 255, 0.6); margin-bottom: 4px; }
+#race-finish .race-ftime { transform: skewX(-12deg); text-shadow: 0 0 16px rgba(255, 203, 5, 0.6); }
+html:not(.flat-glass) #race-prompt, html:not(.flat-glass) #race-finish, html:not(.flat-glass) #race-select { --pa: 0.8; }
+html:not(.flat-glass) #race-prompt::after, html:not(.flat-glass) #race-finish::after, html:not(.flat-glass) #race-select::after { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+html.flat-glass #race-prompt, html.flat-glass #race-finish, html.flat-glass #race-select { --pa: 1; }
+@media (max-width: 640px) { #race-select { padding: 12px 22px; } #race-select .race-cards { gap: 6px; } #race-select .race-card { padding: 8px 10px; } #race-select .race-cname { font-size: 12px; } #race-select .race-bar span { width: 38px; } }
+html.flat-glass #race-prompt::after, html.flat-glass #race-finish::after, html.flat-glass #race-select::after { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Street Races: the race minimap (city-map.js drawRaceMini): a round card bottom left, the street layer turned with the car */
+#race-hud .race-minicard { position: absolute; left: 16px; bottom: 16px; width: 190px; height: 190px; border-radius: 50%; overflow: hidden; background: #0b2238;
+  box-shadow: 0 0 0 3px var(--race-cyan), 0 0 0 5px rgba(0, 20, 40, 0.9), inset 0 0 22px rgba(0, 0, 0, 0.6); }
+#race-hud .race-mini { display: block; width: 100%; height: 100%; }
+@media (max-width: 640px) { #race-hud .race-minicard { left: 8px; bottom: 8px; width: 120px; height: 120px; } #race-hud .race-reset { left: 136px; right: auto; } }
+@media (max-height: 460px) { #race-hud .race-minicard { width: 120px; height: 120px; } }
+
+/* Street Races: the speed vignette on the tiers that have no post pass (phone, slow, Xbox): a gradient over the picture, opacity only */
+#race-vig { position: fixed; inset: 0; z-index: 54; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 10, 25, 0.55) 100%); }
+
+/* Street Races: the pause menu and its touch button (race-hud.js) */
+#race-pause { display: none; position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 65; flex-direction: column; align-items: center; gap: 14px;
+  padding: 18px 44px; max-width: calc(100% - 32px); color: #fff; text-align: center; text-shadow: 0 1px 2px #000; font: 700 15px/1.2 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.08em; }
+#race-pause.show { display: flex; }
+#race-pause .race-title { font-size: 26px; font-style: italic; color: #19d9ff; text-shadow: 0 0 10px rgba(25, 217, 255, 0.6); }
+#race-pause .race-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+#race-pause button { font: inherit; letter-spacing: inherit; font-style: italic; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid #19d9ff; padding: 10px 22px; min-height: 44px; cursor: pointer;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+#race-pause button.race-yes { background: #19d9ff; color: #00274c; }
+#race-pause button:hover, #race-pause button:focus-visible { filter: brightness(1.25); outline: none; }
+#race-hud .race-pausebtn { position: absolute; right: 14px; top: 78px; width: 44px; height: 44px; padding: 0; pointer-events: auto; font: inherit; font-size: 16px; font-weight: 900; color: #fff; text-shadow: none;
+  background: rgba(0, 39, 76, 0.9); border: 1px solid var(--race-cyan); border-radius: 50%; cursor: pointer; }
+@media (max-width: 640px) { #race-hud .race-pausebtn { right: 6px; top: 64px; } }
+
+/* in a race the bottom bar shows only the control hints, above the reset button */
+body.racing .hud-bottom-center { bottom: 62px; }
+body.racing .hud-bottom-center > nav { display: none !important; }
+
+/* Street Races: bests, medals and the settings (race-records.js) */
+#race-prompt .race-pinfo, #race-finish .race-fresult { font-size: 13px; opacity: 0.9; letter-spacing: 0.08em; }
+#race-finish .race-fresult { font-size: 17px; font-style: italic; font-weight: 800; color: #ffcb05; min-height: 20px; }
+#race-finish .race-fresult[data-medal="gold"] { color: #ffd54a; } #race-finish .race-fresult[data-medal="silver"] { color: #d6e2ee; } #race-finish .race-fresult[data-medal="bronze"] { color: #e0925a; }
+#race-finish .race-star { color: #ffcb05; }
+#race-pause .race-opts { gap: 8px; } #race-pause button.race-opt { font-size: 12px; padding: 8px 14px; min-height: 36px; color: #19d9ff; }
+#race-pause button.race-opt.off { color: rgba(255, 255, 255, 0.5); border-color: rgba(255, 255, 255, 0.3); }

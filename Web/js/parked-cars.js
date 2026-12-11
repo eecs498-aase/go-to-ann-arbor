@@ -450,6 +450,19 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   // streamed: the cells within reach made, those well out of it let go; each set's cars are then its cells' and the ones
   // left by the player. `onColliders(added, removed)` hands the boxes to the player's colliders.
   const builtCells = new Map();
+  // races: the cars that would stand on a race's line are not there while it is on (`raceClear`). `clearLines`: [x0, z0, x1, z1,
+  // half width] along the track's centre; `racedCells` the streamed cells that were made without some of their cars
+  let clearLines = null;
+  const racedCells = new Set(), racedCars = [];
+  const inLines = (x, z) => {
+    for (const l of clearLines) {
+      const ex = l[2] - l[0], ez = l[3] - l[1], l2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((x - l[0]) * ex + (z - l[1]) * ez) / l2));
+      const dx = l[0] + ex * t - x, dz = l[1] + ez * t - z;
+      if (dx * dx + dz * dz <= l[4] * l[4]) return true;
+    }
+    return false;
+  };
   const goneAt = new Set();
   // (a spot up on a parking structure's floor is that floor's: `y` its height, as `home` keeps it)
   const spotKey = (x, z, y = null) => `${Math.round(x * 2)},${Math.round(z * 2)}${y == null ? '' : `,${Math.round(y)}`}`;
@@ -474,6 +487,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
       const cars = [];
       for (const s of list) {
         if (goneAt.has(spotKey(s.x, s.z)) || goneAt.has(spotKey(s.x, s.z, s.y || 0))) continue;
+        if (clearLines && inLines(s.x, s.z)) { racedCells.add(k); continue; } // races:
         if (blocked && (s.driveway ? inHouse(s) : underRoof(s))) continue;
         cars.push(carOf(s));
       }
@@ -635,6 +649,21 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   function unsave(c) {
     const i = history.findIndex((h) => h.drop && Math.abs(h.drop.x - c.home[0]) < 1e-3 && Math.abs(h.drop.z - c.home[1]) < 1e-3);
     if (i >= 0) history.splice(i, 1);
+  }
+  // races: with `lines` the cars within them taken away, with null put back (cells made again; or, when every car is built
+  // at the start, each one's `gone` and box)
+  function raceClear(lines) {
+    clearLines = lines;
+    if (streamed) {
+      if (lines) { for (const [k, cars] of builtCells) if (cars.some((c) => inLines(c.x, c.z))) builtCells.delete(k); }
+      else { for (const k of racedCells) builtCells.delete(k); racedCells.clear(); }
+    } else if (lines) {
+      for (const set of sets) for (const c of set.cars) if (!c.gone && inLines(c.x, c.z)) { c.gone = true; c.collider.maxY = -Infinity; racedCars.push(c); }
+    } else {
+      for (const c of racedCars) { c.gone = false; c.collider.maxY = c.g + c.y + 1.6; }
+      racedCars.length = 0;
+    }
+    lastX = Infinity;
   }
   function forget(c) {
     c.gone = true;
@@ -928,7 +957,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   }
 
   console.info(`[parked] ${spots.length} parked cars, ${spots.filter((s) => s.street).length} on the streets`);
-  return { group, colliders, update, step, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
+  return { group, colliders, update, step, raceClear, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set near(fn) { near = fn; } };
 }
 
