@@ -1,8 +1,11 @@
 # Kerrytown Night Run — design
 
-**Status (2026-12-10):** The owner approved this design, including the clockwise route and switching off the police
-for road rules during a run. Slice 1 is in draft PR #28; the gate-drawing fix after it is uncommitted. **Slice 2 (the
-ghost) is built and waiting for the owner's review,** uncommitted. Slice 3 is not started.
+**Current build.** [PR #28](https://github.com/eecs498-aase/go-to-ann-arbor/pull/28) contains the
+2.1 km Market to the Rails course with a five-rival Race and a solo Time Attack, plus the original 565 m
+Kerrytown Sprint. Time Attack saves a personal-best ghost for each course after a clean lap.
+
+The [one-page checkpoint summary](DESIGN-CHECKPOINT.md) covers the original Dec 10 plan. This document
+keeps the detailed design, implementation history, and playtest evidence.
 
 ## Event v4: a street race (2026-12-11; the owner: "AAA, surpass the base game, rivals, a starter, crowds")
 
@@ -128,12 +131,13 @@ corner, and climbs the twisting Fourth Ave brick back up to the market. The look
   decision. The climb back up is technical, so the lap has rhythm: open, fast, brake, technical.
 - **Speed.** The sports car (205 mph, 0–60 in 2.3 s, 12.6 m/s² of braking, nitrous +60% for 6 s) reaches the low
   60s m/s on the straight. Braking from 65 to 12 m/s takes about 160 m, hence boards from 200 m.
-- **The original block stays as a second event, "Kerrytown Sprint"** (`SPRINT`, unchanged rules and records). The
-  owner's 25.23 lap is on that course, so it becomes the Sprint's course record.
-- **Versioning.** Each course has its own `id`, version `v`, storage key and course-record file. The Sprint keeps
-  `nightRunBest` and `data/night-run-ghost.json`; the full event uses `nightRunBest.full` and
-  `data/night-run-ghost-full.json`. `parseBest` rejects another course's record, so old times and ghosts stay with
-  the route they were set on.
+- **The original block stays as a second event, "Kerrytown Sprint"** (`SPRINT`, unchanged rules and records).
+  The owner's 25.23 lap was set on that course.
+- **Versioning.** Each course has its own `id`, version `v`, and local storage key. The Sprint uses
+  `nightRunBest`; the full event uses `nightRunBest.full`. `parseBest` ties saved times and ghosts to the right
+  route. The loader also supports optional replays at `data/night-run-ghost.json` and
+  `data/night-run-ghost-full.json`. This submission ships without those files. On a fresh profile,
+  finish a clean Time Attack lap to set a ghost.
 
 **Closed course, take two (the owner said traffic disappearing "doesn't work well").** The first version shut only the
 lap's own street edges, so cross traffic still crossed the course at every junction, and cars that got on were
@@ -230,7 +234,7 @@ google-genai 3.9.0 on the v1beta API: 18 calls, 0 failures, about $0.69. All tex
 processing step (resize with Lanczos, edge seam for the barrier wrap, alpha vignette on the effect sprites).
 
 **Demo route.**
-1. Teleport → Events → **Kerrytown Night Run**. Watch the reveal, or press any key to skip it.
+1. Teleport → Events → **Kerrytown Night Run · Time Attack**. Watch the reveal, or press any key to skip it.
 2. At GO, go flat out east on Kingsley, then right onto N Fifth under the string lights: gate 1 is Kerrytown, gate 2
    the Farmers Market.
 3. Continue south downtown (gate 3), then right onto E Huron (gate 4). Brake hard for the right onto **N Main**.
@@ -247,11 +251,11 @@ processing step (resize with Lanczos, edge seam for the barrier wrap, alpha vign
 - touch: no Retry button;
 - frame pacing in a normal browser, since WSL Chrome's numbers are dominated by the city;
 - the sound mix, since the scripted runs had audio off;
-- whether 4–9% speed lost per soft barrier feels right;
-- the Sprint with your 25.23 as its course record. That needs your lap exported to `Web/data/night-run-ghost.json`
-  with the console one-liner given earlier.
+- whether 4–9% speed lost per soft barrier feels right.
 
 ---
+
+## Original checkpoint design and implementation notes
 
 A one-lap car time trial around the Kerrytown block. The player launches it, waits through a 3-2-1 countdown on the
 grid, drives through ordered gates, sees a finish time and can retry at once. In the final slice they also race a
@@ -577,12 +581,10 @@ the course isn't clean at speed:
 - **Wrecked is fairer.** A run now voids only after the car has been tumbling (`car.tumble`) for 1.5 s
   (`WRECK_FOR`), a real roll or flip. A hop off a curb, which the tumble code also produces for 0.3 s, no longer
   voids.
-- **The course record** (`data/night-run-ghost.json`, the owner's best lap, the same replay format, read through
-  `parseBest`). Anyone with no best of their own races it: the HUD says "Chase the course record" and the info line
-  says "Record". Their first clean lap becomes their own best and their own ghost from then on, and the finish says
-  whether the record was beaten. The record itself is only shipped, never overwritten. A missing or invalid file just
-  means no record, and the log says why. Browser: a synthetic stand-in served by request interception loaded as
-  "course record 41.04", and a 44.34 lap finished "+3.31 · Course record 41.04 stands".
+- **Optional course record.** With a valid `data/night-run-ghost.json`, players without a personal best can
+  race the supplied replay. The HUD says "Chase the course record" and the finish reports if they beat it.
+  A first clean lap becomes their own best and ghost. Browser: a synthetic stand-in served by request
+  interception loaded as "course record 41.04", and a 44.34 lap finished "+3.31 · Course record 41.04 stands".
 
 **Slice 3 — focused event presentation.**
 - **Night.** `launch` calls the `selectTime('midnight', 2)` callback (23:00, with the thinner traffic of that hour).
@@ -613,4 +615,3 @@ the course isn't clean at speed:
   stays "Get out".
 - **A real controller hasn't been tried.** The d-pad's down → `onRetry` path is wired but untested.
 - **Any car counts.** The best time records the car kind and the ghost shows it. Separate boards per car are left out.
-- **Add a "Kerrytown Night Run" section to `APP.md`,** and a clause to its Flow line, once Slice 1 lands.
