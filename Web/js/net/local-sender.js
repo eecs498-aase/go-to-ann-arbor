@@ -6,7 +6,8 @@ import { roomNow } from './room-clock.js';
 
 const MOVING_MS = 66, IDLE_MS = 500, TELEPORT_M = 50;
 
-export function createLocalSender({ controllerManager, getDisplayMode, send }) {
+// extraFlags(): more flags from elsewhere (the paintball marker out: FLAG.armed)
+export function createLocalSender({ controllerManager, getDisplayMode, send, extraFlags = () => 0 }) {
   const buf = new ArrayBuffer(28);
   let seq = 0, lastSent = -Infinity, lastMode = -1, lastFlags = -1, wasMoving = false;
   let prev = null, teleportNext = false;
@@ -30,7 +31,7 @@ export function createLocalSender({ controllerManager, getDisplayMode, send }) {
       const now = performance.now();
       const p = ent.position;
       const modeIndex = Math.max(0, MODES.indexOf(getDisplayMode()));
-      let flags = flagsOf(cm, ent);
+      let flags = flagsOf(cm, ent) | extraFlags();
 
       // vertical speed and the moving test from the change since the last frame we looked at
       const dtS = prev ? Math.max(1e-3, (now - prev.at) / 1000) : 0;

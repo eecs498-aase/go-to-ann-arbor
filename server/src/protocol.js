@@ -15,7 +15,7 @@ export const ROOM_ID = /^[a-z2-7]{10,32}$/; // 10+ random base32 characters: not
 export const STATE_FRAME_BYTES = 28;
 export const RELAYED_FRAME_BYTES = 2 + STATE_FRAME_BYTES;
 
-export const FLAG = { boost: 1, lights: 2, horn: 4, siren: 8, riding: 16, teleport: 32 };
+export const FLAG = { boost: 1, lights: 2, horn: 4, siren: 8, riding: 16, teleport: 32, armed: 64 };
 
 export const MODES = ['person', 'car', 'cyclist', 'helicopter', 'plane', 'kayak', 'motorboat', 'train', 'golf', 'fishing', 'swing'];
 
@@ -26,8 +26,12 @@ export const MAX_SPEED_MS = 400;
 export const RATE = {
   state: [20, 30],
   control: [10, 20],
-  chat: [1, 3]
+  chat: [1, 3],
+  paint: [14, 28] // paintball shots (at most 8 a second), hits and health
 };
+
+// Paintball (spec.md): each game owns its player's health; a shooter's game says whom it hit
+export const PAINT = { maxHp: 100, damage: 25, ballSpeed: 85, maxRange: 160, fireMs: 125 };
 
 export function readFrame(buf) {
   const v = new DataView(buf);

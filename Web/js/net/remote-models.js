@@ -2,10 +2,18 @@
 // helicopter and kayak, built by the same controllers.js factories the local player uses, posed from the smoothed
 // frames each frame. Players further away (and planes, motorboats and trains) keep the light stand-ins in
 // remote-players.js. Nothing here is a collider: remote players stay ghosts.
+//
+// Two things a factory does for the local player must not happen for a remote one:
+// - It adds real lights (headlights). Any change in the number of lights in the scene makes the renderer rebuild the
+//   shader of every lit material in the city (over a hundred programs), on every join, leave or change of vehicle:
+//   long freezes that crash the page on laptops. Remote vehicles keep their glowing lamp materials and no lights.
+// - A car is painted through the player's own paint slot (controllers.js paintSlot), whose material is shared: built
+//   with it, a remote car would repaint the player's own car. Each remote player gets a slot of their own.
 
 import { PersonCrowd, PersonRig } from '../pedestrians.js';
 
 const MAX_WALKERS = 16;
+const SLOT_BASE = 10000; // remote players' paint slots, well clear of the game's own (controllers.js paintSlots)
 const FULL = new Set(['person', 'golf', 'fishing', 'swing', 'car', 'cyclist', 'helicopter', 'kayak']);
 const kindOf = (mode) => (mode === 'golf' || mode === 'fishing' || mode === 'swing' ? 'person' : mode);
 
@@ -28,18 +36,25 @@ export function createRemoteModels({ scene, controllerManager: cm }) {
       return { kind, rig: new PersonRig({ seed: 1.3 + id * 0.731, scale: 0.96 + (id % 5) * 0.02, girth: 1, hair: 0.2 }), placed: false, extras: [] };
     }
     const before = new Set(scene.children);
+    // the factories, run as the controller manager but with this player's own paint slot
+    const maker = Object.create(cm, { paintSlot: { value: SLOT_BASE + id, writable: true, configurable: true } });
     let e;
     try {
-      if (kind === 'car') e = cm.createCarEntity(carLook(look));
-      else if (kind === 'cyclist') e = cm.createCyclistEntity();
-      else if (kind === 'helicopter') e = cm.createHelicopterEntity();
-      else if (kind === 'kayak') e = cm.createKayakEntity();
+      if (kind === 'car') e = cm.createCarEntity.call(maker, carLook(look));
+      else if (kind === 'cyclist') e = cm.createCyclistEntity.call(maker);
+      else if (kind === 'helicopter') e = cm.createHelicopterEntity.call(maker);
+      else if (kind === 'kayak') e = cm.createKayakEntity.call(maker);
     } catch (err) {
       console.warn('[multiplayer] could not build a', kind, 'for a remote player', err);
+      for (const c of scene.children.filter((c) => !before.has(c))) c.removeFromParent();
       return null;
     }
     // whatever the factory put in the scene (the body, a rider's crowd, a helmet, earbuds) goes when this does
     const extras = scene.children.filter((c) => !before.has(c));
+    // no real lights (see the top of this file), taken out before the scene is drawn again
+    const lights = [];
+    for (const root of [e?.mesh, ...extras]) root?.traverse((o) => { if (o.isLight) lights.push(o); });
+    for (const l of lights) { l.target?.removeFromParent(); l.removeFromParent(); }
     if (e?.mesh && !extras.includes(e.mesh)) { scene.add(e.mesh); extras.push(e.mesh); }
     if (e?.earbuds) e.earbuds.visible = false;
     return { kind, entity: e, extras, phase: 0, spin: 0 };

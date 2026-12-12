@@ -1,11 +1,12 @@
 // Other players in the room (design.md §5.4): one smoothed stand-in each, with a nameplate.
 //
 // The nearest few (4 on phones, 8 elsewhere) are drawn with the game's own models (remote-models.js); the rest,
-// and anyone away or leaving, as a light stand-in shaped by their mode (a figure, a car, a bike, a helicopter or
-// plane, a boat) in their own colour. They are ghosts: never added to the colliders, so nobody bumps into them.
+// and anyone leaving, as a light stand-in shaped by their mode (a figure, a car, a bike, a helicopter or
+// plane, a boat) in their own colour. They are never added to the game's static colliders; remote-physics.js makes
+// them solid against this player.
 
 import * as THREE from 'three/webgpu';
-import { decodeRelayed, MODES } from './protocol.js';
+import { decodeRelayed, MODES, FLAG, PAINT } from './protocol.js';
 import { createInterpBuffer } from './interp.js';
 import { roomNow } from './room-clock.js';
 import { createRemoteModels, hasFullModel } from './remote-models.js';
@@ -42,7 +43,8 @@ function shapeFor(mode) {
   }
 }
 
-function labelSprite(text, color) {
+// hp: their paintball health, drawn as a bar under the name while it's under full
+function labelSprite(text, color, hp = null) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 64;
   const g = c.getContext('2d');
@@ -55,6 +57,12 @@ function labelSprite(text, color) {
   g.fillStyle = '#fff';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(text, 128 + 7, 32, 220);
+  if (hp !== null && hp < PAINT.maxHp) {
+    const bw = 120, x0 = 128 - bw / 2;
+    g.fillStyle = 'rgba(16,18,22,0.8)'; g.fillRect(x0 - 2, 55, bw + 4, 8);
+    g.fillStyle = hp > 50 ? '#5ad16a' : hp > 25 ? '#ffb400' : '#ff4d4d';
+    g.fillRect(x0, 57, (bw * hp) / PAINT.maxHp, 4);
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteNodeMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
@@ -107,11 +115,13 @@ export function createRemotePlayers({ scene, getCameraPosition, controllerManage
       existing.leftAt = null;
       setLook(existing, info);
       existing.away = !!info.away;
+      if (info.hp !== undefined) existing.hp = info.hp;
+      relabel(existing);
       return existing;
     }
     const color = colorOf(info.look);
     const p = {
-      id: info.id, name: info.name, look: info.look, away: !!info.away, leftAt: null, mode: null, opacity: 1,
+      id: info.id, name: info.name, look: info.look, away: !!info.away, hp: info.hp ?? PAINT.maxHp, leftAt: null, mode: null, opacity: 1,
       full: false, model: null, standIn: [],
       buffer: createInterpBuffer(),
       root: new THREE.Group(),
@@ -121,24 +131,34 @@ export function createRemotePlayers({ scene, getCameraPosition, controllerManage
     };
     p.root.name = 'RemotePlayer:' + info.id;
     p.root.add(p.label);
+    p.labelText = info.name; p.labelHp = PAINT.maxHp;
+    relabel(p); // (already away when they were added)
     p.root.visible = false; // until a first frame says where
     scene.add(p.root);
     players.set(info.id, p);
     return p;
   }
 
+  // the nameplate: their name, and "away" while their game is in the background (their car stays as it was)
+  function relabel(p) {
+    const text = p.away ? `${p.name} · away` : p.name;
+    const hp = p.hp ?? PAINT.maxHp;
+    if (p.labelText === text && p.labelHp === hp) return;
+    p.labelText = text; p.labelHp = hp;
+    const old = p.label;
+    p.label = labelSprite(text, colorOf(p.look), hp);
+    p.label.position.copy(old.position);
+    p.label.scale.copy(old.scale);
+    p.root.remove(old); old.material.map.dispose(); old.material.dispose();
+    p.root.add(p.label);
+  }
+
   function setLook(p, info) {
     if (info.look !== undefined) p.look = info.look;
-    if (info.name && info.name !== p.name) {
-      p.name = info.name;
-      const old = p.label;
-      p.label = labelSprite(p.name, colorOf(p.look));
-      p.label.position.copy(old.position);
-      p.root.remove(old); old.material.map.dispose(); old.material.dispose();
-      p.root.add(p.label);
-    }
+    if (info.name && info.name !== p.name) { p.name = info.name; relabel(p); }
     p.mat.color.set(colorOf(p.look));
     dropModel(p); // rebuilt in the new look (a car's paint) on the next frame
+    p.failedKind = null;
   }
 
   function dispose(p) {
@@ -153,7 +173,8 @@ export function createRemotePlayers({ scene, getCameraPosition, controllerManage
     players,
     add,
     look(id, look) { const p = players.get(id); if (p) setLook(p, { look }); },
-    setAway(id, away) { const p = players.get(id); if (p) p.away = away; },
+    setHp(id, hp) { const p = players.get(id); if (p && p.hp !== hp) { p.hp = hp; relabel(p); } },
+    setAway(id, away) { const p = players.get(id); if (p && p.away !== !!away) { p.away = !!away; relabel(p); } },
     // the server said they left: faded out over 2 s, unless they rejoin with the same id first (design.md §6.2)
     left(id) { const p = players.get(id); if (p) p.leftAt = performance.now(); },
     clear() { for (const p of [...players.values()]) dispose(p); },
@@ -180,16 +201,32 @@ export function createRemotePlayers({ scene, getCameraPosition, controllerManage
         p.root.visible = true;
         p.root.position.set(s.x, s.y, s.z);
         p.root.rotation.set(0, s.yaw, 0);
-        // a full model while near, here and fully shown; otherwise the stand-in (it fades, the models don't)
-        const wantFull = models && p.full && hasFullModel(mode) && !p.away && p.leftAt === null;
+        // where they are for the collisions (remote-physics.js): moved since the last frame, at what velocity
+        const body = p.body ??= { x: s.x, y: s.y, z: s.z, yaw: 0, mode, prevX: s.x, prevZ: s.z, vx: 0, vz: 0 };
+        body.prevX = body.x; body.prevZ = body.z;
+        body.x = s.x; body.y = s.y; body.z = s.z; body.yaw = s.yaw; body.mode = mode; body.armed = !!(s.flags & FLAG.armed);
+        if (dt > 0) {
+          const k = Math.min(1, dt * 12); // (smoothed: one frame's step is noisy)
+          body.vx += ((body.x - body.prevX) / dt - body.vx) * k;
+          body.vz += ((body.z - body.prevZ) / dt - body.vz) * k;
+        }
+        // (a jump, a teleport: no speed through it)
+        if (Math.hypot(body.x - body.prevX, body.z - body.prevZ) > 50) { body.prevX = body.x; body.prevZ = body.z; body.vx = body.vz = 0; }
+        // a full model while near and here, away or not (away shows on the nameplate); otherwise the stand-in, which
+        // fades out when they leave (the models don't)
+        const wantFull = models && p.full && hasFullModel(mode) && p.leftAt === null;
         if (wantFull && p.model && p.model.kind !== models.kindOf(mode)) dropModel(p);
-        if (wantFull && !p.model) p.model = models.build(mode, p.look, p.id);
+        // (a model that couldn't be built isn't tried again every frame: once more after a new look or vehicle)
+        if (wantFull && !p.model && p.failedKind !== models.kindOf(mode)) {
+          p.model = models.build(mode, p.look, p.id);
+          p.failedKind = p.model ? null : models.kindOf(mode);
+        }
         if (!wantFull) dropModel(p);
         for (const c of p.standIn) c.visible = !p.model;
         if (p.model) models.pose(p.model, s, dt, cam ? cam.distanceTo(p.root.position) : 0);
         // tilt the craft, not the nameplate
         for (const c of p.root.children) if (c !== p.label) c.rotation.set(s.pitch, 0, s.roll);
-        const target = p.leftAt !== null ? Math.max(0, 1 - (now - p.leftAt) / LEAVE_FADE_MS) : p.away ? 0.3 : 1;
+        const target = p.leftAt !== null ? Math.max(0, 1 - (now - p.leftAt) / LEAVE_FADE_MS) : p.away ? 0.6 : 1;
         p.opacity += (target - p.opacity) * Math.min(1, dt * 6);
         p.mat.opacity = p.opacity;
         p.mat.depthWrite = p.opacity > 0.95;

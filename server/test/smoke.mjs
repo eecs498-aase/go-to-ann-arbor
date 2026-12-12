@@ -198,6 +198,27 @@ test('a taken train is relayed and named in a newcomer\'s welcome', async () => 
   a.close(); b.close(); c.close();
 });
 
+test('paintball: shots and hits are relayed, health is kept for newcomers', async () => {
+  const room = await newRoom();
+  const a = new Client(room), b = new Client(room);
+  const wa = await a.join('Ann'); const wb = await b.join('Bo');
+  a.send({ t: 'shot', o: [1, 2, 3], v: [0, 1, 85] });
+  const shot = await b.next('shot');
+  assert.equal(shot.id, wa.id); assert.deepEqual(shot.v, [0, 1, 85]);
+  a.send({ t: 'shot', o: [1, 2, 3], v: [0, 0, 9999] }); // too fast: dropped
+  a.send({ t: 'hit', target: wb.id, at: [1, 2, 9] });
+  const hit = await b.next('hit');
+  assert.equal(hit.target, wb.id); assert.equal(hit.id, wa.id);
+  b.send({ t: 'hp', hp: 75, by: wa.id });
+  const hp = await a.next('hp');
+  assert.equal(hp.hp, 75); assert.equal(hp.by, wa.id);
+  const c = new Client(room);
+  const wc = await c.join('Cy');
+  assert.equal(wc.players.find((p) => p.id === wb.id).hp, 75);
+  assert.equal(wc.players.find((p) => p.id === wa.id).hp, 100);
+  a.close(); b.close(); c.close();
+});
+
 test(`room full at ${MAX_PLAYERS} → 4001`, async () => {
   const room = await newRoom();
   const clients = [];

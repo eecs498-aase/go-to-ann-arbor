@@ -3491,6 +3491,8 @@ async function initApp() {
         else if (weather && lightingSystem.activePresetId === 'now') selectTime('now');
       },
       getCameraPosition: () => cameraSystem.camera?.position,
+      // the paintball marker's aim, mouse and sounds (net/paintball.js)
+      cameraSystem, canvas: renderer.domElement, cue: (kind, at, k) => audioSystem.cue(kind, at, k),
       // the mode as others should draw it: the same rules as the control hints (renderControlHints)
       getDisplayMode: () => {
         const cm = controllerManager, mode = cm.activeMode;

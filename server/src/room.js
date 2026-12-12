@@ -7,7 +7,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, MAX_JSON_BYTES, MAX_BINARY_BYTES, RESUME_MS, SILENCE_MS,
-  STATE_FRAME_BYTES, RELAYED_FRAME_BYTES, FLAG, MAX_SPEED_MS, RATE, readFrame
+  STATE_FRAME_BYTES, RELAYED_FRAME_BYTES, FLAG, MAX_SPEED_MS, RATE, PAINT, readFrame
 } from './protocol.js';
 
 const OPEN = 1;
@@ -17,6 +17,11 @@ const SETTING_KEYS = ['timeOfDay', 'weatherObs', 'density'];
 
 function hex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// three finite numbers, each within `max` of zero: a position or a velocity
+function vec3(v, max) {
+  return Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n) && Math.abs(n) <= max) ? v.map((n) => Math.round(n * 100) / 100) : null;
 }
 
 function cleanText(value, max) {
@@ -67,6 +72,11 @@ export class Room extends DurableObject {
       if (a.id !== null && !a.gone) out.push({ ws, a });
     }
     return out;
+  }
+
+  // where a player was in their last frame, or null
+  positionOf(id) {
+    return this.lastPos.get(id) || null;
   }
 
   send(ws, obj) {
@@ -166,7 +176,7 @@ export class Room extends DurableObject {
       return this.kick(ws, CLOSE.badJoin, 'join first', { keepResume: false });
     }
 
-    const kind = msg.t === 'chat' ? 'chat' : 'control';
+    const kind = msg.t === 'chat' ? 'chat' : msg.t === 'shot' || msg.t === 'hit' || msg.t === 'hp' ? 'paint' : 'control';
     const verdict = this.take(a.id, kind);
     if (verdict === 'abuse') return this.kick(ws, CLOSE.abuse, 'too many messages');
     if (verdict === 'drop') return;
@@ -201,6 +211,30 @@ export class Room extends DurableObject {
       }
       case 'settings':
         return this.onSettings(ws, a, msg);
+      // Paintball: shots for the others to see fly; a hit the shooter's game saw, for the one it hit (whose game takes
+      // the damage) and the rest; and a player's health, as their own game has it
+      case 'shot': {
+        const o = vec3(msg.o, 1e5), v = vec3(msg.v, PAINT.ballSpeed * 1.5);
+        if (o && v) this.broadcast({ t: 'shot', id: a.id, o, v }, ws);
+        return;
+      }
+      case 'hit': {
+        const target = Number(msg.target), at = vec3(msg.at, 1e5);
+        if (!Number.isInteger(target) || target === a.id || !at) return;
+        const them = this.joined().find((o) => o.a.id === target);
+        if (!them) return;
+        // (from out of range: their last positions say no)
+        const mine = this.positionOf(a.id), theirs = this.positionOf(target);
+        if (mine && theirs && Math.hypot(mine.x - theirs.x, mine.y - theirs.y, mine.z - theirs.z) > PAINT.maxRange + 60) return;
+        return this.broadcast({ t: 'hit', id: a.id, target, at }, ws);
+      }
+      case 'hp': {
+        const hp = Number(msg.hp), by = msg.by == null ? null : Number(msg.by);
+        if (!Number.isInteger(hp) || hp < 0 || hp > PAINT.maxHp) return;
+        a.hp = hp;
+        this.setAttachment(ws, a);
+        return this.broadcast({ t: 'hp', id: a.id, hp, by: Number.isInteger(by) ? by : null }, ws);
+      }
       default:
         return;
     }
@@ -253,7 +287,7 @@ export class Room extends DurableObject {
     this.setAttachment(ws, player);
     this.lastSeen.set(id, now);
 
-    const pub = (p) => ({ id: p.id, name: p.name, look: p.look, away: !!p.away, train: p.train || null });
+    const pub = (p) => ({ id: p.id, name: p.name, look: p.look, away: !!p.away, train: p.train || null, hp: p.hp ?? PAINT.maxHp });
     this.send(ws, {
       t: 'welcome', id, resume, owner: room.owner, roomStart: room.start, roomMs: this.roomMs(),
       settings: room.settings, players: others.map((o) => pub(o.a))

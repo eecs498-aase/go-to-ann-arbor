@@ -93,3 +93,37 @@ test('roomIdFrom accepts a code or a link, and refuses anything else', async () 
   assert.equal(roomIdFrom('hello'), null);
   assert.equal(roomIdFrom(''), null);
 });
+
+test('driving into another player\'s car bounces this player off it', async () => {
+  const { createRemotePhysics } = await import('../remote-physics.js');
+  const reports = [];
+  const car = { type: 'car', heading: 0, speed: 15, vx: 0, vz: 0, angularVel: 0, boxW: 0.86, boxL: 2.18, position: { x: 0, y: 0, z: 0 } };
+  const cm = { activeMode: 'car', getActiveEntity: () => car, reportCollision: (...r) => reports.push(r) };
+  // their car, standing still 6 m ahead, crosswise
+  const players = new Map([[2, { leftAt: null, body: { x: 0, y: 0, z: 6, yaw: Math.PI / 2, mode: 'car', prevX: 0, prevZ: 6, vx: 0, vz: 0 } }]]);
+  const physics = createRemotePhysics({ controllerManager: cm, players });
+  physics.step(1 / 60); // (the first frame sets where it was)
+  for (let i = 0; i < 30; i++) { car.position.z += car.speed / 60; physics.step(1 / 60); }
+  assert.ok(car.position.z < 6 - 2.18 - 0.86 + 0.05, `stopped short of their car, at z ${car.position.z.toFixed(2)}`);
+  assert.ok(car.speed < 15, 'slowed by the hit');
+  assert.ok(reports.length > 0 && reports[0][2] === 'vehicle', 'heard as a crash into a car');
+  // nobody's car is solid from a bridge above it
+  players.get(2).body.y = 10;
+  car.position.z = 3.5; car.speed = 5;
+  physics.step(1 / 60);
+  assert.equal(car.position.z, 3.5);
+});
+
+test('paintball: a ball hits a player on foot, a car only where it is, and nobody under a bridge', async () => {
+  const { insideBody, shapeOf } = await import('../paint-shapes.js');
+  const walker = { x: 10, y: 2, z: 5, yaw: 0, mode: 'person' };
+  assert.ok(insideBody(walker, 10.2, 3.2, 5)); // the chest
+  assert.ok(!insideBody(walker, 10.6, 3.2, 5)); // beside them
+  assert.ok(!insideBody(walker, 10, 4.5, 5)); // over their head
+  assert.ok(shapeOf('person').hurts && shapeOf('cyclist').hurts && !shapeOf('car').hurts);
+  const car = { x: 0, y: 0, z: 0, yaw: Math.PI / 2, mode: 'car' }; // pointing along +x
+  assert.ok(insideBody(car, 2, 1, 0)); // its nose
+  assert.ok(!insideBody(car, 0, 1, 2)); // past its side
+  assert.ok(!insideBody(car, 0, 2, 0)); // over its roof
+  assert.equal(shapeOf('train'), null);
+});

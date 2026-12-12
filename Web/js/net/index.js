@@ -11,6 +11,9 @@ import { createMultiplayerUI } from './ui.js';
 import { leaveRoomClock, updateSignalShift } from './room-clock.js';
 import { ROOM_ID } from './protocol.js';
 import { roomIdFrom } from './room-code.js';
+import { createRemotePhysics } from './remote-physics.js';
+import { createPaintball } from './paintball.js';
+import { FLAG } from './protocol.js';
 
 // The room server on Cloudflare (server/, `npm run deploy`). Every page uses it, wherever the page is served from,
 // so a room link works for anyone who opens it.
@@ -48,7 +51,8 @@ function setRoomInUrl(id) {
 // opts: scene, controllerManager, getDisplayMode, getCameraPosition, tier, and for the shared room settings
 // getSettings() → { timeOfDay, weatherObs } here now, onSettings(settings) to show the room's; railways to share
 // which trains players have taken
-export function initMultiplayer({ scene, controllerManager, getDisplayMode, getCameraPosition, tier = 'desktop', railways = null, getSettings = () => ({}), onSettings = () => {}, onJoin }) {
+// cameraSystem, canvas: for the paintball marker's aim and mouse; cue(kind, at, k): a sound from the game's audio
+export function initMultiplayer({ scene, controllerManager, getDisplayMode, getCameraPosition, cameraSystem = null, canvas = null, cue = () => {}, tier = 'desktop', railways = null, getSettings = () => ({}), onSettings = () => {}, onJoin }) {
   let name = store('mp-name') || 'Player ' + Math.floor(1000 + Math.random() * 9000);
   let color = store('mp-color') || COLORS[Math.floor(Math.random() * COLORS.length)];
   store('mp-name', name); store('mp-color', color);
@@ -57,6 +61,22 @@ export function initMultiplayer({ scene, controllerManager, getDisplayMode, getC
   const info = new Map(); // id → { id, name, color, away }
   const remote = createRemotePlayers({ scene, getCameraPosition, controllerManager, tier });
   const cm = controllerManager;
+  const physics = createRemotePhysics({ controllerManager, players: remote.players });
+  // Paintball: tags counted here from the health the players send (0, and who hit them)
+  function tagged(by, target) {
+    const shooter = info.get(by), them = target === null ? info.get(conn?.id) : info.get(target);
+    if (shooter) shooter.tags = (shooter.tags || 0) + 1;
+    refreshList();
+    if (target === null) ui.toast(`${shooter?.name || 'Someone'} tagged you out!`);
+    else if (by === conn?.id) ui.toast(`You tagged ${them?.name || 'someone'} out!`);
+    else ui.toast(`${shooter?.name || 'Someone'} tagged ${them?.name || 'someone'} out`);
+  }
+  const paint = createPaintball({
+    scene, controllerManager, getDisplayMode, cameraSystem, canvas, remote, cue,
+    getConn: () => (conn?.status === 'open' ? conn : null),
+    getMyColor: () => color,
+    onTagged: (by) => tagged(by, null)
+  });
   const lookNow = () => ({ color, car: cm.carLook ? { kind: cm.carLook.kind, hex: cm.carLook.hex, style: cm.carLook.style ?? 0 } : undefined });
   let lookKey = JSON.stringify(lookNow()), lookCheckAt = 0;
   const amHost = () => !conn || conn.owner === conn.id;
@@ -135,16 +155,17 @@ export function initMultiplayer({ scene, controllerManager, getDisplayMode, getC
     ui.setInRoom(true, link);
     ui.setStatus('Connecting…');
     conn = createConnection({ url: `${server}/room/${id}`, name, look: lookNow(), tier });
-    sender = createLocalSender({ controllerManager, getDisplayMode, send: (buf) => conn?.sendFrame(buf) });
+    sender = createLocalSender({ controllerManager, getDisplayMode, send: (buf) => conn?.sendFrame(buf), extraFlags: () => (paint.armed ? FLAG.armed : 0) });
 
     conn.on('status', (status, reason) => {
       ui.setStatus(status === 'open' ? '' : status === 'reconnecting' ? `Reconnecting…${reason ? ' (' + reason + ')' : ''}` : status === 'closed' && reason ? `Disconnected: ${reason}` : status === 'connecting' ? 'Connecting…' : '');
     });
     conn.on('welcome', (m) => {
+      const tagsBefore = new Map([...info].map(([id, p]) => [id, p.tags || 0]));
       info.clear();
-      info.set(m.id, { id: m.id, name, color, away: false });
+      info.set(m.id, { id: m.id, name, color, away: false, tags: tagsBefore.get(m.id) || 0 });
       for (const p of m.players) {
-        info.set(p.id, { id: p.id, name: p.name, color: colorOf(p.look), away: p.away });
+        info.set(p.id, { id: p.id, name: p.name, color: colorOf(p.look), away: p.away, tags: tagsBefore.get(p.id) || 0 });
         remote.add(p);
         if (p.train) trainTaken(p.train, p.id, true);
       }
@@ -161,7 +182,7 @@ export function initMultiplayer({ scene, controllerManager, getDisplayMode, getC
     });
     conn.on('joined', ({ player }) => {
       const known = info.has(player.id);
-      info.set(player.id, { id: player.id, name: player.name, color: colorOf(player.look), away: player.away });
+      info.set(player.id, { id: player.id, name: player.name, color: colorOf(player.look), away: player.away, tags: info.get(player.id)?.tags || 0 });
       remote.add(player);
       refreshList();
       if (!known) ui.toast(`${player.name} joined`);
@@ -182,6 +203,13 @@ export function initMultiplayer({ scene, controllerManager, getDisplayMode, getC
     conn.on('settings', (m) => { if (m.id !== conn?.id) onSettings(m.settings || {}); });
     conn.on('train-taken', (m) => trainTaken(m.trainId, m.id, true));
     conn.on('train-freed', (m) => trainTaken(m.trainId, m.id, false));
+    // paintball
+    conn.on('shot', (m) => paint.onShot(m));
+    conn.on('hit', (m) => paint.onHit(m, conn?.id));
+    conn.on('hp', (m) => {
+      remote.setHp(m.id, m.hp);
+      if (m.hp === 0 && Number.isInteger(m.by)) tagged(m.by, m.id);
+    });
     conn.on('chat', ({ id, text }) => {
       const p = info.get(id);
       ui.chat(p?.name || 'Someone', text, p?.color || '#ccc');
@@ -193,6 +221,7 @@ export function initMultiplayer({ scene, controllerManager, getDisplayMode, getC
     conn = null; sender = null; roomId = null;
     info.clear();
     remote.clear();
+    paint.reset();
     for (const trainId of [...remoteTrains.keys()]) trainTaken(trainId, null, false);
     leaveRoomClock();
     setRoomInUrl(null);
@@ -208,7 +237,7 @@ export function initMultiplayer({ scene, controllerManager, getDisplayMode, getC
 
   // ?mpdebug: the pieces on window.__mp, for looking at them from the console
   if (new URLSearchParams(location.search).has('mpdebug')) {
-    window.__mp = { remote, controllerManager, railways, remoteTrains, get conn() { return conn; }, info };
+    window.__mp = { remote, controllerManager, railways, remoteTrains, paint, get conn() { return conn; }, info };
   }
 
   const fromUrl = roomFromUrl();
@@ -234,6 +263,9 @@ export function initMultiplayer({ scene, controllerManager, getDisplayMode, getC
         }
       }
       remote.update(dt);
+      // other players are solid: this player bumps off them
+      if (conn) physics.step(dt);
+      paint.tick(dt, conn?.id ?? null);
     }
   };
 }

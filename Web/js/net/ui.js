@@ -84,7 +84,7 @@ export function createMultiplayerUI({ onStart, onJoin, onLeave, onChat, onName, 
   const or = el('p', 'mp-or', 'or join a friend’s room');
 
   const list = el('ul', 'mp-players');
-  const note = el('p', 'mp-note', 'You see each other move. Traffic and people on the street are your own for now.');
+  const note = el('p', 'mp-note', 'Paintball: on foot, press P for the marker. Traffic and people on the street are your own for now.');
   const chatLog = el('div', 'mp-chat');
   const chatInput = el('input', 'mp-chat-input');
   chatInput.placeholder = 'Say something…';
@@ -131,7 +131,7 @@ export function createMultiplayerUI({ onStart, onJoin, onLeave, onChat, onName, 
         const li = el('li');
         const dot = el('span', 'mp-dot');
         dot.style.background = p.color;
-        li.append(dot, el('span', null, p.name + (p.id === meId ? ' (you)' : '') + (p.id === ownerId ? ' · host' : '') + (p.away ? ' · away' : '')));
+        li.append(dot, el('span', null, p.name + (p.id === meId ? ' (you)' : '') + (p.id === ownerId ? ' · host' : '') + (p.away ? ' · away' : '') + (p.tags ? ` · ${p.tags} tag${p.tags === 1 ? '' : 's'}` : '')));
         return li;
       }));
       toggle.textContent = inRoom ? `Room · ${players.length}` : 'Play with friends';
