@@ -14,6 +14,18 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+## Food delivery
+
+Choose **Start shift** on the A2 Eats phone. Each incoming offer has **15 seconds** to be **Accepted** or **Declined**; unanswered offers auto-decline without a rating penalty and disappear from the phone list. Accepted orders have two minutes to reach pickup, then a fresh two minutes to deliver. Follow the GPS, walk within range, and use **F** or the existing controller/touch contextual action. Several meals can be carried together.
+
+Round one starts with one offer, requires two completed deliveries, and lasts four minutes. Offers continue every 45 seconds until the round timer ends, even after the quota is met. Each later round adds one required delivery and two minutes. Declining has no rating penalty.
+
+The shift rating starts at 3.0/5. Completed deliveries add 0.25; accepted orders that expire subtract 0.5. Falling below 2.0 fails the round immediately. Teleporting during an active round asks for confirmation first: confirming fails the round, while cancelling keeps it running. This includes map/menu teleports and travel shortcuts that relocate you to a distant vehicle. At the round deadline, unfinished accepted orders fail; you pass only if your rating is high enough and you reached the quota. Use **Next round** after passing or **Retry round** after failing.
+
+The selected pickup building is yellow, with a pickup ring. The drop-off building is green with a visible delivery area: deliver within 5 metres of any part of its footprint, rather than at one exact address point. Choose an accepted order on the phone to switch its route and highlight. **End shift** restores your previous GPS waypoint. Shifts last only for the current session.
+
+Run checks with `node --test tests/*.test.mjs` (Node.js 22 or newer). See [the design](docs/food-delivery-design.md), [implementation plan](docs/food-delivery-implementation-plan.md), and [performance notes](docs/food-delivery-performance.md).
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)
