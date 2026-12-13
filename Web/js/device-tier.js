@@ -56,6 +56,7 @@ export function qualityChoice() {
   } catch { return 'auto'; }
 }
 export function setQualityChoice(v) {
+  clearSafeGraphics(); // (a quality picked by hand is tried as it is)
   try {
     if (v === 'full' || v === 'lighter') localStorage.setItem(QUALITY_KEY, v);
     else localStorage.removeItem(QUALITY_KEY);
@@ -80,6 +81,29 @@ export function phoneCanvas(canvas, k = 0.5) {
   canvas.width = canvas.height = 0;
   return out;
 }
+
+// Safe graphics: after the graphics stopped (a GPU reset, often a laptop's Intel graphics under Windows, where Windows
+// resets a GPU kept busy for 2 s, or WebGL refused), the game starts again once with the parts most likely to blame
+// off: the lighter city, no ambient occlusion, glow or smoothed edges, a smaller picture, the plain depth buffer, the
+// graphics the browser picks by default, and its shaders compiled a few at a time. Kept in this browser for 30 days,
+// or until a quality is picked by hand; `?safe` in the address turns it on for one visit.
+const SAFE_KEY = 'annArborSafeGraphics';
+const SAFE_DAYS = 30;
+function readSafe() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SAFE_KEY) || 'null');
+    return v && Date.now() - (v.at || 0) < SAFE_DAYS * 864e5 ? v : null;
+  } catch { return null; }
+}
+export function safeGraphicsOn() { return !!TIER.safe; }
+// saves the mark for the next start; false when the browser keeps nothing (so a reload would only fail the same way)
+export function markSafeGraphics(why) {
+  try {
+    localStorage.setItem(SAFE_KEY, JSON.stringify({ at: Date.now(), why: String(why || '').slice(0, 200) }));
+    return true;
+  } catch { return false; }
+}
+export function clearSafeGraphics() { try { localStorage.removeItem(SAFE_KEY); } catch { /* nothing kept */ } }
 
 async function chooseTier() {
   let name = XBOX ? 'xbox' : TOUCH_DEVICE ? 'phone' : 'light';
@@ -117,7 +141,14 @@ async function chooseTier() {
   }
   const asked = new URLSearchParams(location.search).get('tier');
   if (TIERS[asked]) name = asked;
+  // safe graphics (above): the lighter city, held lighter still (not on a phone or the Xbox, whose tiers are their own)
+  const safe = new URLSearchParams(location.search).has('safe') ? { why: 'asked in the address' } : readSafe();
+  if (safe && !TOUCH_DEVICE && !XBOX && !TIERS[asked]) name = 'slow';
   Object.assign(TIER, TIERS[name]);
+  if (safe && !TOUCH_DEVICE && !XBOX) {
+    Object.assign(TIER, { safe: true, ao: false, bloom: false, antialias: false, shadows: false, scale: Math.min(TIER.scale, 0.7) });
+    log(`[tier] safe graphics (${safe.why || 'the graphics stopped last time'})`);
+  }
   // Firefox's macOS WebGL2 backend stalls heavily on 4x MSAA RGBA16F offscreen blits + 11-pass HDR bloom
   if (FIREFOX && !asked) {
     Object.assign(TIER, { bloom: false, ao: false, antialias: false, scale: Math.min(TIER.scale, 0.75), farCut: Math.min(TIER.farCut, 0.65) });

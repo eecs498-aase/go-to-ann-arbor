@@ -41,7 +41,7 @@ import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
 import { gpuOnly, releaseUploaded, useRenderer } from './gpu-only.js';
 import { multiRange, setMultiRangeRenderer } from './multi-range.js';
-import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
+import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice, markSafeGraphics } from './device-tier.js';
 import { initMultiplayer } from './net/index.js';
 import { signalShift } from './net/room-clock.js';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
@@ -169,14 +169,31 @@ async function initApp() {
     loadingFill.style.transform = `scaleX(${Math.min(1, Math.max(0, p))})`;
   };
 
-  // The words over everything once the graphics are gone (see the renderer below)
+  // The words over everything once the graphics are gone (see the renderer below). In a browser on a computer, the
+  // first time, the game starts again by itself in safe graphics (device-tier.js): a laptop's Intel graphics under
+  // Windows stopped while the city loaded, and opening it again only stopped them again. Not on the Xbox, whose browser
+  // refuses WebGL to the page until the app opens again, nor in Lamp's preview.
   function graphicsGone(why) {
     log(`[device] graphics lost (${why})`);
     if (document.getElementById('graphics-gone')) return;
+    const restart = !TIER.safe && !XBOX && TIER.name !== 'phone' && !window.lampPreview && markSafeGraphics(why);
+    const noWebGL = /no WebGL/.test(why);
     const d = document.createElement('div');
     d.id = 'graphics-gone';
     d.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0d1117;color:#fff;font:600 44px system-ui,sans-serif;text-align:center;padding:60px';
-    d.innerHTML = '<div>The graphics stopped</div><div style="font-weight:400;font-size:30px;opacity:.75;max-width:1100px">Close Go To Ann Arbor and open it again. You\'ll be back where you were.</div>';
+    const small = (t) => `<div style="font-weight:400;font-size:clamp(15px,2.4vw,30px);opacity:.75;max-width:1100px">${t}</div>`;
+    d.style.fontSize = 'clamp(22px,3.6vw,44px)';
+    if (restart) {
+      d.innerHTML = '<div>The graphics stopped</div>' + small('Starting again with simpler graphics…');
+      setTimeout(() => location.reload(), 1500);
+    } else if (noWebGL && !XBOX) {
+      // (the browser gave the page no 3D at all: its graphics turned off, or the driver blocked)
+      d.innerHTML = '<div>This browser isn\'t giving the game 3D graphics</div>' + small('Turn on “Use graphics acceleration when available” in the browser\'s settings (System), update the computer\'s graphics driver (Intel, NVIDIA or AMD), then restart the browser and open Go To Ann Arbor again.');
+    } else {
+      d.innerHTML = '<div>The graphics stopped</div>' + small(TIER.safe && !XBOX
+        ? 'They stopped with simpler graphics too. Updating the computer\'s graphics driver (Intel, NVIDIA or AMD) usually fixes this. Then restart the browser and open Go To Ann Arbor again.'
+        : 'Close Go To Ann Arbor and open it again. You\'ll be back where you were.');
+    }
     document.body.appendChild(d);
   }
 
@@ -228,7 +245,8 @@ async function initApp() {
   };
   // Kept through a change: a new one would compile every shader again.
   const renderer = await live.keep('renderer', async () => {
-    const made = new THREE.WebGPURenderer({ antialias: QUALITY.antialias, powerPreference: 'high-performance', reversedDepthBuffer: true, forceWebGL: true });
+    // (in safe graphics, device-tier.js: the plain depth buffer and the graphics the browser picks)
+    const made = new THREE.WebGPURenderer({ antialias: QUALITY.antialias, powerPreference: TIER.safe ? 'default' : 'high-performance', reversedDepthBuffer: !TIER.safe, forceWebGL: true });
     try {
       await made.init();
     } catch (e) {
@@ -3106,7 +3124,8 @@ async function initApp() {
 
   // Compile shaders behind the loading screen. Overlapping compileAsync() jobs keep compilation moving
   // while individual jobs yield to the browser.
-  const COMPILE_POOL = 16;
+  // (two at a time in safe graphics: a pile of them at once kept an Intel GPU busy past Windows' 2 s limit)
+  const COMPILE_POOL = TIER.safe ? 2 : 16;
   const nextTask = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((resolve) => setTimeout(resolve, 0)));
   async function precompileShaders() {
     await showLoadingStage('Preparing reflections and bloom...');
