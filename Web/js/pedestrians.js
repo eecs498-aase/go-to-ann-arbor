@@ -735,7 +735,7 @@ function buildPersonGeometry(detail = 1) {
 // ============================================================================
 const PACK_COLORS = [0x1f2a44, 0x1c1c1e, 0x55585d, 0xb8952a, 0x5e2430, 0x2f4a3a, 0x00274c, 0x3a3a3a];
 const MAIZE = 0xffcb05, MICHIGAN_BLUE = 0x00274c;
-const STYLE = { MAIZE_BLUE: 2, CASUAL: 4 }; // flags added to info.y (female 0/1) in a rig's pose
+const STYLE = { MAIZE_BLUE: 2, CASUAL: 4, GAME_MICHIGAN: 8, GAME_OHIO: 16 }; // flags added to info.y (female 0/1)
 const COAT_COLORS = [0x2b3a52, 0x33332f, 0x8a6a44, 0x5a2f2f, 0x4f5238, 0x6a6a66, 0x222024, 0x7d3f22];
 const COAT_COLORS_F = [0x7a2630, 0xb89a72, 0x2e3e5c, 0x1f1d22, 0xc9c1b2, 0x5b6b4a, 0x8c5a7a, 0x3c3c40];
 const SHIRT_COLORS = [0xe8e6e0, 0xb8c4d8, 0xcfc8b8, 0x9aa7b8];
@@ -812,23 +812,26 @@ function createPersonMaterial(pose, detail = 1) {
   const female = femaleOf;
   const maizeBlue = fract(info.y.mul(0.5).floor().mul(0.5)).mul(2.0);
   const casual = step(3.5, info.y);
+  const gameMichigan = fract(info.y.mul(0.125).floor().mul(0.5)).mul(2.0);
+  const gameOhio = fract(info.y.mul(0.0625).floor().mul(0.5)).mul(2.0);
+  const gamePlayer = max(gameMichigan, gameOhio);
   const lane = (salt) => fract(sin(info.x.add(salt).mul(12.9898)).mul(43758.5453));
   const skinCol = vertexStage(pickColorFromPalette(SKIN_COLORS, lane(17.0))).toVar();
   const hairCol = vertexStage(pickColorFromPalette(HAIR_COLORS, lane(3.0))).toVar();
   // (a maize or Michigan-blue jacket or hoodie: about two blue to every maize)
-  const coatCol = vertexStage(mix(
+  const coatCol = vertexStage(mix(mix(mix(
     mix(pickColorFromPalette(COAT_COLORS, lane(29.0)), pickColorFromPalette(COAT_COLORS_F, lane(29.0)), female),
-    mix(color(MAIZE), color(MICHIGAN_BLUE), step(0.36, lane(97.0))),
-    maizeBlue
-  )).toVar();
+    mix(color(MAIZE), color(MICHIGAN_BLUE), step(0.36, lane(97.0))), maizeBlue),
+    color(MICHIGAN_BLUE), gameMichigan), color(0xbb0000), gameOhio)).toVar();
   const shirtCol = vertexStage(pickColorFromPalette(SHIRT_COLORS, lane(71.0))).toVar();
-  const legsCol = vertexStage(
-    mix(pickColorFromPalette(LEG_COLORS, lane(47.0)), pickColorFromPalette(LEG_COLORS_F, lane(47.0)), female)
-  ).toVar();
+  const legsCol = vertexStage(mix(
+    mix(pickColorFromPalette(LEG_COLORS, lane(47.0)), pickColorFromPalette(LEG_COLORS_F, lane(47.0)), female),
+    color(0xe7e8ec), gamePlayer
+  )).toVar();
   const bald = vertexStage(step(lane(41.0), 0.08).mul(float(1.0).sub(female))).toVar();
   // Lamp: a tailored jacket (lapels, shirt V) on about three in ten (the New York original's 58% was a Manhattan
   // office crowd's), on none in maize and blue, and on fewer on campus and in the neighbourhoods (`casual`)
-  const tailored = vertexStage(step(0.7, lane(89.0)).mul(float(1.0).sub(maizeBlue)).mul(float(1.0).sub(casual))).toVar();
+  const tailored = vertexStage(step(0.7, lane(89.0)).mul(float(1.0).sub(maizeBlue)).mul(float(1.0).sub(casual)).mul(float(1.0).sub(gamePlayer))).toVar();
   const hemY = vertexStage(mix(mix(0.955, 0.88, female), 1.0, lane(61.0))).toVar();
   const sneaker = vertexStage(step(0.4, lane(5.0))).toVar();
   const upperCol = vertexStage(
@@ -840,7 +843,7 @@ function createPersonMaterial(pose, detail = 1) {
   ).toVar();
   const soleCol = vertexStage(mix(color(0x191816), color(0xd5d1c8), sneaker)).toVar();
   // Lamp: backpacks (their straps over the shoulders, front and back)
-  const hasPack = vertexStage(step(lane(83.0), PACK_SHARE)).toVar();
+  const hasPack = vertexStage(step(lane(83.0), PACK_SHARE).mul(float(1.0).sub(gamePlayer))).toVar();
   const packCol = vertexStage(pickColorFromPalette(PACK_COLORS, lane(59.0))).toVar();
   const cuffCol = vertexStage(mix(coatCol.mul(0.72), shirtCol, tailored)).toVar();
   const roughnessVal = vertexStage(
@@ -1015,10 +1018,10 @@ class PersonCrowd {
    * @param {number} maxCount - most people drawn at once
    * @param {{ farDistance?: number, castShadow?: boolean }} options - beyond farDistance (m) people use the far LOD
    */
-  constructor(maxCount, { farDistance = 34, castShadow = true } = {}) {
+  constructor(maxCount, { farDistance = 34, castShadow = true, detail = null } = {}) {
     this.farDistance = farDistance;
     this.updates = 0;
-    const levels = Number.isFinite(farDistance) ? [1, 0] : [1];
+    const levels = detail == null ? (Number.isFinite(farDistance) ? [1, 0] : [1]) : [detail];
     this.lods = levels.map((detail) => {
       // Lamp: on WebGL (which the game forces) three.js reads a storage buffer by index only as a "PBO", a float
       // texture fetched by texel; without that the buffer is bound as a plain vertex attribute and every
