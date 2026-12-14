@@ -3,6 +3,8 @@
 > Status: **approved; P1, P2 and P5 built.** P1 (10 Dec 2026): gun, Hydra, explosions, minimal IHADSS. P2 (11 Dec): the FCR's scans, classes, priority list, mast-top line of sight, target symbols and a radar scope on the IHADSS, with its flight symbology. P5 (11 Dec): the AH-64D airframe in Helo Drab, its stores and wheels. P3 (guided missiles) is not built; P4 and P6 to come.
 > Scope: replace the player's helicopter with an AH-64D Apache Longbow, carrying real-world weapons, the Longbow fire-control radar, flares, and explosion effects.
 
+> **中文评审稿** · [P2、P3、P4 的界面、镜头与视听反馈](design-p2-p3-p4-zh.md) · 仅供交互评审，以非战斗场景验证，阶段进度不变。
+
 ---
 
 ## 1. Goals and non-goals
