@@ -1267,7 +1267,8 @@ async function initApp() {
   const apacheWeapons = createApacheWeapons({ scene, cm: controllerManager, traffic: trafficSystem, explosions, audio: audioSystem,
     canvas: renderer.domElement, notice: (t, secs) => showNotice(t, secs),
     camera: () => (['chase', 'action', 'pov'].includes(cameraSystem.activePresetId) ? cameraSystem.camera : null),
-    enabled: () => !split.drawn && !mapSystem.isFullMapOpen, radar: apacheRadar });
+    enabled: () => !split.drawn && !mapSystem.isFullMapOpen, radar: apacheRadar,
+    planes: () => planesPart.made?.planes ?? null, cameraSystem });
   const apacheHud = createApacheHud();
   // the keys card on the left (key-card.js): this way of travelling's keys, the Apache's with what each is set to
   const keyCard = createKeyCard(document.getElementById('hud-key-card'));
@@ -1963,6 +1964,7 @@ async function initApp() {
     selectTime('now');
     touchControls.reset();
     gamepadControls.reset();
+    apacheWeapons.clearTransient();
     cameraSystem.resetForTeleport();
     selectCamera('chase', true);
     savePlayerState();
@@ -2485,6 +2487,7 @@ async function initApp() {
   }
 
   function selectCamera(camId, snap = false) {
+    apacheWeapons.exitSpikeCam(true);
     cameraSystem.setCameraPreset(camId, snap);
     cameraButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-camera') === camId);

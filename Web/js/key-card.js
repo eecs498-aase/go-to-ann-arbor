@@ -12,7 +12,8 @@ const STORE = 'keyCardOpen';
 
 // a key's code as its cap reads
 const CAPS = {
-  Space: 'Space', Tab: 'Tab', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Slash: '/', ShiftLeft: 'Shift'
+  Space: 'Space', Tab: 'Tab', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Slash: '/', ShiftLeft: 'Shift',
+  Enter: 'Enter', Semicolon: ';', Escape: 'Esc'
 };
 const cap = (code) => CAPS[code] ?? code.replace(/^Key/, '').replace(/^Digit/, '');
 
@@ -47,18 +48,33 @@ function sections({ mode, getOut, apache, camera }) {
   if (getOut) out[0].rows.push([['KeyF'], getOut]);
   // the Apache's weapons and radar (apache-weapons.js readout), with what each is set to
   if (apache) {
-    const unit = apache.weapon === 'gun' ? 'rds' : apache.weapon === 'hydra' ? 'rkt' : '';
-    out.push({ title: 'Apache weapons', rows: [
-      [['Tab'], 'Weapon', apache.name],
-      [['KeyK', 'Click'], 'Fire'],
-      [['BracketLeft', 'BracketRight'], apache.weapon === 'gun' ? 'Burst' : 'Salvo', `${apache.quantity} ${unit}`.trim()],
-      [['KeyP'], 'Laser', apache.laser ? 'On' : 'Off'],
-      [['Backslash'], 'Loadout (landed)', apache.loadout]
-    ] });
-    out.push({ title: 'Radar', rows: [
-      [['KeyU'], 'Mode', RADAR_MODES[apache.radar?.mode] ?? 'Off'],
-      [['KeyZ'], 'Next target']
-    ] });
+    if (apache.missiles?.spikeCam?.active) {
+      out.push({ title: 'Spike NLOS cam', rows: [
+        [['Drag'], 'Steer missile'],
+        [['KeyW', 'KeyS', 'KeyA', 'KeyD'], 'Fine steer'],
+        [['Click', 'KeyK'], 'Optical lock'],
+        [['Semicolon'], 'Resume Auto'],
+        [['Escape'], 'Back to Apache']
+      ] });
+    } else {
+      const unit = apache.weapon === 'gun' ? 'rds' : apache.weapon === 'hydra' ? 'rkt' : '';
+      const modeLabel = apache.weapon === 'gun' ? 'Burst' : apache.weapon === 'hydra' ? 'Salvo' : 'Mode';
+      const modeVal = (apache.weapon === 'gun' || apache.weapon === 'hydra') ? `${apache.quantity} ${unit}`.trim() : (apache.submode || '');
+      const laseVal = !apache.laser ? 'Off' : apache.laserTrack?.blocked ? 'Blocked' : apache.laserTrack?.tracking ? 'Track' : 'On';
+      out.push({ title: 'Apache weapons', rows: [
+        [['Tab'], 'Weapon', apache.name],
+        [['KeyK', 'Click'], 'Fire'],
+        [['R-Click', 'Enter'], 'Quick lock'],
+        [['BracketLeft', 'BracketRight'], modeLabel, modeVal],
+        [['KeyP'], 'Laser', laseVal],
+        [['KeyJ'], 'Flares', String(apache.flares ?? 0)],
+        [['Backslash'], 'Loadout (landed)', apache.loadout]
+      ] });
+      out.push({ title: 'Radar', rows: [
+        [['KeyU'], 'Mode', RADAR_MODES[apache.radar?.mode] ?? 'Off'],
+        [['KeyZ'], 'Next target']
+      ] });
+    }
   }
   out.push({ title: 'View', rows: [
     [['Drag'], apache ? 'Look · Aim' : 'Look around'],
@@ -94,7 +110,7 @@ function createKeyCard(el) {
   // (a key's cap, or the mouse's: 'Drag', 'Click')
   function keycap(k) {
     const kbd = document.createElement('kbd');
-    const mouse = k === 'Drag' || k === 'Click';
+    const mouse = k === 'Drag' || k === 'Click' || k === 'R-Click';
     kbd.textContent = mouse ? k : cap(k);
     if (mouse) kbd.className = 'key-card-mouse';
     return kbd;

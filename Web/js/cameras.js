@@ -107,6 +107,7 @@ class CameraSystem {
     canvas.style.touchAction = 'none';
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (this.override && this.controllerManager.autoHover) return;
       if (e.button !== 0 || pointers.size >= 2) return;
       // Only two touch pointers may share a gesture; mouse and pen drags stay independent.
       if (pointers.size && (e.pointerType !== 'touch' || pointers.values().next().value.type !== 'touch')) return;
@@ -158,6 +159,7 @@ class CameraSystem {
     });
 
     canvas.addEventListener('wheel', (e) => {
+      if (this.override && this.controllerManager.autoHover) return;
       e.preventDefault();
       this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + e.deltaY * 0.001));
     }, { passive: false });
@@ -226,6 +228,8 @@ class CameraSystem {
     // champion card away once the player is well clear of the tree)
     this.flyover = null;
     this.jumpCam = null;
+    this.override = null;
+    this.controllerManager.autoHover = false;
     this._jumpLooked = false;
     this.setCameraPreset('chase', true);
   }

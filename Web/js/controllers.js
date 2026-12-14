@@ -5528,30 +5528,28 @@ class ThirdPersonControllerManager {
     // it climbs faster once well above the rooftops, so the ceiling is a minute and a half away, not three
     const maxVertSpeed = 16.0 + 14 * Math.min(1, Math.max(0, (h.position.y - 250) / 250));
 
-    let fwdInput = 0;
-    if (this.keys.forward) fwdInput = this.keys.forward;
-    else if (this.keys.backward) fwdInput = -this.keys.backward;
-
-    let yawInput = 0;
-    if (this.keys.left) yawInput = this.keys.left;
-    if (this.keys.right) yawInput = -this.keys.right;
-
-    let vertInput = 0;
-    if (this.keys.up) vertInput = this.keys.up;
-    else if (this.keys.down) vertInput = -this.keys.down;
+    let fwdInput = 0, yawInput = 0, vertInput = 0;
+    if (!this.autoHover) {
+      if (this.keys.forward) fwdInput = this.keys.forward;
+      else if (this.keys.backward) fwdInput = -this.keys.backward;
+      if (this.keys.left) yawInput = this.keys.left;
+      if (this.keys.right) yawInput = -this.keys.right;
+      if (this.keys.up) vertInput = this.keys.up;
+      else if (this.keys.down) vertInput = -this.keys.down;
+    }
 
     if (fwdInput !== 0) {
       h.speed += fwdInput * 32.0 * dt;
       h.speed = Math.max(-maxHorizSpeed * 0.6, Math.min(maxHorizSpeed, h.speed));
     } else {
-      h.speed *= Math.max(0, 1 - dt * 1.8);
+      h.speed *= Math.max(0, 1 - dt * (this.autoHover ? 4.5 : 1.8));
     }
 
     if (vertInput !== 0) {
       h.verticalSpeed += vertInput * 22.0 * dt;
       h.verticalSpeed = Math.max(-maxVertSpeed, Math.min(maxVertSpeed, h.verticalSpeed));
     } else {
-      h.verticalSpeed *= Math.max(0, 1 - dt * 3.5);
+      h.verticalSpeed *= Math.max(0, 1 - dt * (this.autoHover ? 5.0 : 3.5));
     }
 
     h.heading += yawInput * 1.45 * dt;

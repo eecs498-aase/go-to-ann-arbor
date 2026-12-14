@@ -808,6 +808,67 @@ function rocketMotor(ctx, seed) {
   }, 0.7);
 }
 
+// Guided missile launch motor: deeper, heavier ignition thump and longer roaring whoosh
+function missileMotor(ctx, seed) {
+  const random = randomSource(seed);
+  const rate = ctx.sampleRate, lo = 1 - Math.exp(-TAU * 170 / rate), hi = 1 - Math.exp(-TAU * 2400 / rate);
+  let a = 0, b = 0;
+  return makeBuffer(ctx, 2.1, (t) => {
+    const noise = random() * 2 - 1;
+    a += (noise - a) * lo; b += (noise - b) * hi;
+    const thump = Math.sin(TAU * (85 - t * 220) * t) * Math.exp(-t * 24);
+    const roar = Math.min(1, t / 0.03) * Math.exp(-t * 1.45);
+    const crackle = random() < 0.015 ? (random() * 2 - 1) * 2.2 : 0;
+    return thump * 0.8 + (b - a * 0.3) * roar * 1.05 + a * roar * 1.25 + crackle * roar * 0.4;
+  }, 0.75);
+}
+
+// M130 flare cartridge pop: sharp dry pyrotechnic bang
+function flarePopBuf(ctx, seed) {
+  const random = randomSource(seed);
+  const rate = ctx.sampleRate, lo = 1 - Math.exp(-TAU * 380 / rate);
+  let a = 0;
+  return makeBuffer(ctx, 0.16, (t) => {
+    const noise = random() * 2 - 1;
+    a += (noise - a) * lo;
+    const pop = Math.sin(TAU * (210 - t * 900) * t) * Math.exp(-t * 42);
+    const snap = noise * Math.exp(-t * 65);
+    return pop * 0.9 + snap * 0.75 + a * Math.exp(-t * 26) * 0.5;
+  }, 0.8);
+}
+
+// Burning magnesium flare hiss: bright airy sizzle fading smoothly
+function flareHissBuf(ctx, seed) {
+  const random = randomSource(seed);
+  const rate = ctx.sampleRate, hp = 1 - Math.exp(-TAU * 1800 / rate);
+  let lp = 0;
+  return makeBuffer(ctx, 0.95, (t) => {
+    const noise = random() * 2 - 1;
+    lp += (noise - lp) * hp;
+    const env = Math.min(1, t / 0.04) * Math.exp(-t * 2.2);
+    return (noise - lp) * env * 0.85;
+  }, 0.7);
+}
+
+// Stinger IR seeker growl / lock tone pulse
+function tonePulseBuf(ctx, dur, f0, f1, grit) {
+  return makeBuffer(ctx, dur, (t) => {
+    const env = Math.min(1, t / 0.01) * Math.min(1, (dur - t) / 0.02);
+    const f = f0 + (f1 - f0) * (t / dur);
+    const s = Math.sin(TAU * f * t) + grit * Math.sin(TAU * (f * 2.02) * t) * 0.5 + grit * Math.sin(TAU * 38 * t) * 0.35;
+    return s * env * 0.55;
+  }, 0.7);
+}
+
+// ASE RWR lock warble / MAW missile alert rapid dual-tone
+function dualToneBuf(ctx, dur, fA, fB, rateHz) {
+  return makeBuffer(ctx, dur, (t) => {
+    const env = Math.min(1, t / 0.008) * Math.min(1, (dur - t) / 0.015);
+    const f = Math.sin(TAU * rateHz * t) >= 0 ? fA : fB;
+    return (Math.sin(TAU * f * t) * 0.75 + Math.sin(TAU * f * 2 * t) * 0.2) * env;
+  }, 0.75);
+}
+
 // An explosion: the blast's crack, then a deep rolling rumble that dies away, with debris and the fireball's crackle in
 // it. `long` (s): how long the rumble rolls on, short for a 30 mm round's burst and long for a missile's
 function explosionBoom(ctx, seed, long) {
@@ -876,6 +937,13 @@ export function createEventResources(ctx, resources) {
   lazy(out, 'fence', () => [fenceCrack(ctx, 2701), fenceCrack(ctx, 2702)]);
   lazy(out, 'gun', () => [gunShot(ctx, 3201), gunShot(ctx, 3202), gunShot(ctx, 3203)]);
   lazy(out, 'rocket', () => [rocketMotor(ctx, 3301), rocketMotor(ctx, 3302)]);
+  lazy(out, 'missile', () => [missileMotor(ctx, 3501), missileMotor(ctx, 3502)]);
+  lazy(out, 'flarePop', () => [flarePopBuf(ctx, 3511), flarePopBuf(ctx, 3512)]);
+  lazy(out, 'flareHiss', () => flareHissBuf(ctx, 3521));
+  lazy(out, 'stingerGrowl', () => tonePulseBuf(ctx, 0.18, 220, 290, 0.45));
+  lazy(out, 'stingerLock', () => tonePulseBuf(ctx, 0.16, 1180, 1180, 0.12));
+  lazy(out, 'rwrLock', () => dualToneBuf(ctx, 0.16, 920, 1260, 18));
+  lazy(out, 'mawAlert', () => dualToneBuf(ctx, 0.16, 1520, 880, 12));
   lazy(out, 'booms', () => ({ small: [explosionBoom(ctx, 3401, 0.55), explosionBoom(ctx, 3402, 0.55)],
     large: [explosionBoom(ctx, 3411, 2.6), explosionBoom(ctx, 3412, 2.6)] }));
   const animals = {
@@ -906,7 +974,8 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const intensity = clamp(finite(options.intensity, 1));
   const levels = { pop: 0.5, footstep: 0.22, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.22, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
-    coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, gun: 0.55, rocket: 0.5, boom: 0.9 };
+    coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, gun: 0.55, rocket: 0.5, missile: 0.62,
+    flarePop: 0.48, flareHiss: 0.26, stingerGrowl: 0.14, stingerLock: 0.18, rwrLock: 0.24, mawAlert: 0.32, boom: 0.9 };
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
   const gain = ctx.createGain();
   gain.gain.value = intensity * levels[kind];
@@ -1051,6 +1120,14 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   } else if (kind === 'rocket') {
     const set = resources.rocket;
     play(set[Math.floor(random() * set.length)], start, 0.9 + random() * 0.2);
+  } else if (kind === 'missile') {
+    const set = resources.missile;
+    play(set[Math.floor(random() * set.length)], start, 0.92 + random() * 0.14);
+  } else if (kind === 'flarePop') {
+    const set = resources.flarePop;
+    play(set[Math.floor(random() * set.length)], start, 0.92 + random() * 0.16);
+  } else if (kind === 'flareHiss' || kind === 'stingerGrowl' || kind === 'stingerLock' || kind === 'rwrLock' || kind === 'mawAlert') {
+    play(resources[kind], start, 1);
   } else if (kind === 'boom') {
     // a 30 mm round's short burst, a rocket's bigger one (the long rumble played quicker), a missile's long roll
     const size = options.size || 'medium';

@@ -46,11 +46,13 @@ function createApacheRadar({ cm, traffic, parkedCars = null, planes = () => null
     beam: 0, // rad: the beam's bearing off the nose (+ left), or (ATM) off north
     dir: 1, // the GTM sweep's way across
     scans: 0,
-    progress: 0 // 0..1 through this scan
+    progress: 0, // 0..1 through this scan
+    lostTimer: 0 // s remaining to show TGT LOST after a selected target disappears
   };
   const tracks = new Map(); // id -> track
   const list = []; // the priority list, best first
   let selectedId = 0;
+  let autoPick = true; // select list[0] once on first scan after radar enable/mode change
   const ids = new WeakMap();
   let nextId = 1;
   const idOf = (ref) => { let id = ids.get(ref); if (!id) ids.set(ref, (id = nextId++)); return id; };
@@ -210,12 +212,13 @@ function createApacheRadar({ cm, traffic, parkedCars = null, planes = () => null
   // --- each frame ---------------------------------------------------------------------------------------------------------
   let on = false;
   function update(dt, h, armed) {
+    if (state.lostTimer > 0) state.lostTimer = Math.max(0, state.lostTimer - dt);
     const want = armed && state.mode !== 'off';
     if (!want) {
-      if (on) { tracks.clear(); list.length = 0; selectedId = 0; candidates.length = 0; on = false; }
+      if (on) { tracks.clear(); list.length = 0; selectedId = 0; autoPick = true; candidates.length = 0; on = false; }
       return;
     }
-    if (!on) { on = true; state.beam = state.mode === 'gtm' ? -FCR.gtmSector / 2 : h.heading; state.dir = 1; state.progress = 0; gather(h); }
+    if (!on) { on = true; autoPick = true; state.beam = state.mode === 'gtm' ? -FCR.gtmSector / 2 : h.heading; state.dir = 1; state.progress = 0; gather(h); }
     h.tiltPivot.updateWorldMatrix(true, false);
     h.tiltPivot.localToWorld(mast.set(...RADOME));
 
@@ -272,7 +275,17 @@ function createApacheRadar({ cm, traffic, parkedCars = null, planes = () => null
     list.sort((a, b) => b.rank - a.rank);
     if (list.length > FCR.shown) list.length = FCR.shown;
     list.forEach((t, i) => { t.n = i + 1; });
-    if (!list.some((t) => t.id === selectedId)) selectedId = list[0]?.id ?? 0;
+    // Keep cursor on the same entity across priority reorders; if the selected track disappears, clear it rather than
+    // silently swapping under the player's trigger (design-p2-p3-p4-zh.md 2, design-p2-p3-p4-fusion-zh.md 3.3B).
+    if (selectedId) {
+      if (!list.some((t) => t.id === selectedId)) {
+        selectedId = 0;
+        state.lostTimer = 2.0;
+      }
+    } else if (autoPick && list.length) {
+      selectedId = list[0].id;
+      autoPick = false;
+    }
     // the next scan: GTM sweeps back the other way, ATM goes on round
     if (state.mode === 'gtm') state.dir = -state.dir;
     state.progress = 0;
@@ -282,26 +295,110 @@ function createApacheRadar({ cm, traffic, parkedCars = null, planes = () => null
   // --- the controls -------------------------------------------------------------------------------------------------------
   function cycleMode() {
     state.mode = state.mode === 'gtm' ? 'atm' : state.mode === 'atm' ? 'off' : 'gtm';
-    tracks.clear(); list.length = 0; selectedId = 0; on = false;
+    tracks.clear(); list.length = 0; selectedId = 0; autoPick = true; state.lostTimer = 0; on = false;
     log(`[apache] radar ${state.mode === 'off' ? 'off' : state.mode.toUpperCase()}`);
     return state.mode;
   }
   // Z: the next target in the list (the one after the selected; back to the first after the last)
   function next() {
     if (!list.length) return null;
+    autoPick = false;
+    state.lostTimer = 0;
     const i = list.findIndex((t) => t.id === selectedId);
     selectedId = list[(i + 1) % list.length].id;
     return selected();
   }
+  // Shift+Z: the previous target in the list
+  function prev() {
+    if (!list.length) return null;
+    autoPick = false;
+    state.lostTimer = 0;
+    const i = list.findIndex((t) => t.id === selectedId);
+    selectedId = list[i <= 0 ? list.length - 1 : i - 1].id;
+    return selected();
+  }
+  function selectById(id) {
+    if (!id) { selectedId = 0; autoPick = false; return null; }
+    if (list.some((t) => t.id === id)) {
+      selectedId = id;
+      autoPick = false;
+      state.lostTimer = 0;
+      return selected();
+    }
+    return null;
+  }
+  function clearSelection() { selectedId = 0; autoPick = false; }
   const selected = () => (selectedId && list.find((t) => t.id === selectedId)) || null;
-  function readout() {
-    return { mode: state.mode, beam: state.beam, dir: state.dir, progress: state.progress, scans: state.scans, list, selected: selected(),
-      sector: FCR.gtmSector, reach: FCR.reach, on, classes: CLASSES };
+
+  // All valid air targets right now (police helicopter + made-up sim flights; never live OpenSky flights: design.md Q2)
+  function airTargets() {
+    const out = [];
+    const ph = traffic?.policeHeli;
+    if (ph?.active && ph.position && !ph.taken) {
+      out.push({ id: idOf(ph), ref: ph, src: 'heli', cls: 'heli', air: true, kind: 'heli' });
+    }
+    const flights = planes();
+    if (flights) for (const [key, p] of flights) {
+      if (!p.sim) continue;
+      p._key = key;
+      out.push({ id: idOf(p), ref: p, src: 'plane', cls: 'fixed', air: true, kind: p.kind === 'jet' ? 'jet' : 'prop' });
+    }
+    return out;
   }
 
-  function reset() { tracks.clear(); list.length = 0; selectedId = 0; candidates.length = 0; on = false; }
+  // Find the closest live target (air or ground) within `maxCone` rad of a ray `(ox, oy, oz) + dir * t`, clear of LOS
+  function findInCone(ox, oy, oz, dx, dy, dz, maxCone, maxRange = 6000, airOnly = false) {
+    const cosMin = Math.cos(maxCone);
+    let best = null, bestScore = Infinity;
+    const consider = (t) => {
+      if (!alive(t)) return;
+      pointOf(t, _a);
+      const vx = _a.x - ox, vy = _a.y - oy, vz = _a.z - oz;
+      const dist = Math.hypot(vx, vy, vz);
+      if (dist < 15 || dist > maxRange) return;
+      const dot = (vx * dx + vy * dy + vz * dz) / dist;
+      if (dot < cosMin) return;
+      const ang = Math.acos(Math.max(-1, Math.min(1, dot)));
+      if (ang >= bestScore) return;
+      if (!clear(ox, oy, oz, _a.x, _a.y + (t.air ? 0 : 0.6), _a.z, t.air ? 8 : 4)) return;
+      bestScore = ang;
+      best = t;
+    };
+    for (const a of airTargets()) consider(a);
+    if (!airOnly) {
+      // Check current radar tracks first, then nearby live vehicles
+      const seen = new Set();
+      for (const t of list) { seen.add(t.id); consider(t); }
+      for (const arr of [traffic?.cars, traffic?.buses]) {
+        if (!arr) continue;
+        for (const v of arr) {
+          if (!(v.placed || v.out) || v.taken || v.onTrail || v.bodyType === 'bicycle' || v.bodyType === 'ebike') continue;
+          const id = idOf(v);
+          if (seen.has(id)) continue;
+          consider({ id, ref: v, src: 'traffic', cls: v.bus ? 'truck' : trafficClass(v), air: false });
+        }
+      }
+      for (const c of parkedCars?.colliders ?? []) {
+        const p = c.parked;
+        if (!p) continue;
+        const id = idOf(p);
+        if (seen.has(id)) continue;
+        const dd = Math.hypot(p.x - ox, p.z - oz);
+        if (dd > FCR.stillReach) continue;
+        consider({ id, ref: p, src: 'parked', cls: 'wheeled', air: false });
+      }
+    }
+    return best;
+  }
 
-  return { update, readout, cycleMode, next, selected, reset, state, CLASSES };
+  function readout() {
+    return { mode: state.mode, beam: state.beam, dir: state.dir, progress: state.progress, scans: state.scans, list, selected: selected(),
+      lost: state.lostTimer > 0, sector: FCR.gtmSector, reach: FCR.reach, on, classes: CLASSES };
+  }
+
+  function reset() { tracks.clear(); list.length = 0; selectedId = 0; autoPick = true; state.lostTimer = 0; candidates.length = 0; on = false; }
+
+  return { update, readout, cycleMode, next, prev, selectById, clearSelection, selected, reset, state, CLASSES, clear, pointOf, velocityOf, alive, idOf, airTargets, findInCone };
 }
 
 export { createApacheRadar };

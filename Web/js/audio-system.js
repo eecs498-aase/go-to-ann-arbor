@@ -80,7 +80,12 @@ const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], scra
 // the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
 const OWN_REACH = { pop: [3, 60] };
 // the Apache's gun, rockets and what they blow up (apache-weapons.js, explosions.js): heard across town
-const WEAPON_REACH = { gun: [14, 1500], rocket: [10, 900], boom: [30, 3200] };
+const WEAPON_REACH = {
+  gun: [14, 1500], rocket: [10, 900], missile: [16, 1600],
+  flarePop: [12, 700], flareHiss: [10, 450],
+  stingerGrowl: [50, 200], stingerLock: [50, 200], rwrLock: [50, 200], mawAlert: [50, 200],
+  boom: [30, 3200]
+};
 const ANIMAL_REACH = { chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [1.2, 18], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28] };
 
 // Direct sound is muffled behind buildings; the shared reflection path keeps some diffuse sound around corners.
