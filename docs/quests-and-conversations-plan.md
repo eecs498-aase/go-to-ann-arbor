@@ -4,7 +4,7 @@
 
 Add short, optional errands that introduce players to places already in the game. A player can browse quests and plan a route from any travel mode. To talk, accept a quest, inspect an objective, or turn in a completed quest, they must be on foot and able to interact. If police are actively pursuing them, they can still plan a route and read their quests. Conversations and quest interactions resume when the pursuit ends.
 
-Aim for two to five minutes of walking per quest once the player reaches the neighborhood. Give each quest one clear instruction at a time, a hint on request, an obvious turn-in location, and a small reward. Players can leave and resume any accepted quest. Progress survives a normal reload where storage is available.
+Aim for short quests once the player reaches the neighborhood. The first three target two to five minutes on foot. The expansion adds short driving, cycling, and paddling routes alongside more walks. Give each quest one clear instruction at a time, a hint on request, an obvious turn-in location, and a small reward. Players can leave and resume any accepted quest. Progress survives a normal reload where storage is available.
 
 The default first visit starts in a car downtown. The Diag is the walking arrival point. Make the Diag quest visible on the full map from the start so a new driver can find it, and place its volunteer where the player can see them from the Diag walking arrival. Keep quests optional and leave normal exploration available throughout.
 
@@ -162,3 +162,33 @@ Build the Graffiti Alley and Gallup Park quests and add the two chat-only charac
 - [ ] Record how long fresh players take on each quest and where they ask for help. Adjust the placement, hints, or route if they repeatedly miss a step.
 
 **Review checkpoint.** Present all three playable quests, the final regression results, and any remaining issues. Stop for final review.
+
+## Quest expansion
+
+The game now has 13 quests. The Diag, Graffiti Alley, and Gallup lookout quests retain their original IDs, objectives, and rewards. All ten new offers appear in the full map's **Quests** list. Players can accept several at once, choose one to track, and revisit finished quests and souvenirs in the journal.
+
+| Quest | Start | Travel and objectives | Reward |
+| --- | --- | --- | --- |
+| **Ice Cream Relay** | Margo on Main Street | Test an imaginary ice cream delivery route by car. Pass the William Street block, then the theater block on East Liberty. | Ice Cream Route sticker |
+| **Game Day Dry Run** | Imani west of Michigan Stadium | Test the game-day directions by car. Take South Main past the stadium approach, then continue north to the second pin. | Game Day postcard |
+| **Depot Post Run** | Elias by the Amtrak station | Drive past the old depot, then head back along Depot Street to the west checkpoint. | Depot postcard |
+| **Bell and Back** | Fern on the Gallup trail | Cycle east through two bends on the paved Border to Border Trail to test a beginner ride. | River Rider sticker |
+| **Argo Tailwind** | Niko beside Argo Pond | Cycle toward the cascades, passing the pond curve and lookout. | Argo Pond postcard |
+| **Cascades Bike Post** | Bea beside the Argo Cascades trail | Cycle east along the rapids to the cascades viewpoint and the lower trail bend. | Cascades Cycle sticker |
+| **Paddle Postcard** | Sol by the Gallup livery | Take a kayak or pedal boat past a pin off the canoe docks and a second pin in the open pond. Return to the livery shore. | Paddle postcard |
+| **Campus Clock Club** | Leena on Ingalls Mall | Walk to views of Burton Tower and Hill Auditorium and inspect both. | Campus Clock sticker |
+| **Market Color Card** | Tilly near Kerrytown Market | Walk between the covered market and brick storefront viewpoints to compare their colors. | Kerrytown Color postcard |
+| **West Park Warmup** | Cal by the West Park ball field | Follow the outside of the field on foot and inspect the backstop and field-side views. | West Park pennant sticker |
+
+### Implementation
+
+- Start and turn in each quest on foot with the same giver. The three walking errands use the existing **Inspect** action. Vehicle checkpoints advance automatically when the player passes the active pin while moving in the required vehicle. Players can stop, turn around, or change vehicles between objectives. The routes are untimed.
+- Store the ten routes and their dialogue in [quest-errands.js](../Web/js/quest-errands.js) and register them alongside the original quests in [quest-content.js](../Web/js/quest-content.js). Each vehicle step declares a mode, position, and radius. The runtime checks the active step, movement, proximity, and surface height before advancing. An active pursuit or busy game overlay pauses checkpoint progress. [quests.js](../Web/js/quests.js)
+- Keep the existing save format and per-quest progress records. Checkpoints move the map pin and update the tracker through the same progress action used for walking quests. Trail routes use local pins and path hints near their objectives. Paddle checkpoints use water pins. [city-map.js](../Web/js/city-map.js) · [quest-ui.js](../Web/js/quest-ui.js)
+
+### Verification and remaining playtests
+
+- [x] Run automated checks for all 13 quest chains, including movement and mode requirements, pursuit and map interruption, and saving and restoring rewards.
+- [x] Verify representative car, bicycle, and paddle checkpoints in the running browser.
+- [x] Check the new locations against in-game terrain and collision data. Move Bea to clear, dry ground beside the Cascades trail.
+- [ ] Play each of the ten routes end to end from its normal arrival, including finding or mounting the required vehicle, clearing the checkpoints, and returning on foot. Record any confusing turns or awkward parking, docking, and dismount spots.

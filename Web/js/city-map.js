@@ -1,3 +1,5 @@
+import { huntStart, huntBoundary } from './diag-hunt-rules.js';
+import { inStartArea, trialGate, trialDirection } from './time-trial-rules.js';
 import { drawQuestMarker } from './quest-markers.js';
 import { GEO } from './city-geodata.js';
 import {
@@ -916,7 +918,9 @@ class CityMapSystem {
           const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
           const quest = this.questMarkerAt(mx, my, rect.width, rect.height);
           if (this.elHoverInfo) {
-            this.elHoverInfo.textContent = quest ? `${quest.title} · Select quest` : `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
+            this.elHoverInfo.textContent = this.navigationLocked() ? 'Activity in progress · Map preview'
+              : this.hitHunt(wPos) ? 'Lost & Found Club · Show search area'
+                : quest ? `${quest.title} · Select quest` : `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
             delete this.elHoverInfo.dataset.place;
           }
         }
@@ -947,7 +951,7 @@ class CityMapSystem {
       this.fullCanvas.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         this.routeClick = true;
-        if (!this.isFullMapOpen) return;
+        if (!this.isFullMapOpen || this.navigationLocked()) return;
         const rect = this.fullCanvas.getBoundingClientRect();
         const mx = e.clientX - rect.left, my = e.clientY - rect.top;
         if (this.overviewHit(mx, my)) return;
@@ -1002,7 +1006,7 @@ class CityMapSystem {
         }
         this.searchHighlight = q.replace(/^\d+\s+/, '');
         this.searchPath = null;
-        this.waypoint = { x: hit.x, z: hit.z, name: hit.name };
+        if (!this.navigationLocked()) this.waypoint = { x: hit.x, z: hit.z, name: hit.name };
         this.viewCenterX = hit.x;
         this.viewCenterZ = hit.z;
         this.viewZoom = Math.max(this.viewZoom, 1.6);
@@ -1080,11 +1084,128 @@ class CityMapSystem {
   // anywhere else straight there
   goTo(best) {
     this.goOnFind = null;
-    if (!best) return;
+    if (!best || this.navigationLocked()) return;
     const btn = best.key && document.querySelector(`[data-teleport="${best.key}"]`);
     this.toggleFullMap(false);
     if (btn) btn.click();
     else if (this.onTeleport) this.onTeleport(best.x, best.z);
+  }
+
+  activeTrial() {
+    const trial = this.onTrialState?.();
+    return Boolean(trial && trial.next !== null);
+  }
+
+  navigationLocked() {
+    return this.activeTrial() || Boolean(this.onHuntActive?.());
+  }
+
+  focusHunt(start) {
+    this.viewCenterX = start.x;
+    this.viewCenterZ = (Math.min(...huntBoundary.map(([, z]) => z)) + Math.max(...huntBoundary.map(([, z]) => z))) / 2;
+    this.viewZoom = 1.1;
+    this.renderFullMap();
+  }
+
+  hitHunt(point) {
+    return Math.hypot(point.x - huntStart.x, point.z - huntStart.z) * this.viewZoom <= 13;
+  }
+
+  drawHunt(ctx, toX, toY, full) {
+    ctx.save();
+    ctx.beginPath();
+    huntBoundary.forEach(([x, z], index) => {
+      if (index) ctx.lineTo(toX(x), toY(z));
+      else ctx.moveTo(toX(x), toY(z));
+    });
+    ctx.closePath();
+    ctx.fillStyle = '#ffce5240';
+    ctx.strokeStyle = '#ffd25a';
+    ctx.lineWidth = full ? 2.5 : 1.5;
+    ctx.fill();
+    ctx.stroke();
+    const x = toX(huntStart.x), y = toY(huntStart.z);
+    ctx.beginPath();
+    ctx.arc(x, y, full ? 10 : 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#142e4b';
+    ctx.fill();
+    ctx.stroke();
+    if (full) {
+      ctx.font = 'bold 13px system-ui';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#10243b';
+      ctx.strokeText('Scavenger Hunt · Lost & Found Club', x + 14, y);
+      ctx.fillStyle = '#ffd25a';
+      ctx.fillText('Scavenger Hunt · Lost & Found Club', x + 14, y);
+      if (this.viewZoom >= 0.65) {
+        const areaY = toY(Math.max(...huntBoundary.map(([, z]) => z)) - 15);
+        ctx.textAlign = 'center';
+        ctx.strokeText('Search area', x, areaY);
+        ctx.fillText('Search area', x, areaY);
+      }
+    }
+    ctx.restore();
+  }
+
+  focusTrial(start) {
+    this.viewCenterX = start.x + 90;
+    this.viewCenterZ = 56;
+    this.viewZoom = 0.61;
+    this.renderFullMap();
+  }
+
+  drawTrial(ctx, toX, toY, full, w, h) {
+    const trial = this.onTrialState?.();
+    if (!trial) return;
+    const { course, next } = trial;
+    const path = (next === null ? course.legs : [course.legs[next]])
+      .flatMap((leg) => leg.path.map(([x, z]) => ({ x, z })));
+    if (full || next !== null) drawRoute(ctx, path, toX, toY, full ? 3 : 2);
+    const pin = next === null ? course.start : trialGate(course.legs[next]);
+    if (next === null) {
+      const start = course.start;
+      const left = toX(start.x - start.halfWidth), top = toY(start.z - start.halfLength);
+      ctx.fillStyle = '#ffda584d';
+      ctx.fillRect(left, top, toX(start.x + start.halfWidth) - left, toY(start.z + start.halfLength) - top);
+    } else {
+      const position = this.controllerManager.getActiveEntity().position;
+      const { target } = trialDirection(course.legs[next], position);
+      if (target.x !== pin.x || target.z !== pin.z) drawWaypoint(ctx, toX(target.x), toY(target.z), 5);
+    }
+
+    const rawX = toX(pin.x), rawY = toY(pin.z);
+    const radius = full ? 14 : 10;
+    const inset = radius + 8;
+    const x = next === null ? rawX : Math.max(inset - w / 2, Math.min(w / 2 - inset, rawX));
+    const y = next === null ? rawY : Math.max(inset - h / 2, Math.min(h / 2 - inset, rawY));
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = '#10243b';
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffda58';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffda58';
+    ctx.font = `bold ${full ? 15 : 11}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(next === null ? '⚑' : next === course.legs.length - 1 ? '🏁' : String(next + 1), 0, 0);
+    if (next === null) {
+      ctx.font = `bold ${full ? 13 : 10}px system-ui`;
+      const label = 'TIME TRIAL START';
+      const width = ctx.measureText(label).width + 14;
+      const labelX = Math.max(-w / 2 + width / 2 + 4, Math.min(w / 2 - width / 2 - 4, x)) - x;
+      const labelY = y + radius + 26 < h / 2 ? radius + 14 : -radius - 14;
+      ctx.fillStyle = '#10243b';
+      ctx.fillRect(labelX - width / 2, labelY - 10, width, 20);
+      ctx.fillStyle = '#ffda58';
+      ctx.fillText(label, labelX, labelY);
+    }
+    ctx.restore();
   }
 
   setQuestMarkers(markers, guideId) {
@@ -1094,6 +1215,7 @@ class CityMapSystem {
   }
 
   clearNavigation() {
+    if (this.navigationLocked()) return;
     if (this.waypoint) this.waypoint = null;
     else this.onClearQuestRoute?.();
   }
@@ -1131,6 +1253,22 @@ class CityMapSystem {
 
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
+    if (this.navigationLocked()) return;
+    const hunt = this.screenToWorld(mx, my, w, h);
+    if (this.hitHunt(hunt)) {
+      this.focusHunt(huntStart);
+      return;
+    }
+    const course = this.onTrialState?.().course;
+    if (course) {
+      const { start } = course;
+      const x = (start.x - this.viewCenterX) * this.viewZoom + w / 2;
+      const y = (start.z - this.viewCenterZ) * this.viewZoom + h / 2;
+      if (Math.hypot(mx - x, my - y) <= 18 || inStartArea(course, this.screenToWorld(mx, my, w, h))) {
+        this.onTrialSelect?.();
+        return;
+      }
+    }
     const quest = this.questMarkerAt(mx, my, w, h);
     if (quest) {
       this.onQuestSelect?.(quest.id, false, true);
@@ -1201,7 +1339,7 @@ class CityMapSystem {
       changed = true;
     }
     if (this.elCursor) this.elCursor.style.transform = `translate(${c.x}px, ${c.y}px)`;
-    if (mark && !this.overviewHit(c.x, c.y)) {
+    if (mark && !this.navigationLocked() && !this.overviewHit(c.x, c.y)) {
       const wPos = this.clampToTown(this.screenToWorld(c.x, c.y, w, h));
       this.waypoint = { x: wPos.x, z: wPos.z, name: getLocationLabel(wPos.x, wPos.z) };
       changed = true;
@@ -1259,10 +1397,12 @@ class CityMapSystem {
       if (!g) return;
       el.append(' · ', g, ` ${text}`);
     };
-    part(BUTTON.A, this.cursorOverQuest ? 'select quest' : 'teleport here');
-    part(BUTTON.RIGHT, 'quests');
-    part(BUTTON.X, 'set route');
-    if (hasRoute) part(BUTTON.Y, 'clear route');
+    if (!this.navigationLocked()) {
+      part(BUTTON.A, this.cursorOverQuest ? 'select quest' : 'teleport here');
+      part(BUTTON.RIGHT, 'quests');
+      part(BUTTON.X, 'set route');
+      if (hasRoute) part(BUTTON.Y, 'clear route');
+    } else part(BUTTON.B, 'quit activity');
     part(STICK.RIGHT, 'pan');
     const zoomIn = glyph(TRIGGER.RT), zoomOut = glyph(TRIGGER.LT);
     if (zoomIn && zoomOut) el.append(' · ', zoomOut, ' ', zoomIn, ' zoom');
@@ -1609,7 +1749,7 @@ class CityMapSystem {
 
   update() {
     // Arrived: the GPS route goes once the player is within 25 m of its end
-    if (this.waypoint && !this.isFullMapOpen) {
+    if (this.waypoint && !this.isFullMapOpen && !this.navigationLocked()) {
       const p = this.controllerManager.getActiveEntity().position;
       if (Math.hypot(p.x - this.waypoint.x, p.z - this.waypoint.z) < 25) this.waypoint = null;
     }
@@ -1633,6 +1773,16 @@ class CityMapSystem {
     }
     r.route = { waypoint, x, z, pts: findRoute(x, z, waypoint.x, waypoint.z) };
     return r.route.pts;
+  }
+
+  showRouteLine(route, x, z) {
+    if (!route) return false;
+    if (route === this.waypoint) return true;
+    // Near a trail objective, let the map pin and path guide the player on foot.
+    const mode = this.controllerManager.activeMode;
+    if (mode === 'kayak' || route.mode === 'kayak') return false;
+    const arrivalRadius = route.footpath && (mode === 'person' || mode === 'cyclist') ? 140 : 25;
+    return Math.hypot(x - route.x, z - route.z) >= arrivalRadius;
   }
 
   // Lamp: another player's radar (split screen, split-screen.js): its own canvas and street label, centred on their
@@ -1757,7 +1907,7 @@ class CityMapSystem {
     // Quest guidance belongs to the primary player. Manual waypoints take priority.
     const tracked = r === this ? this.questMarkers.find((marker) => marker.tracked) : null;
     const route = this.waypoint || (r === this ? this.questGuide : null);
-    if (route && (route === this.waypoint || Math.hypot(px - route.x, pz - route.z) >= 25)) {
+    if ((r !== this || !this.navigationLocked()) && this.showRouteLine(route, px, pz)) {
       drawRoute(ctx, this.routeFor(r, px, pz, route), toX, toY, 3);
       if (route === this.waypoint) drawWaypoint(ctx, toX(route.x), toY(route.z), 4.5);
     }
@@ -1787,8 +1937,18 @@ class CityMapSystem {
       const sx = toX(site.x), sy = toY(site.z);
       if (Math.abs(sx) < w * 0.48 && Math.abs(sy) < h * 0.48) drawWorkSign(ctx, sx, sy, 5);
     }
-    if (tracked && Math.abs(toX(tracked.x)) < w * 0.46 && Math.abs(toY(tracked.z)) < h * 0.46) {
+    if (!this.navigationLocked() && tracked && Math.abs(toX(tracked.x)) < w * 0.46 && Math.abs(toY(tracked.z)) < h * 0.46) {
       this.drawQuestMarkers(ctx, toX, toY, [tracked], 6);
+    }
+    if (r === this) {
+      if (!this.activeTrial() && (this.onHuntActive?.() || (Math.abs(toX(huntStart.x)) < w / 2 && Math.abs(toY(huntStart.z)) < h / 2))) {
+        this.drawHunt(ctx, toX, toY, false);
+      }
+      const trial = this.onTrialState?.();
+      if (!this.onHuntActive?.() && trial && (trial.next !== null || (Math.abs(toX(trial.course.start.x)) < w / 2 - 12
+          && Math.abs(toY(trial.course.start.z)) < h / 2 - 12))) {
+        this.drawTrial(ctx, toX, toY, false, w, h);
+      }
     }
     // the cruiser after the player: on the radar's edge when it's farther than the radar shows
     if (this.pursuer) {
@@ -1844,7 +2004,10 @@ class CityMapSystem {
 
   renderFullMap() {
     if (this.fullQueued) { clearTimeout(this.fullQueued); this.fullQueued = 0; }
-    this.clearRouteBtn?.classList.toggle('hidden', !this.waypoint && !this.questGuide);
+    const trialRunning = this.activeTrial();
+    this.modal?.toggleAttribute('data-hunt-active', Boolean(this.onHuntActive?.()));
+    this.modal?.toggleAttribute('data-trial-active', trialRunning);
+    this.clearRouteBtn?.classList.toggle('hidden', this.navigationLocked() || (!this.waypoint && !this.questGuide));
     if (!this.fullCtx || !this.fullCanvas || !this.isFullMapOpen) return;
     const ctx = this.fullCtx;
     const dpr = this.fullDpr || 1;
@@ -1910,7 +2073,7 @@ class CityMapSystem {
 
     // Keep quest markers visible at the destination after the route line ends.
     const route = this.waypoint || this.questGuide;
-    if (route && (route === this.waypoint || Math.hypot(ent.position.x - route.x, ent.position.z - route.z) >= 25)) {
+    if (!this.navigationLocked() && this.showRouteLine(route, ent.position.x, ent.position.z)) {
       drawRoute(ctx, this.routeFor(this, ent.position.x, ent.position.z, route), toX, toY, 4);
       if (route === this.waypoint) drawWaypoint(ctx, toX(route.x), toY(route.z), 7);
     }
@@ -1924,7 +2087,9 @@ class CityMapSystem {
     if (this.policeHeli) drawPoliceHeli(ctx, toX(this.policeHeli.x), toY(this.policeHeli.z), 6);
 
 
-    this.drawQuestMarkers(ctx, toX, toY, this.questMarkers, 12);
+    if (!this.navigationLocked()) this.drawQuestMarkers(ctx, toX, toY, this.questMarkers, 12);
+    if (!this.onHuntActive?.()) this.drawTrial(ctx, toX, toY, true, w, h);
+    if (!this.activeTrial()) this.drawHunt(ctx, toX, toY, true);
 
     // Live Player Blip & Heading Arrow, with a slow pulse to find it at a glance
     const px = toX(ent.position.x);

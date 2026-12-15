@@ -22,6 +22,7 @@ function journalEntries(entries, empty) {
     title.textContent = entry.title;
     record.append(title, paragraph(entry.description));
     record.append(paragraph(entry.reward ? `Reward · ${entry.reward}` : entry.next));
+    if (entry.choice) record.append(paragraph(`Favorite · ${entry.choice}`));
     return record;
   });
 }
@@ -88,7 +89,8 @@ export function createQuestUI({ entries, map, onTrackingChange }) {
     const title = document.createElement('strong');
     title.textContent = entry.title;
     root.append(title, paragraph(entry.description), paragraph(entry.next));
-    if (entry.inspected) root.append(paragraph('✓ Inspected the bronze M'));
+    for (const step of entry.completedSteps || []) root.append(paragraph(`✓ ${step}`));
+    if (entry.hint) root.append(paragraph(entry.hint));
     if (entry.reward) root.append(paragraph(`Reward · ${entry.reward}`));
     if (entry.destination) {
       if (onMap) {
@@ -114,7 +116,7 @@ export function createQuestUI({ entries, map, onTrackingChange }) {
     const destinations = known.filter((entry) => entry.destination);
     const markers = destinations.map((entry) => ({
       id: entry.id, title: entry.title, kind: entry.phase, x: entry.destination.x, z: entry.destination.z,
-      tracked: entry.id === trackedId,
+      tracked: entry.id === trackedId, footpath: entry.footpath, mode: entry.destination.mode,
     }));
     map.setQuestMarkers(markers, guidance ? trackedId : null);
     mapPanel.hidden = !destinations.length;

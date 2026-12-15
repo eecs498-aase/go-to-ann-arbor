@@ -245,7 +245,7 @@ class GamepadControls {
 
     const revision = this.revision;
     if (this.callbacks.onQuestPad?.({
-      go, back: closeMap, next: menuEdges[13] || menuEdges[15],
+      go, back: closeMap, huntHint: menuEdges[15], next: menuEdges[13] || menuEdges[15],
       previous: menuEdges[12] || menuEdges[14],
     })) {
       this.controller.clearGamepadInput();

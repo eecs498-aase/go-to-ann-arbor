@@ -1,3 +1,4 @@
+import { createDiagHunt } from './diag-hunt.js';
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
 import { game, hot, save, load, log, asset, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
 import { BIKE_OFF_DV, bikeOnCar } from './car-bikes.js';
@@ -37,7 +38,8 @@ import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js'
 import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
 import { createFlyingTrees, TREE_OFF_DV } from './holidays.js';
 import { TouchControls } from './touch-controls.js';
-import { createDiagQuest } from './quests.js';
+import { createQuests } from './quests.js';
+import { createTimeTrial } from './time-trial.js';
 import { createQuestUI } from './quest-ui.js';
 import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
@@ -1581,6 +1583,7 @@ async function initApp() {
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
+  let timeTrial, diagHunt;
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
       const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
@@ -1588,12 +1591,12 @@ async function initApp() {
     },
     onCycleCamera: cycleCamera,
     onGetInOut: getInOrOut,
-    onQuestPad: (input) => diagQuest.dialoguePad(input) || questUI.sidebarPad(input),
-    onQuestInteract: () => diagQuest.interact() || (!document.querySelector(':popover-open') && questUI.openJournal()),
+    onQuestPad: (input) => diagHunt?.pad(input) || timeTrial?.pad(input) || (!diagHunt?.active() && !timeTrial?.active() && (questSystem.dialoguePad(input) || questUI.sidebarPad(input))),
+    onQuestInteract: () => diagHunt?.interact() || (!diagHunt?.active() && !timeTrial?.active() && (timeTrial?.controllerAction() || questSystem.interact() || (!document.querySelector(':popover-open') && questUI.openJournal()))),
     onToggleMap: () => mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
     onCloseMap: () => mapSystem.toggleFullMap(false),
     onMapInput: (input, dt) => {
-      if (!questUI.mapPad(input)) mapSystem.gamepad(input, dt);
+      if (diagHunt?.active() || timeTrial?.active() || !questUI.mapPad(input)) mapSystem.gamepad(input, dt);
     },
     onRadio: (dir) => carRadio.tune(dir),
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell
@@ -1850,7 +1853,11 @@ async function initApp() {
   // the page's half of a change of mode (buttons, hints, touch and pad controls), also for the changes the controller
   // makes on its own: thrown off a bike, knocked off by a car (controllers.js setMode)
   let selectingMode = false;
-  controllerManager.onModeChange = (mode) => { if (!selectingMode) showMode(mode); };
+  controllerManager.onModeChange = (mode) => {
+    timeTrial?.invalidate('Vehicle changed. Attempt ended.');
+    if (mode !== 'person') diagHunt?.invalidate('Changing travel mode ended the hunt.');
+    if (!selectingMode) showMode(mode);
+  };
   function showMode(mode) {
     touchControls.setMode(controllerManager.activeMode);
     gamepadControls.reset();
@@ -1895,6 +1902,8 @@ async function initApp() {
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
+    timeTrial?.invalidate('Game reset. Attempt ended.');
+    diagHunt?.invalidate('Game reset ended the hunt.');
     const cm = controllerManager;
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -2907,6 +2916,8 @@ async function initApp() {
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp) {
+    timeTrial?.invalidate('Travel interrupted the attempt.');
+    diagHunt?.invalidate('Travel ended the hunt.');
     arrival = null;
     endChampionFlyover();
     const destination = controllerManager.teleportActiveTo(x, z, heading);
@@ -2935,10 +2946,10 @@ async function initApp() {
     trafficSystem,
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
-      if (open) diagQuest.close();
+      if (open) questSystem.close();
       mapOpenedAt = open ? performance.now() : null;
       // the arrows and Space are the map's while it's open (controllers.js onKey)
-      suspendCityInput(open);
+      suspendCityInput(open || Boolean(diagHunt?.locked()) || Boolean(timeTrial?.locked() && !timeTrial.active()));
       const mapHint = document.getElementById('fullmap-hover-info');
       if (open && touchControls.available && mapHint) {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
@@ -2946,9 +2957,9 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
-  const diagQuest = createDiagQuest({
+  const questSystem = createQuests({
     scene, controller: controllerManager, camera: cameraSystem.camera, canvas: renderer.domElement,
-    inputBusy: () => mapSystem.isFullMapOpen || championFlying || Boolean(document.querySelector(':popover-open')),
+    inputBusy: () => diagHunt?.active() || diagHunt?.locked() || timeTrial?.active() || timeTrial?.locked() || mapSystem.isFullMapOpen || championFlying || Boolean(document.querySelector(':popover-open')),
     pursuitActive: () => Boolean(trafficSystem.policePursuitActive),
     inputKind: () => input().kind,
     setTouchAction: (label, action) => touchControls.setQuestAction(label, action),
@@ -2959,22 +2970,71 @@ async function initApp() {
       saveQuestState();
     },
   });
-  const questUI = createQuestUI({ entries: diagQuest.entries, map: mapSystem, onTrackingChange: saveQuestState });
-  touchControls.onQuest = diagQuest.interact;
+  const questUI = createQuestUI({ entries: questSystem.entries, map: mapSystem, onTrackingChange: saveQuestState });
+  touchControls.onQuest = questSystem.interact;
   mapSystem.onQuestSelect = questUI.selectMap;
   mapSystem.onClearQuestRoute = questUI.clearRoute;
   function questSnapshot() {
-    return { version: 1, progress: diagQuest.snapshot(), tracking: questUI.tracking() };
+    return { version: 1, progress: questSystem.snapshot(), tracking: questUI.tracking() };
   }
   function saveQuestState() {
     save('go-to-ann-arbor.quests', questSnapshot());
   }
   function restoreQuestState(saved) {
-    if (saved?.version !== 1 || !diagQuest.restore(saved.progress)) return false;
+    if (saved?.version !== 1 || !questSystem.restore(saved.progress)) return false;
     questUI.restoreTracking(saved.tracking);
     return true;
   }
   if (!restoreQuestState(load('go-to-ann-arbor.quests'))) questUI.update();
+  timeTrial = createTimeTrial({
+    controller: controllerManager, scene, camera: cameraSystem.camera, canvas: renderer.domElement, map: mapSystem,
+    ground: (x, z) => controllerManager.getGroundHeight(x, z, 'car'),
+    busy: () => diagHunt?.active() || diagHunt?.locked() || mapSystem.isFullMapOpen || championFlying || golf.active || fishing.active
+      || Boolean(document.querySelector('#quest-dialogue[open], :popover-open')),
+    notify: showNotice,
+    cue: (position) => audioSystem.cue('buschime', position, 0.4),
+    onResults: (open) => suspendCityInput(open || mapSystem.isFullMapOpen),
+    saved: load('go-to-ann-arbor.time-trial'),
+    saveRecords: (record) => save('go-to-ann-arbor.time-trial', record),
+    stageVehicle(course) {
+      const cm = controllerManager;
+      const { x, z, heading } = course.start;
+      const traffic = [...trafficSystem.cars, ...trafficSystem.buses].filter((v) => v.edge);
+      const other = split.drawn ? split.second.cm.getActiveEntity().position : null;
+      if (traffic.some((v) => Math.abs(v.x - x) < 2.7 && Math.abs(v.z - z) < 7)) return false;
+      if (other && Math.abs(other.x - x) < 2.7 && Math.abs(other.z - z) < 6) return false;
+      const spot = cm.findTeleportPosition(x, z, heading, 0, -Infinity);
+      if (!spot || Math.hypot(spot.x - x, spot.z - z) > 0.35) return false;
+      cm.teleportActiveTo(x, z, heading);
+      cameraSystem.resetForTeleport();
+      return true;
+    },
+  });
+  mapSystem.onTrialState = timeTrial.mapState;
+  mapSystem.onTrialSelect = timeTrial.revealMap;
+  diagHunt = createDiagHunt({
+    controller: controllerManager, scene, camera: cameraSystem.camera, map: mapSystem,
+    addColliders, removeColliders,
+    ground: (x, z) => controllerManager.getGroundHeight(x, z, 'person'),
+    busy: () => timeTrial.active() || timeTrial.locked() || mapSystem.isFullMapOpen || championFlying || golf.active || fishing.active
+      || Boolean(document.querySelector('#quest-dialogue[open], :popover-open')),
+    setInputLock: (open) => suspendCityInput(open || mapSystem.isFullMapOpen),
+    notify: showNotice, cue: (position) => audioSystem.cue('buschime', position, 0.35),
+    saved: load('go-to-ann-arbor.diag-hunt'),
+    saveBest: (record) => save('go-to-ann-arbor.diag-hunt', record),
+    stage({ x, z, heading }) {
+      const cm = controllerManager;
+      const spot = cm.findTeleportPosition(x, z, heading, 0, -Infinity);
+      if (!spot || Math.hypot(spot.x - x, spot.z - z) > 2) return false;
+      const other = split.drawn ? split.second.cm.getActiveEntity().position : null;
+      if (other && Math.hypot(spot.x - other.x, spot.z - other.z) < 2) return false;
+      cm.teleportActiveTo(x, z, heading);
+      cameraSystem.resetForTeleport();
+      return true;
+    },
+  });
+  mapSystem.onHuntActive = diagHunt.active;
+
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
@@ -3062,7 +3122,7 @@ async function initApp() {
         getInOrOut();
         break;
       case 'KeyY':
-        if (!document.querySelector(':popover-open')) questUI.openJournal();
+        if (!diagHunt?.active() && !timeTrial?.active() && !document.querySelector(':popover-open')) questUI.openJournal();
         break;
       case 'KeyV':
         cycleCamera(e.shiftKey ? -1 : 1);
@@ -3556,7 +3616,9 @@ async function initApp() {
       swingFoci[1] = split.drawn ? split.second?.cm.entities.person.position : null;
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
-    controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    if (timeTrial.active()) controllerManager.keys.boost = false;
+    if (timeTrial.locked() || diagHunt.locked()) controllerManager.resetInput();
+    else controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
@@ -3769,7 +3831,9 @@ async function initApp() {
     const camAt = cameraSystem.camera.position;
     const leapt = Math.abs(camAt.x - lastChecked.x) + Math.abs(camAt.z - lastChecked.z) > 40;
     checkTick++;
-    diagQuest.update(dt, split.drawn);
+    diagHunt.update(split.drawn ? split.second.camera : null);
+    timeTrial.update(split.drawn ? split.second.camera : null);
+    questSystem.update(dt, split.drawn ? split.second.camera : null);
     // the full map, once faded in, covers the whole view: the city isn't drawn under it (nor culled for drawing),
     // which gives the map's own drawing the frame; the canvas keeps the last picture, and closing it draws again
     const mapCovers = warmedUp && mapSystem.isFullMapOpen && mapOpenedAt != null && performance.now() - mapOpenedAt > 300 && !videoRecorder.recording;
@@ -4018,13 +4082,15 @@ async function initApp() {
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
              split: { on: split.on, offered: split.offered, second: split.second?.snapshot() ?? null }, golf: golf.snapshot(), fishing: fishing.snapshot(),
-             quests: questSnapshot(),
+             quests: questSnapshot(), timeTrial: timeTrial.snapshot(), diagHunt: diagHunt.snapshot(),
              // (a train the player has: where on its line, and how fast it's going)
              train: controllerManager.entities.car.train ? { ...controllerManager.carLook, v: controllerManager.entities.car.train.v } : null };
   }
   function startFrom(state) {
     if (state?.version !== 2) return;
     if (restoreQuestState(state.quests)) saveQuestState();
+    timeTrial.restore(state.timeTrial);
+    diagHunt.restore(state.diagHunt);
     if (state.train?.kind === 'train') controllerManager.resumeTrain(state.train);
     for (const mode of Object.keys(controllerManager.entities)) {
       const p = state.entities?.[mode];
@@ -4072,7 +4138,7 @@ async function initApp() {
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
     dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
-      diagQuest.dispose(); cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
+      diagHunt.dispose(); timeTrial.dispose(); questSystem.dispose(); cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
 
