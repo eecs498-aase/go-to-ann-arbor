@@ -48,6 +48,7 @@ import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
+import { createQuestManager } from './quests.js';
 import { LightingSystem, sunTimes } from './lighting.js';
 import { createKnockdowns } from './knockdowns.js';
 import { createHydrantSpray } from './hydrant-spray.js';
@@ -279,6 +280,7 @@ async function initApp() {
   // Start-up phase timings (logged once as "[init] ...") to keep load-time regressions traceable
   // with ?memory in the address, each stage of the start logs what the city holds then (memory-report.js), to find the start's peak
   let scene = null;
+  let questManager = null;
   let initTimings = [];
   let initMark = performance.now();
   const markInit = (label) => {
@@ -1889,6 +1891,7 @@ async function initApp() {
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
+    questManager?.invalidatePhoto();
     const cm = controllerManager;
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -2924,6 +2927,10 @@ async function initApp() {
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
       mapOpenedAt = open ? performance.now() : null;
+      if (open) {
+        questManager?.close(false);
+        document.getElementById('fullmap-search')?.focus();
+      }
       controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
       controllerManager.keysSuspended = open;
@@ -2939,6 +2946,18 @@ async function initApp() {
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
+
+  const questButton = document.getElementById('btn-quest');
+  const questPanel = document.getElementById('quest-panel');
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.setAttribute('aria-label', '3D Interactive Go To Ann Arbor Viewport');
+  questManager = createQuestManager({
+    button: questButton,
+    panel: questPanel,
+    landmarks: LANDMARKS,
+    groundHeight,
+    announce: (message) => showNotice(message, 2.5)
+  });
 
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
   function toFishingSpot(x, z) {
@@ -2976,7 +2995,11 @@ async function initApp() {
       hudToggleBtn.setAttribute('aria-pressed', String(isMin));
       hudToggleBtn.setAttribute('aria-label', isMin ? 'Show HUD' : 'Hide HUD');
       hudToggleBtn.title = isMin ? 'Show the HUD [H]' : 'Clean view: hide the HUD [H]';
-      if (isMin) closePopovers();
+      if (isMin) {
+        closePopovers();
+        questManager?.close(false);
+        renderer.domElement.focus();
+      }
       // closed or opened, by the player or for a touch screen: it stays as it is now
       hudChosen = true;
     });
@@ -3562,6 +3585,7 @@ async function initApp() {
       waterSplash.update(dt, cameraSystem.camera);
     }
     cameraSystem.update(dt, elapsed);
+    questManager?.update(controllerManager.getActiveEntity().position, cameraSystem.camera);
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
@@ -3806,6 +3830,7 @@ async function initApp() {
       moonPart.made.update(cameraSystem.camera);
       starsPart.made.update(cameraSystem.camera, starsAt(cameraSystem.camera));
     } else renderPipeline.render();
+    questManager?.captureRenderedFrame(renderer.domElement, cameraSystem.camera);
     gpuTime.end();
     mark('render');
     prof.n++;
@@ -4026,7 +4051,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { questManager?.destroy(); stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
