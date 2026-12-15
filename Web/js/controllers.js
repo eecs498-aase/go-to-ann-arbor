@@ -3104,7 +3104,7 @@ class ThirdPersonControllerManager {
   }
 
   // The walker leaning into a parked car: it's out of gear with the handbrake off, so it rolls along its length (pushed
-  // square on its side it goes nowhere), and slowly: one person leaning into it, about 800 N, against its weight and its tyres'
+  // square on its side it goes nowhere), and slowly: one person leaning into it, 800 N (1,000 with Strength), against its weight and its tyres'
   // rolling resistance, up to the pace they can walk pushing it. Let go, it rolls on and slows (parked-cars.js step)
   pushParked(p, sin, cos, dt) {
     for (const c of this.nearColliders(p.position.x, p.position.z, 4)) {
@@ -3123,7 +3123,11 @@ class ThirdPersonControllerManager {
       if (Math.abs(along) < 0.2) return; // square on its side
       const top = 1.4 * Math.sign(along);
       let v = car.vx * o.sn + car.vz * o.cs;
-      if (v * top < top * top) v = top > 0 ? Math.min(top, v + 800 * this.keys.forward * along / car.mass * dt) : Math.max(top, v + 800 * this.keys.forward * along / car.mass * dt);
+      if (v * top < top * top) {
+        const force = this.campusProgress?.has('strength') ? 1000 : 800;
+        const next = v + force * this.keys.forward * along / car.mass * dt;
+        v = top > 0 ? Math.min(top, next) : Math.max(top, next);
+      }
       car.vx = o.sn * v; car.vz = o.cs * v; car.w = 0;
       car.neutral = true;
       car.pushed = 0.1;
@@ -4012,7 +4016,8 @@ class ThirdPersonControllerManager {
     }
     // in water over their head they swim: slower, turning slower, held at the surface; out where it's shallow again
     const swimming = !!p.swimming;
-    const maxSpeed = swimming ? 2.6 : 8.2;
+    const fasterRun = !swimming && this.keys.forward && this.campusProgress?.has('speed');
+    const maxSpeed = swimming ? 2.6 : fasterRun ? 9.02 : 8.2;
     const turnRate = swimming ? 1.7 : 2.6;
 
     let targetSpeed = 0;
