@@ -425,11 +425,15 @@ export class RacingZones {
     document.body.classList.toggle('racing', locked);
   }
 
-  nearest(point, course = this.course) {
+  nearest(point, course = this.course, preferAlong = null) {
     let best = { d: Infinity, along: 0, segmentIndex: 0 };
     for (let i = 0; i < course.points.length - 1; i++) {
       const p = pointSegment(point, course.points[i], course.points[i + 1]);
-      if (p.d < best.d) { best = { ...p, along: course.cumulative[i] + Math.hypot(course.points[i + 1].x - course.points[i].x, course.points[i + 1].z - course.points[i].z) * p.t, segmentIndex: i }; }
+      const span = Math.hypot(course.points[i + 1].x - course.points[i].x, course.points[i + 1].z - course.points[i].z);
+      const along = course.cumulative[i] + span * p.t;
+      const tied = Math.abs(p.d - best.d) <= 0.25;
+      const followsProgress = tied && preferAlong != null && Math.abs(along - preferAlong) < Math.abs(best.along - preferAlong);
+      if (p.d < best.d - 0.25 || followsProgress) best = { ...p, along, segmentIndex: i };
     }
     return best;
   }
@@ -489,7 +493,7 @@ export class RacingZones {
       this.penaltyFlash.visible = false;
       this.lastPlayer = { x: pos.x, z: pos.z };
     }
-    const near = this.nearest(pos);
+    const near = this.nearest(pos, this.course, this.playerProgress);
     if (near.d > 13) { this.finish('Forfeit', 'You left the course.'); return; }
     const rivalD = Math.hypot(pos.x - this.npc.position.x, pos.z - this.npc.position.z);
     if (rivalD < 1.45 && !this.penalty) this.strike(entity);
