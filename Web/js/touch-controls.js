@@ -24,6 +24,8 @@ class TouchControls {
     this.onAvailabilityChange = null;
     this.onGetInOut = null; // (main.js) the tap button: get in or out
     this.getInOut = this.root?.querySelector('[data-touch-tap="getinout"]') ?? null;
+    this.quest = this.root?.querySelector('[data-touch-tap="quest"]') ?? null;
+    this.onQuest = null;
     this.onHorn = null; // (main.js) the horn, one honk a tap, shown only while driving a car
     this.horn = this.root?.querySelector('[data-touch-tap="horn"]') ?? null;
     this.onSiren = null; // (main.js) lights and siren on or off, shown only in a cruiser or the ambulance (setSiren)
@@ -79,6 +81,14 @@ class TouchControls {
       event.stopPropagation();
       this.onGetInOut?.();
     });
+
+    if (this.quest) {
+      this.quest.onclick = (event) => {
+        if (!this.canInteract() || this.quest.hidden) return;
+        event.stopPropagation();
+        this.onQuest?.();
+      };
+    }
 
     if (this.horn) {
       this.horn.addEventListener('pointerdown', (event) => {
@@ -143,6 +153,14 @@ class TouchControls {
     this.enabled = Boolean(enabled);
     if (!this.enabled) this.reset();
     if (this.root) this.root.hidden = !this.enabled || !this.available;
+  }
+
+  setQuestAction(label, action) {
+    if (!this.quest) return;
+    this.quest.hidden = !label;
+    if (!label) return;
+    if (this.quest.getAttribute('aria-label') !== label) this.quest.setAttribute('aria-label', label);
+    if (this.quest.textContent !== action) this.quest.textContent = action;
   }
 
   setGetOutWords(words) {

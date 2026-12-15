@@ -142,6 +142,64 @@
 
   <!-- 3D WebGPU Viewport Container -->
   <main id="canvas-container" aria-label="3D Interactive Go To Ann Arbor Viewport"></main>
+  <aside class="panel hunt-card" id="hunt-hud" aria-label="Scavenger hunt" hidden>
+    <strong>Lost &amp; Found Club</strong>
+    <div class="hunt-readout"><output id="hunt-timer" aria-label="Time remaining" aria-live="off"></output><span id="hunt-count" aria-live="polite"></span></div>
+    <ol id="hunt-tray" aria-label="Found Things"></ol>
+    <p id="hunt-clue" aria-live="polite"></p>
+    <div class="hunt-actions"><button id="hunt-hint" type="button">Hint <kbd class="trial-key">J</kbd><kbd class="trial-pad">D-pad →</kbd></button><button id="hunt-quit" type="button">Quit hunt <kbd class="trial-key">Esc</kbd><kbd class="trial-pad">B</kbd></button></div>
+  </aside>
+  <button type="button" id="hunt-prompt" hidden><span>Talk to Jun</span> <kbd class="trial-key">U</kbd><kbd class="trial-pad">D-pad ←</kbd></button>
+  <div id="hunt-locator" class="hunt-card panel" hidden></div>
+  <dialog id="hunt-dialog" class="hunt-card" aria-labelledby="hunt-title" aria-describedby="hunt-message">
+    <h2 id="hunt-title"></h2>
+    <p id="hunt-message"></p>
+    <div class="hunt-actions"><button id="hunt-primary" type="button"></button><button id="hunt-secondary" type="button"></button></div>
+  </dialog>
+  <aside id="trial-hud" class="panel" aria-label="Downtown time trial" hidden>
+    <strong>Main Street Loop</strong>
+    <span id="trial-status"></span>
+    <button id="trial-dismiss" type="button" hidden>Dismiss</button>
+    <output id="trial-timer" aria-label="Elapsed time" aria-live="off" hidden></output>
+    <button id="trial-start" type="button">Start time trial <kbd class="trial-key">O</kbd><kbd class="trial-pad">D-pad ←</kbd></button>
+    <button id="trial-quit" type="button" hidden>Quit trial <kbd class="trial-key">Esc</kbd><kbd class="trial-pad">B</kbd></button>
+  </aside>
+  <div id="trial-arrow" aria-hidden="true" hidden></div>
+  <div id="trial-countdown" role="status" hidden></div>
+  <dialog id="trial-results" aria-labelledby="trial-result-title">
+    <h2 id="trial-result-title"></h2>
+    <dl><div><dt>Your time</dt><dd id="trial-result-time"></dd></div>
+      <div><dt>Best time</dt><dd id="trial-result-best"></dd></div></dl>
+    <div class="trial-actions">
+      <button id="trial-retry" type="button">Retry</button>
+      <button id="trial-done" type="button">Back to driving</button>
+    </div>
+    <p id="trial-retry-message" role="status" hidden></p>
+  </dialog>
+  <div id="quest-world-markers" aria-hidden="true"></div>
+  <div id="quest-prompt" hidden><kbd>U</kbd> <span></span></div>
+  <dialog id="quest-dialogue" aria-labelledby="quest-dialogue-title" aria-describedby="quest-dialogue-line">
+    <h2 id="quest-dialogue-title"></h2>
+    <p id="quest-dialogue-line"></p>
+    <div id="quest-dialogue-actions"></div>
+  </dialog>
+  <div id="quest-sidebar" class="panel quest-panel" hidden>
+    <aside id="quest-tracker" aria-label="Active quest tracker" hidden>
+      <div id="quest-tracker-list" aria-live="polite"></div>
+      <div id="quest-tracker-details" hidden></div>
+    </aside>
+    <details id="quest-journal-panel">
+      <summary>Quest journal <kbd class="quest-journal-key">Y</kbd><kbd class="quest-journal-pad">D-pad ←</kbd></summary>
+      <details open>
+        <summary>Active</summary>
+        <div id="quest-journal-active"></div>
+      </details>
+      <details>
+        <summary>Completed</summary>
+        <div id="quest-journal-completed"></div>
+      </details>
+    </details>
+  </div>
 
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
@@ -372,6 +430,7 @@
       <button class="touch-action" data-touch-tap="getinout" type="button" aria-label="Get in" hidden>
         <svg class="icon" data-touch-icon="getinout" aria-hidden="true"><use href="#i-get-in"/></svg>
       </button>
+      <button class="touch-action touch-quest" data-touch-tap="quest" type="button" hidden></button>
     </div>
   </section>
 
@@ -446,6 +505,26 @@
       </div>
     </div>
 
+    <section id="map-quests" class="panel quest-panel" aria-label="Map quests">
+      <strong>Quests</strong>
+      <div id="map-quest-list"></div>
+      <div id="map-quest-details" hidden></div>
+      <details>
+        <summary>Quest markers</summary>
+        <ul id="quest-map-legend"></ul>
+      </details>
+    </section>
+
+    <aside id="hunt-map-panel" class="panel hunt-card" aria-label="Scavenger hunt map">
+      <strong>Lost &amp; Found Club</strong><span id="hunt-map-status"></span>
+      <button id="hunt-map-action" type="button">Find scavenger hunt</button>
+    </aside>
+    <div id="trial-map-panel" class="panel" aria-label="Time trial map">
+      <strong>Time Trial · Main Street Loop</strong>
+      <span id="trial-map-text"></span>
+      <button id="trial-map-find" type="button">Find time trial</button>
+      <button id="trial-map-action" type="button">Set route to start</button>
+    </div>
     <div class="fullmap-footer">
       <div class="panel fullmap-status">
         <span id="fullmap-hover-info">Click to teleport · Right-click to set a route · Drag to pan · Scroll to zoom</span>
