@@ -37,7 +37,7 @@ import {
   MAIN_ROTOR,
   TAIL_ROTOR
 } from './helicopter.js';
-import { PersonCrowd, PersonRig, PEDESTRIAN_DIVE_DURATION, PERSON_BONES } from './pedestrians.js';
+import { PersonCrowd, PersonRig, PEDESTRIAN_DIVE_DURATION, PERSON_BONES, PERSON_STYLE } from './pedestrians.js';
 import { HEADLIGHTS, createVehicleHeadlight, placeVehicleHeadlight } from './vehicle-lights.js';
 import { SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepSpecial, liftAction, liftStep, reseatLift, bladeShove, specialsToPrepare } from './special-vehicles.js';
 import { bryantParkLawn } from './landmarks.js';
@@ -550,8 +550,9 @@ function createGoBluePlateTexture() {
 }
 
 class ThirdPersonControllerManager {
-  constructor(scene, colliders = []) {
+  constructor(scene, colliders = [], { hoodie = false } = {}) {
     this.scene = scene;
+    this.hoodie = hoodie;
     this.colliders = colliders;
     this._colliderCells = null; // built on first use, see nearColliders()
     this.riverScale = 1; // how fast the Huron runs against its usual flow, from the USGS gauge (river-gauge.js)
@@ -737,6 +738,7 @@ class ThirdPersonControllerManager {
       this._personStanding?.clear();
     } else person.riding = null;
     const before = this.activeMode;
+    if (before !== mode) this.teleportRevision = (this.teleportRevision ?? 0) + 1;
     this.activeMode = mode;
     if (ridden) {
       ridden.leftEmpty = true;
@@ -770,6 +772,7 @@ class ThirdPersonControllerManager {
   }
 
   teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
+    this.teleportRevision = (this.teleportRevision ?? 0) + 1;
     if (this.entities.person.onBus) { this.traffic?.leaveBus(); this.getOffBus(null); }
     const ent = this.getActiveEntity();
     // (somewhere else from a train's cab: the train is left standing on its line, and the player is there in their
@@ -925,12 +928,27 @@ class ThirdPersonControllerManager {
   // =========================================================================
   // 1. PERSON (SKINNED PEDESTRIAN WITH PLANTED-FOOTSTEP IK GAIT, see pedestrians.js)
   // =========================================================================
+  setStoreOutfit({ top, shoes, pants }) {
+    const { person, cyclist, kayak } = this.entities;
+    const style = top * PERSON_STYLE.STORE_TOP + shoes * PERSON_STYLE.STORE_SHOES + pants * PERSON_STYLE.STORE_PANTS;
+    for (const rig of [person.rig, cyclist.riderRig, kayak.paddlerRig]) rig.setStyle(style);
+  }
+
+  setStoreBike(item) {
+    const bike = this.entities.cyclist;
+    bike.frame.material = createCarPaintMaterial(item?.color ?? 0x0078e8);
+    bike.rearRack.visible = item?.equipment === 'rack' || item?.equipment === 'assist';
+    bike.battery.visible = item?.equipment === 'assist';
+    bike.electricAssist = bike.battery.visible;
+    bike.label = item?.name ?? 'Cyclist';
+  }
+
   createPersonEntity() {
     const root = new THREE.Group();
     root.name = 'PlayerPerson';
 
     // One skinned person, posed in world space every frame by its rig (walk, run, turn, jump)
-    const crowd = new PersonCrowd(1, { farDistance: Infinity });
+    const crowd = new PersonCrowd(1, { farDistance: Infinity, hoodie: this.hoodie });
     crowd.meshes.forEach((m) => this.scene.add(m));
     const rig = new PersonRig({ ...PLAYER_LOOK, armSwing: 1.0 });
 
@@ -1691,9 +1709,18 @@ class ThirdPersonControllerManager {
     }
     leanPivot.add(crankPivot);
 
+    const rearRack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.035, 0.35), chromeMat);
+    rearRack.position.set(0, 0.77, -0.56);
+    rearRack.visible = false;
+    const battery = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.13, 0.27), tireMat);
+    battery.position.set(0, 0.51, 0.08);
+    battery.rotation.x = -0.54;
+    battery.visible = false;
+    leanPivot.add(rearRack, battery);
+
     // Skinned rider (see pedestrians.js), posed every frame with its hands on the grips and feet on the pedals; the
     // helmet rides on its head
-    const riderCrowd = new PersonCrowd(1, { farDistance: Infinity });
+    const riderCrowd = new PersonCrowd(1, { farDistance: Infinity, hoodie: this.hoodie });
     riderCrowd.meshes.forEach((m) => this.scene.add(m));
     const riderRig = new PersonRig(PLAYER_LOOK); // the player themselves, as dressed on foot
     const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), helmetMat);
@@ -1719,6 +1746,9 @@ class ThirdPersonControllerManager {
       label: 'Cyclist',
       mesh: root,
       leanPivot,
+      frame,
+      rearRack,
+      battery,
       frontWheel,
       rearWheel,
       crankPivot,
@@ -2063,7 +2093,7 @@ class ThirdPersonControllerManager {
     tiltPivot.add(pedalBoat);
 
     // The paddler (see pedestrians.js), sitting in the cockpit with their hands on the shaft
-    const paddlerCrowd = new PersonCrowd(1, { farDistance: Infinity });
+    const paddlerCrowd = new PersonCrowd(1, { farDistance: Infinity, hoodie: this.hoodie });
     paddlerCrowd.meshes.forEach((m) => this.scene.add(m));
     const paddlerRig = new PersonRig(PLAYER_LOOK);
 
@@ -4698,7 +4728,7 @@ class ThirdPersonControllerManager {
     const road = roadCondition();
     const BICYCLE = this._bikeDrive ??= { ...BICYCLE_DRIVE };
     BICYCLE.brake = BICYCLE_DRIVE.brake * road.brake;
-    BICYCLE.acceleration = BICYCLE_DRIVE.acceleration * (1 - 0.5 * (1 - road.pull));
+    BICYCLE.acceleration = BICYCLE_DRIVE.acceleration * (b.electricAssist ? 1.26 : 1) * (1 - 0.5 * (1 - road.pull));
 
     const handbrake = b.speed > 0 ? +this.keys.up : 0;
     let throttle = 0;
@@ -5639,4 +5669,4 @@ live.data.taxiTextures = texturesNow;
 live.accept((next, { changed }) => texturesNow === texturesBefore
   && !changed.some((name) => /\.(create\w*Entity|bindKeyboard)$/.test(name)));
 
-export { ThirdPersonControllerManager, TRAIN_STEP_DOWN };
+export { OWN_CAR, ThirdPersonControllerManager, TRAIN_STEP_DOWN };

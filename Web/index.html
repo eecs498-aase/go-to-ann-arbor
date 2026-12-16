@@ -175,6 +175,8 @@
       <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
+      <button id="btn-open-store" class="tool-btn" type="button" popovertarget="store-popover">Store</button>
+      <button class="tool-btn" type="button" popovertarget="quest-popover">Quests</button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
         <svg class="icon" aria-hidden="true"><use href="#i-record"/></svg><span class="rec-time" hidden></span>
@@ -193,6 +195,37 @@
       </button>
     </div>
   </div>
+
+  <section id="quest-popover" class="popover store-popover" popover data-side="below" data-anchor="hud-toolbar" data-align="hud-toolbar" aria-labelledby="quest-title">
+    <div class="store-header">
+      <h2 id="quest-title">Quests</h2>
+      <button class="icon-btn" type="button" popovertarget="quest-popover" popovertargetaction="hide" aria-label="Close quests">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div id="quest-list"></div>
+  </section>
+
+  <section id="store-popover" class="popover store-popover" popover data-side="below" data-anchor="hud-toolbar" data-align="hud-toolbar" aria-labelledby="store-title">
+    <div class="store-header">
+      <h2 id="store-title">Store</h2>
+      <button id="btn-close-store" class="icon-btn" type="button" popovertarget="store-popover" popovertargetaction="hide" aria-label="Close store">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <p id="store-balance" class="store-balance" role="status"></p>
+    <p id="store-rides" class="store-rides"></p>
+    <div id="store-categories" class="store-categories" role="group" aria-label="Store categories">
+      <button type="button" data-store-category="Hoodies" aria-pressed="true">Hoodies</button>
+      <button type="button" data-store-category="Shirts" aria-pressed="false">Shirts</button>
+      <button type="button" data-store-category="Shoes" aria-pressed="false">Shoes</button>
+      <button type="button" data-store-category="Pants" aria-pressed="false">Pants</button>
+      <button type="button" data-store-category="Bikes" aria-pressed="false">Bikes</button>
+      <button type="button" data-store-category="Cars" aria-pressed="false">Cars</button>
+    </div>
+    <div id="store-items" class="store-items"></div>
+    <p id="store-feedback" class="store-feedback" role="status"></p>
+  </section>
 
   <!-- Reset: everything back where a first play starts -->
   <div id="reset-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Reset game">
@@ -271,6 +304,10 @@
 
   <!-- Bottom-Center: Third-Person Mode Switcher & Controls Guide -->
   <footer class="hud hud-bottom-center">
+    <div class="quest-hud">
+      <div id="hud-quest-objective" class="panel quest-objective" role="status" hidden>Walk to the School of Kinesiology</div>
+      <div id="hud-coin-balance" class="panel coin-balance" role="status">0 coins</div>
+    </div>
     <div id="hud-controls-hint" class="controls-hint"></div>
     <nav id="mode-switch" class="panel mode-switch" aria-label="Third-Person Navigation Mode">
       <span class="mode-indicator" aria-hidden="true"></span>
@@ -421,6 +458,7 @@
         <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="fullmap-search" class="fullmap-search" type="text" placeholder="Search streets &amp; landmarks — Main St, State St, Liberty…" aria-label="Search street or landmark" autocomplete="off" spellcheck="false" />
       </label>
+      <button id="fullmap-quests-btn" class="panel tool-btn" type="button">Quests</button>
       <button id="close-fullmap-btn" class="panel tool-btn fullmap-close" type="button" title="Close map [M / Esc]">
         <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg><span class="tool-label">Close</span><kbd data-key="Escape" data-pad="B">Esc</kbd>
       </button>
@@ -458,6 +496,7 @@
     <div class="panel fullmap-legend">
       <span class="legend-item"><span class="legend-swatch player-swatch"></span>You</span>
       <span class="legend-item"><span class="legend-swatch landmark-swatch"></span>Landmark</span>
+      <span class="legend-item quest-legend-item"><span class="legend-swatch quest-swatch"></span>Quests</span>
       <span class="legend-item"><span class="legend-swatch gps-swatch"></span>GPS route</span>
       <span class="legend-item"><span class="legend-swatch bridge-swatch"></span>Freeway</span>
       <span id="fullmap-counts" class="legend-counts"></span>

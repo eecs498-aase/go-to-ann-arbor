@@ -852,11 +852,36 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     return { look: car ? { kind: car.kind, hex: car.hex, style: car.style, deco: car.deco || 0, ...(car.rack ? { rack: car.rack, bikeHex: car.bikeHex, bike: car.bike } : {}), ...cargo } : null, collider: left?.collider ?? null };
   }
 
+  // A Store preset replaces its parked copies. Only cars the player left qualify.
+  function recallStoreCar({ kind, hex }) {
+    const set = sets.find((entry) => entry.kind === kind);
+    const copies = new Set(set?.left.filter((car) => !car.gone && car.hex === hex));
+    if (!copies.size) return;
+    const removed = new Set();
+    for (const car of copies) {
+      rolling.delete(car);
+      removed.add(car.collider);
+    }
+    set.left = set.left.filter((car) => !copies.has(car));
+    set.cars = set.cars.filter((car) => !copies.has(car));
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      if (removed.has(colliders[i])) colliders.splice(i, 1);
+    }
+    onColliders?.([], removed);
+    lastX = Infinity;
+    history.push({ recall: { kind, hex } });
+    if (history.length > 40) history.shift();
+  }
+
   // The cars taken and left in an earlier play, again
   function replay(list) {
     const added = [];
     for (const step of Array.isArray(list) ? list : []) {
       if (!step || typeof step !== 'object') continue;
+      if (step.recall) {
+        recallStoreCar(step.recall);
+        continue;
+      }
       const [x, z, y] = Array.isArray(step.take) ? step.take : [];
       const floor = Number.isFinite(y) ? y : null;
       const car = Number.isFinite(x) && Number.isFinite(z) ? nearest(x, z, 0.6, null, floor == null ? null : groundHeight(x, z) + floor) : null;
@@ -874,7 +899,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
       }
       if (done?.collider) added.push(done.collider);
     }
-    return added;
+    return added.filter((collider) => colliders.includes(collider));
   }
 
   // The cars that may stand where traffic drives: the ones the player left, and the ones a crash has set rolling
@@ -928,7 +953,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   }
 
   console.info(`[parked] ${spots.length} parked cars, ${spots.filter((s) => s.street).length} on the streets`);
-  return { group, colliders, update, step, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
+  return { group, colliders, update, step, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, recallStoreCar, replay, reset, loose, history,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set near(fn) { near = fn; } };
 }
 

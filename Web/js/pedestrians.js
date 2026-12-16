@@ -26,6 +26,7 @@ import {
   smoothstep
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { STORE_PANT_COLORS, STORE_SHOE_COLORS, STORE_TOP_COLORS } from './store.js';
 
 // Skinned characters for pedestrian-system.js and the player controllers.
 // Each crowd level uses one instanced draw, with 15-bone poses in a storage buffer and seeded appearance.
@@ -105,7 +106,7 @@ const BIND = [bindJoints(false), bindJoints(true)];
 // ============================================================================
 // 2. SKINNED LOFTED BODY GEOMETRY
 // ============================================================================
-const PART = { BODY: 0, LEG: 1, SHOE: 2, ARM: 3, HAND: 4, HEAD: 5, HAIR: 6, LONG_HAIR: 7, PACK: 8 };
+const PART = { BODY: 0, LEG: 1, SHOE: 2, ARM: 3, HAND: 4, HEAD: 5, HAIR: 6, LONG_HAIR: 7, PACK: 8, HOOD: 9 };
 // Two in five carry a backpack (the same pick in the geometry's shader and the clothes' colors)
 const PACK_SHARE = 0.4;
 
@@ -566,8 +567,9 @@ const _geometryCache = new Map();
  * pose), skin (two bones & the weight of the second, part id), extra (girth direction, u along the loft) and the
  * femaleDelta & hairDelta morph targets.
  */
-function buildPersonGeometry(detail = 1) {
-  if (_geometryCache.has(detail)) return _geometryCache.get(detail);
+function buildPersonGeometry(detail = 1, hoodie = false) {
+  const cacheKey = `${detail}:${hoodie}`;
+  if (_geometryCache.has(cacheKey)) return _geometryCache.get(cacheKey);
   const hi = detail > 0;
   const keep = (row, flagIndex) => hi || row[flagIndex] === 1;
   const B = new BodyBuilder();
@@ -714,6 +716,22 @@ function buildPersonGeometry(detail = 1) {
   }));
   B.loft(packRows, PART.PACK, { capStart: true, capEnd: true });
 
+  if (hoodie) {
+    // The lowered hood drapes from the back of the neck over the shoulders.
+    const hoodRows = [
+      [1.34, 0.043, 0.022, 0.023, -0.103],
+      [1.39, 0.104, 0.039, 0.052, -0.105],
+      [1.455, 0.127, 0.049, 0.049, -0.105],
+      [1.50, 0.098, 0.044, 0.036, -0.088],
+      [1.53, 0.062, 0.034, 0.022, -0.066]
+    ].map(([y, rx, rzF, rzB, cz]) => ({
+      pts: ringY(y, rx, rzF, rzB, cz, 12, 2.2),
+      skin: [BONE.CHEST, BONE.CHEST, 0],
+      axis: new THREE.Vector3(0, y, cz)
+    }));
+    B.loft(hoodRows, PART.HOOD, { capStart: true, capEnd: true });
+  }
+
   // Shoes, heel to toe (the toes bend at the ball of the foot)
   SIDES.forEach((side, k) => {
     const rows = SHOE.filter((r) => keep(r, 4)).map(([z, hw, top, sole]) => ({
@@ -726,7 +744,7 @@ function buildPersonGeometry(detail = 1) {
   });
 
   const geo = B.build();
-  _geometryCache.set(detail, geo);
+  _geometryCache.set(cacheKey, geo);
   return geo;
 }
 
@@ -735,7 +753,8 @@ function buildPersonGeometry(detail = 1) {
 // ============================================================================
 const PACK_COLORS = [0x1f2a44, 0x1c1c1e, 0x55585d, 0xb8952a, 0x5e2430, 0x2f4a3a, 0x00274c, 0x3a3a3a];
 const MAIZE = 0xffcb05, MICHIGAN_BLUE = 0x00274c;
-const STYLE = { MAIZE_BLUE: 2, CASUAL: 4 }; // flags added to info.y (female 0/1) in a rig's pose
+// The low three bits are reserved for the female bit and the crowd's two style flags.
+const STYLE = { MAIZE_BLUE: 2, CASUAL: 4, STORE_TOP: 8, STORE_SHOES: 128, STORE_PANTS: 1024 };
 const COAT_COLORS = [0x2b3a52, 0x33332f, 0x8a6a44, 0x5a2f2f, 0x4f5238, 0x6a6a66, 0x222024, 0x7d3f22];
 const COAT_COLORS_F = [0x7a2630, 0xb89a72, 0x2e3e5c, 0x1f1d22, 0xc9c1b2, 0x5b6b4a, 0x8c5a7a, 0x3c3c40];
 const SHIRT_COLORS = [0xe8e6e0, 0xb8c4d8, 0xcfc8b8, 0x9aa7b8];
@@ -764,13 +783,21 @@ const qrot = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2
  * the near LOD (`detail = 1`) adds fine procedural facial/jacket/shoe detail per body part in the fragment stage,
  * while the far LOD (`detail = 0`) shades its part colours directly in the vertex stage.
  */
-function createPersonMaterial(pose, detail = 1) {
+function createPersonMaterial(pose, detail = 1, hoodie = false) {
   const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   const base = int(instanceIndex).mul(STRIDE);
   const info = pose.element(base.add(STRIDE - 1)); // seed, female (+ style flags: STYLE), girth, hair
   // Lamp: female is the 1s bit of info.y, wearing maize or Michigan blue the 2s, dressed casually (no tailored jacket
   // whatever the hash says) the 4s; pedestrian-system.js sets the flags by where and when each one's out
   const femaleOf = fract(info.y.mul(0.5)).mul(2.0);
+  const slot = (scale, count) => hoodie ? fract(info.y.div(scale * count)).mul(count).floor() : float(0);
+  const top = slot(STYLE.STORE_TOP, 16);
+  const shoes = slot(STYLE.STORE_SHOES, 8);
+  const pants = slot(STYLE.STORE_PANTS, 8);
+  const storeTop = step(0.5, top);
+  const storeHoodie = storeTop.mul(float(1).sub(step(4.5, top)));
+  const campusSneakers = step(0.5, shoes);
+  const campusChinos = step(0.5, pants);
 
   mat.positionNode = Fn(() => {
     const skin = attribute('skin', 'vec4');
@@ -782,8 +809,10 @@ function createPersonMaterial(pose, detail = 1) {
       .add(attribute('femaleDelta', 'vec3').mul(femaleOf))
       .add(attribute('hairDelta', 'vec3').mul(hairAmount))
       .toVar();
-    const noPack = step(abs(skin.w.sub(PART.PACK)), 0.25).mul(step(PACK_SHARE, fract(sin(info.x.add(83.0).mul(12.9898)).mul(43758.5453))));
-    p.assign(mix(p, vec3(0.0, 1.3, -0.05), noPack));
+    const noPack = step(abs(skin.w.sub(PART.PACK)), 0.25)
+      .mul(max(storeTop, step(PACK_SHARE, fract(sin(info.x.add(83.0).mul(12.9898)).mul(43758.5453)))));
+    const hiddenHood = hoodie ? step(abs(skin.w.sub(PART.HOOD)), 0.25).mul(float(1).sub(storeHoodie)) : float(0);
+    p.assign(mix(p, vec3(0.0, 1.3, -0.05), max(noPack, hiddenHood)));
     const n = attribute('normal', 'vec3');
     const w = skin.z;
     const ia = base.add(int(skin.x).mul(2));
@@ -808,39 +837,41 @@ function createPersonMaterial(pose, detail = 1) {
   const isHead = isPart(PART.HEAD);
   const isHairPart = step(PART.HAIR - 0.5, partId);
   const isPack = isPart(PART.PACK);
+  const isHood = hoodie ? isPart(PART.HOOD) : float(0);
 
   const female = femaleOf;
   const maizeBlue = fract(info.y.mul(0.5).floor().mul(0.5)).mul(2.0);
-  const casual = step(3.5, info.y);
+  const casual = max(fract(info.y.mul(0.25).floor().mul(0.5)).mul(2.0), storeTop);
   const lane = (salt) => fract(sin(info.x.add(salt).mul(12.9898)).mul(43758.5453));
   const skinCol = vertexStage(pickColorFromPalette(SKIN_COLORS, lane(17.0))).toVar();
   const hairCol = vertexStage(pickColorFromPalette(HAIR_COLORS, lane(3.0))).toVar();
   // (a maize or Michigan-blue jacket or hoodie: about two blue to every maize)
-  const coatCol = vertexStage(mix(
+  const coatCol = vertexStage(mix(mix(
     mix(pickColorFromPalette(COAT_COLORS, lane(29.0)), pickColorFromPalette(COAT_COLORS_F, lane(29.0)), female),
     mix(color(MAIZE), color(MICHIGAN_BLUE), step(0.36, lane(97.0))),
     maizeBlue
-  )).toVar();
+  ), pickColorFromPalette(STORE_TOP_COLORS, top.add(0.5).div(STORE_TOP_COLORS.length)), storeTop)).toVar();
   const shirtCol = vertexStage(pickColorFromPalette(SHIRT_COLORS, lane(71.0))).toVar();
   const legsCol = vertexStage(
-    mix(pickColorFromPalette(LEG_COLORS, lane(47.0)), pickColorFromPalette(LEG_COLORS_F, lane(47.0)), female)
+    mix(mix(pickColorFromPalette(LEG_COLORS, lane(47.0)), pickColorFromPalette(LEG_COLORS_F, lane(47.0)), female),
+      pickColorFromPalette(STORE_PANT_COLORS, pants.add(0.5).div(STORE_PANT_COLORS.length)), campusChinos)
   ).toVar();
   const bald = vertexStage(step(lane(41.0), 0.08).mul(float(1.0).sub(female))).toVar();
   // Lamp: a tailored jacket (lapels, shirt V) on about three in ten (the New York original's 58% was a Manhattan
   // office crowd's), on none in maize and blue, and on fewer on campus and in the neighbourhoods (`casual`)
   const tailored = vertexStage(step(0.7, lane(89.0)).mul(float(1.0).sub(maizeBlue)).mul(float(1.0).sub(casual))).toVar();
   const hemY = vertexStage(mix(mix(0.955, 0.88, female), 1.0, lane(61.0))).toVar();
-  const sneaker = vertexStage(step(0.4, lane(5.0))).toVar();
+  const sneaker = vertexStage(max(step(0.4, lane(5.0)), campusSneakers)).toVar();
   const upperCol = vertexStage(
-    mix(
+    mix(mix(
       mix(color(0x201e1c), color(0x4a3524), lane(23.0)),
       mix(color(0x252b32), color(0xc8c3b8), step(0.55, lane(31.0))),
       sneaker
-    )
+    ), pickColorFromPalette(STORE_SHOE_COLORS, shoes.add(0.5).div(STORE_SHOE_COLORS.length)), campusSneakers)
   ).toVar();
   const soleCol = vertexStage(mix(color(0x191816), color(0xd5d1c8), sneaker)).toVar();
   // Lamp: backpacks (their straps over the shoulders, front and back)
-  const hasPack = vertexStage(step(lane(83.0), PACK_SHARE)).toVar();
+  const hasPack = vertexStage(step(lane(83.0), PACK_SHARE).mul(float(1).sub(storeTop))).toVar();
   const packCol = vertexStage(pickColorFromPalette(PACK_COLORS, lane(59.0))).toVar();
   const cuffCol = vertexStage(mix(coatCol.mul(0.72), shirtCol, tailored)).toVar();
   const roughnessVal = vertexStage(
@@ -879,7 +910,7 @@ function createPersonMaterial(pose, detail = 1) {
             hairPartCol,
             isHairPart
           );
-          return vec4(farCol, roughnessVal);
+          return vec4(mix(farCol, coatCol, isHood), roughnessVal);
         })()
       ),
       'vPersonFarSurface'
@@ -894,7 +925,7 @@ function createPersonMaterial(pose, detail = 1) {
   const vPartA = varying(
     vertexStage(
       vec4(
-        mix(mix(mix(mix(mix(coatCol, legsCol, isLeg), upperCol, isShoe), skinCol, max(isHand, isHead)), hairCol, isHairPart), packCol, isPack),
+        mix(mix(mix(mix(mix(mix(coatCol, legsCol, isLeg), upperCol, isShoe), skinCol, max(isHand, isHead)), hairCol, isHairPart), packCol, isPack), coatCol, isHood),
         mix(mix(tailored, sneaker, isShoe), bald, max(isHead, isHairPart))
       )
     ),
@@ -908,6 +939,7 @@ function createPersonMaterial(pose, detail = 1) {
   );
   const vPartC = varying(vertexStage(vec4(mix(legsCol, skinCol, step(1.18, posAttr.y)), partId)), 'vPersonPartC');
   const vPack = varying(vertexStage(vec4(packCol, hasPack)), 'vPersonPack');
+  const vStoreTop = hoodie ? varying(vertexStage(storeTop), 'vPersonStoreTop') : float(0);
   const vLocal = varying(
     vertexStage(vec4(mix(posAttr.x, extraAttr.z, isArm), posAttr.y, posAttr.z, roughnessVal)),
     'vPersonLocal'
@@ -936,7 +968,7 @@ function createPersonMaterial(pose, detail = 1) {
         .mul(chestFront)
         .mul(isTailored)
         .mul(float(1.0).sub(shirtV));
-      const zip = smoothstep(0.006, 0.0025, abs(q.x)).mul(chestFront).mul(float(1.0).sub(isTailored));
+      const zip = smoothstep(0.006, 0.0025, abs(q.x)).mul(chestFront).mul(float(1.0).sub(max(isTailored, vStoreTop)));
       const collarBand = smoothstep(1.455, 1.48, q.y).mul(float(1.0).sub(isTailored));
       const neckLine = mix(1.5, 1.49, isTailored);
       const neck = smoothstep(neckLine.sub(0.004), neckLine.add(0.004), q.y);
@@ -1015,7 +1047,7 @@ class PersonCrowd {
    * @param {number} maxCount - most people drawn at once
    * @param {{ farDistance?: number, castShadow?: boolean }} options - beyond farDistance (m) people use the far LOD
    */
-  constructor(maxCount, { farDistance = 34, castShadow = true } = {}) {
+  constructor(maxCount, { farDistance = 34, castShadow = true, hoodie = false } = {}) {
     this.farDistance = farDistance;
     this.updates = 0;
     const levels = Number.isFinite(farDistance) ? [1, 0] : [1];
@@ -1024,7 +1056,7 @@ class PersonCrowd {
       // texture fetched by texel; without that the buffer is bound as a plain vertex attribute and every
       // `pose.element(i)` ignores its index, so each vertex skins from whatever vec4 shares its vertex number.
       const pose = attributeArray(maxCount * STRIDE, 'vec4').setPBO(true).toReadOnly();
-      const mesh = new THREE.Mesh(buildPersonGeometry(detail), createPersonMaterial(pose, detail));
+      const mesh = new THREE.Mesh(buildPersonGeometry(detail, hoodie), createPersonMaterial(pose, detail, hoodie));
       mesh.name = detail ? 'PeopleNear' : 'PeopleFar';
       mesh.count = 1; // one (degenerate) person until warm-up finishes, so the pipelines compile up front
       mesh.frustumCulled = false;

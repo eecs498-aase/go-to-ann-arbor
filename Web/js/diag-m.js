@@ -15,6 +15,38 @@ const M = [
   [0, 1], [0, 0.84], [0.08, 0.84], [0.08, 0.16], [0, 0.16]
 ];
 
+function buildQuestMarker() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.beginPath();
+  ctx.moveTo(64, 8);
+  ctx.lineTo(120, 64);
+  ctx.lineTo(64, 120);
+  ctx.lineTo(8, 64);
+  ctx.closePath();
+  ctx.fillStyle = '#ffcb05';
+  ctx.fill();
+  ctx.strokeStyle = '#00274c';
+  ctx.lineWidth = 8;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.fillStyle = '#00274c';
+  ctx.fillRect(59, 35, 10, 34);
+  ctx.fillRect(59, 77, 10, 10);
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteNodeMaterial({ map, alphaTest: 0.5, toneMapped: false });
+  material.addEventListener('dispose', () => map.dispose());
+  const marker = new THREE.Sprite(material);
+  // Give the marker its own copy of the shared sprite quad for teardown.
+  marker.geometry = marker.geometry.clone();
+  marker.name = 'QuestMarker';
+  marker.scale.set(2.4, 2.4, 1);
+  return marker;
+}
+
 function buildDiagM(group) {
   let g = -Infinity;
   for (let a = 0; a < 6.28; a += 0.785) g = Math.max(g, groundHeight(AT.x + Math.cos(a) * 2, AT.z + Math.sin(a) * 2));
@@ -50,4 +82,4 @@ function buildDiagM(group) {
   return true;
 }
 
-export { buildDiagM };
+export { AT as DIAG_BLOCK_M, buildDiagM, buildQuestMarker };

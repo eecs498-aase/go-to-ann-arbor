@@ -544,6 +544,39 @@ function drawFishSign(ctx, x, y, r) {
   ctx.beginPath(); ctx.arc(x + r * 0.36, y - r * 0.06, Math.max(0.6, r * 0.07), 0, Math.PI * 2); ctx.fill();
 }
 
+function drawQuestPin(ctx, x, y, r) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r, y);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r, y);
+  ctx.closePath();
+  ctx.fillStyle = '#ffcb05';
+  ctx.fill();
+  ctx.strokeStyle = '#00274c';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#00274c';
+  const bar = Math.max(1, r * 0.18);
+  ctx.fillRect(x - bar * 0.5, y - r * 0.5, bar, r * 0.6);
+  ctx.fillRect(x - bar * 0.5, y + r * 0.27, bar, bar);
+  ctx.restore();
+}
+
+function drawQuestRadius(ctx, x, y, radius) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 203, 5, 0.15)';
+  ctx.fill();
+  ctx.strokeStyle = '#ffcb05';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
 // Lamp: the cruiser chasing the player (main.js sets `pursuer` from traffic.js): a dot flashing red and blue in a dark ring
 function drawPolice(ctx, x, y, r) {
   const red = Math.floor(performance.now() / 250) % 2 === 0;
@@ -721,6 +754,10 @@ class CityMapSystem {
     this.cameraSystem = cameraSystem;
     this.trafficSystem = trafficSystem;
     this.allBlocks = allBlocks;
+    this.questHub = null;
+    this.questPin = null;
+    this.questStarts = [];
+    this.questAreas = [];
     this.onTeleport = onTeleport;
     this.onToggle = onToggle;
 
@@ -907,9 +944,12 @@ class CityMapSystem {
 
         if (this.cursor.on) this.showCursor(false);
         if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
-          const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
           if (this.elHoverInfo) {
-            this.elHoverInfo.textContent = `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
+            const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
+            const quest = this.questPinAt(wPos);
+            this.elHoverInfo.textContent = quest
+              ? quest.name
+              : `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
             delete this.elHoverInfo.dataset.place;
           }
         }
@@ -1081,8 +1121,33 @@ class CityMapSystem {
   }
 
   // Teleports to a point on the full map, clearing any GPS route (you're there)
+  questPinAt({ x, z }) {
+    let closest = null;
+    let distance = 12 / this.viewZoom;
+    for (const pin of [...this.questStarts, this.questPin]) {
+      if (!pin) continue;
+      const next = Math.hypot(x - pin.x, z - pin.z);
+      if (next > distance) continue;
+      closest = pin;
+      distance = next;
+    }
+    return closest;
+  }
+
   teleportAt(mx, my, w, h) {
-    let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
+    const at = this.screenToWorld(mx, my, w, h);
+    const quest = this.questPinAt(at);
+    if (quest) {
+      if (this.cursor.on) {
+        this.cursorQuest = quest;
+        this.cursorPlace = quest.name;
+        this.drawCursorHint();
+      } else if (this.elHoverInfo) {
+        this.elHoverInfo.textContent = quest.name;
+      }
+      return;
+    }
+    let wPos = this.clampToTown(at);
     // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water)
     const r = 12 / this.viewZoom;
     let spot = null, best = r;
@@ -1168,7 +1233,8 @@ class CityMapSystem {
     }
     if (changed) this.queueFullMap();
     const at = this.screenToWorld(c.x, c.y, w, h);
-    this.cursorPlace = getLocationLabel(at.x, at.z);
+    this.cursorQuest = this.questPinAt(at);
+    this.cursorPlace = this.cursorQuest?.name ?? getLocationLabel(at.x, at.z);
     this.drawCursorHint();
   }
 
@@ -1193,7 +1259,7 @@ class CityMapSystem {
     if (!el || !this.cursor.on) return;
     const place = this.cursorPlace || '';
     // (written again when the route is set or cleared, as Y's part comes and goes with it)
-    const key = `${place}|${this.waypoint ? 1 : 0}`;
+    const key = `${place}|${Boolean(this.cursorQuest)}|${this.waypoint ? 1 : 0}`;
     if (!force && el.dataset.place === key) return;
     el.dataset.place = key;
     el.replaceChildren(place);
@@ -1202,7 +1268,7 @@ class CityMapSystem {
       if (!g) return;
       el.append(' · ', g, ` ${text}`);
     };
-    part(BUTTON.A, 'teleport here');
+    if (!this.cursorQuest) part(BUTTON.A, 'teleport here');
     part(BUTTON.X, 'set route');
     if (this.waypoint) part(BUTTON.Y, 'clear route');
     part(STICK.RIGHT, 'pan');
@@ -1253,7 +1319,8 @@ class CityMapSystem {
         this.cursor.y = h * 0.5;
         this.showCursor(true);
         if (this.elCursor) this.elCursor.style.transform = `translate(${this.cursor.x}px, ${this.cursor.y}px)`;
-        this.cursorPlace = getLocationLabel(this.viewCenterX, this.viewCenterZ);
+        this.cursorQuest = this.questPinAt({ x: this.viewCenterX, z: this.viewCenterZ });
+        this.cursorPlace = this.cursorQuest?.name ?? getLocationLabel(this.viewCenterX, this.viewCenterZ);
         this.drawCursorHint(true);
       } else if (this.elHoverInfo) {
         this.elHoverInfo.textContent = this.hoverDefault;
@@ -1721,6 +1788,16 @@ class CityMapSystem {
       }
     }
 
+    if (r === this && this.questHub) {
+      const pins = this.questAreas.length ? [this.questHub, ...this.questAreas]
+        : this.questPin && this.questPin !== this.questHub ? [this.questHub, this.questPin] : [this.questHub];
+      for (const pin of pins) {
+        const x = toX(pin.x), y = toY(pin.z);
+        if (pin.radius) drawQuestRadius(ctx, x, y, pin.radius * scale);
+        if (Math.abs(x) < w * 0.48 && Math.abs(y) < h * 0.48) drawQuestPin(ctx, x, y, 7);
+      }
+    }
+
     // Road work: an orange diamond at each closed block (road-work.js; set by main.js)
     for (const site of this.workSites || []) {
       const sx = toX(site.x), sy = toY(site.z);
@@ -1880,6 +1957,10 @@ class CityMapSystem {
     ctx.rotate(-ent.heading + Math.PI);
     drawPlayerArrow(ctx, -11, 7.5, 8);
     ctx.restore();
+
+    for (const area of this.questAreas) drawQuestRadius(ctx, toX(area.x), toY(area.z), area.radius * v.s);
+    for (const pin of this.questStarts) drawQuestPin(ctx, toX(pin.x), toY(pin.z), 6);
+    if (this.questPin) drawQuestPin(ctx, toX(this.questPin.x), toY(this.questPin.z), 9);
 
     ctx.restore();
     this.drawOverview(ctx, v, ent);
