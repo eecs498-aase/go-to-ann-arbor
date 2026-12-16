@@ -1547,8 +1547,9 @@ class CityMapSystem {
   }
 
   update() {
-    // Arrived: the GPS route goes once the player is within 25 m of its end
-    if (this.waypoint && !this.isFullMapOpen) {
+    // Tour routes have their own horizontal and vertical arrival checks.
+    // Other GPS routes disappear within 25 m of their end.
+    if (this.waypoint && !this.waypoint.keepUntilCleared && !this.isFullMapOpen) {
       const p = this.controllerManager.getActiveEntity().position;
       if (Math.hypot(p.x - this.waypoint.x, p.z - this.waypoint.z) < 25) this.waypoint = null;
     }

@@ -98,6 +98,18 @@ def main():
     root = repo_root()
     codex = codex_sessions(root)
     claude = claude_sessions(root)
+    # Codex desktop starts projectless threads in a generated Documents/Codex
+    # folder. Include the session running this collector when that checkout is
+    # nested inside the recorded working directory.
+    try:
+        session_id = os.environ.get("CODEX_SESSION_ID")
+        sessions_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+        if session_id:
+            for f in (sessions_home / "sessions").rglob(f"*{session_id}*.jsonl"):
+                if not any(src == f for src, _ in codex):
+                    codex.append((f, Path("codex") / f.relative_to(sessions_home)))
+    except OSError:
+        pass
     print(f"Repo: {root}")
     print(f"Codex sessions found: {len(codex)}")
     print(f"Claude Code sessions found: {len(claude)}")
