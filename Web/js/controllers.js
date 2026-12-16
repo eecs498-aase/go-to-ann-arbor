@@ -636,7 +636,23 @@ class ThirdPersonControllerManager {
       lookBack: ['KeyX'],
       boost: ['ShiftLeft', 'ShiftRight']
     };
-    const actionsByCode = new Map(Object.entries(bindings).flatMap(([action, codes]) => codes.map((code) => [code, action])));
+    // Paintball mode (main.js, paintball.js): the keyboard's right side is the second player's (keyboard-pad.js), so the
+    // first keeps WASD alone, C to jump (and the helicopter's up), X the helicopter's down (so no look back), and no boost (V opens their map: main.js). Left Shift
+    // shoots on foot (paintball.js) and is the handbrake (the bike's brake) in a car or on a bike, where C does nothing
+    const paintBindings = {
+      forward: ['KeyW'], backward: ['KeyS'], left: ['KeyA'], right: ['KeyD'], up: ['KeyC', 'ShiftLeft'], down: ['KeyX'], lookBack: [], boost: []
+    };
+    const paintCodes = (action) => action !== 'up' ? paintBindings[action]
+      : this.activeMode === 'car' || this.activeMode === 'cyclist' ? ['ShiftLeft'] : ['KeyC'];
+    // (in or out of something: what 'up' is held by is read again, and a Shift held through the change counts only once
+    // pressed again, so a shot held doesn't set the handbrake on getting in, nor a handbrake shoot on getting out)
+    this._paintModeChanged = () => {
+      this._pressedCodes.delete('ShiftLeft');
+      this._keyboardKeys.up = paintCodes('up').some((code) => this._pressedCodes.has(code));
+      this._blendInput('up');
+    };
+    const byCode = (table) => new Map(Object.entries(table).flatMap(([action, codes]) => codes.map((code) => [code, action])));
+    const actionsByCode = byCode(bindings), paintByCode = byCode(paintBindings);
     this._pressedCodes = new Set();
     this._keyboardKeys = {};
     this._touchKeys = {};
@@ -655,14 +671,14 @@ class ThirdPersonControllerManager {
       }
       // and a shortcut (Cmd, Ctrl or Alt with a key) presses nothing
       if (isDown && (e.metaKey || e.ctrlKey || e.altKey)) return;
-      const action = actionsByCode.get(e.code);
+      const action = (this.paintballKeys ? paintByCode : actionsByCode).get(e.code);
       // nor while the full map is open over the city (main.js sets keysSuspended): the arrows and Space are the map's
       // then, and a key held from before mustn't drive on blind under it as it repeats
       if (!action || (isDown && (isTypingInField(e) || this.keysSuspended))) return;
       if (isDown) this._pressedCodes.add(e.code);
       else this._pressedCodes.delete(e.code);
       // Releasing one binding must not cancel another key held for the same action.
-      this._keyboardKeys[action] = bindings[action].some((code) => this._pressedCodes.has(code));
+      this._keyboardKeys[action] = (this.paintballKeys ? paintCodes(action) : bindings[action]).some((code) => this._pressedCodes.has(code));
       this._blendInput(action);
     };
 
@@ -672,6 +688,23 @@ class ThirdPersonControllerManager {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.resetInput();
     });
+  }
+
+  // Paintball (paintball.js): whether a point is inside something solid (a building, a wall, a parked car), where a
+  // shot stops. (Not solidAt: that's the cameras' test, further down, and a second method of the same name would
+  // replace one of them.)
+  shotStopsAt(x, y, z) {
+    const dot = this._dotBody ??= { bottom: 0, top: 0.05, extX: 0.05, extZ: 0.05, radius: 0.05 };
+    for (const c of this.nearColliders(x, z, 0.5)) if (buildingContact(c, x, y, z, dot)) return true;
+    return false;
+  }
+
+  // and whether a player can stand at x, z: nothing solid within r from the ground up to head height
+  clearAt(x, z, r = 1) {
+    const y = this.getGroundHeight(x, z, 'person');
+    const body = { bottom: 0.1, top: 2, extX: r, extZ: r, radius: r };
+    for (const c of this.nearColliders(x, z, r + 1)) if (buildingContact(c, x, y, z, body)) return false;
+    return true;
   }
 
   _blendInput(action) {
@@ -738,6 +771,7 @@ class ThirdPersonControllerManager {
     } else person.riding = null;
     const before = this.activeMode;
     this.activeMode = mode;
+    if (this.paintballKeys && mode !== before) this._paintModeChanged?.();
     if (ridden) {
       ridden.leftEmpty = true;
       this.placePersonBeside(ridden);

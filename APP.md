@@ -174,6 +174,20 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   controller's presses into made-up arrow keys, which would steer player 1 from pad 1. Kept through a change in the
   snapshot's `split`. The game's log doesn't reach the builder here: triangle-report.js logs once a run what the
   camera draws, part by part (and puts it in an unseen element the window's text shows).
+- **Paintball mode** (backtick; `paintball.js`, `keyboard-pad.js`, `setPaintball` in main.js): split screen from one
+  keyboard (or two: a browser can't tell keyboards apart, so the players are told apart by their keys). Left player:
+  A / D turn, W / S move, Left Shift shoots on foot and is the handbrake in a car or on a bike, E / R previous / next way of getting around (brought beside them), F in and
+  out, Q their camera (follow cameras), C jump and the helicopter's up, X its down (Space does nothing; no look back), V their map. Right player (a pad made from keys,
+  driven through split-screen.js as a second controller would be): L / ' turn, P / ; move, Right Shift shoots on foot and is the handbrake in a car or on a bike, [ / ]
+  ways of getting around, Return in and out, O camera, M their map, , jump and the helicopter's up, . its down. A Shift held through getting in or out waits to be pressed again. No boost in this mode; the
+  arrows, R (radio) and L (siren) aren't the left player's while it's on. Each starts on foot with a gun (seen on foot)
+  and five lives; a shot flies the way they face, nudged up or down onto the other player within 0.45 rad and 140 m,
+  and stops at the ground or anything solid (`shotStopsAt` in controllers.js). A hit costs a life and moves both, after
+  0.7 s, together to one free spot (`clearAt`, room for both) round the Diag, side by side 2 m apart facing the same way; everything paintball draws hangs off `paintball.root`, in main.js's `dynamicRoots` (the scene doesn't update matrices itself); the last life lost says who won
+  and starts a new round. Not kept in the snapshot.
+  Each player's mini map marks them in blue and the other in red (paint-markers.js, city-map.js `paintPlayers`; on the
+  edge when out of range); V (left) and M (right) grow that player's mini map over most of their half, zoomed out
+  (`big`, `setPaintMap` in main.js), and M then doesn't open the full map.
 - The guide to the controls and the keys on the HUD's buttons show what the player is holding (`input()`, `label()`
   and `glyph()` from lamp-game.js, in `controlHints`, `renderControlHints` and `relabelKeys` in main.js).
 - The game remembers where the player was between launches (`save('player')`, version 2 since the move from New York).

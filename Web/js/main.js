@@ -47,6 +47,8 @@ import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
+import { KeyboardPad, P2_CODES } from './keyboard-pad.js';
+import { Paintball } from './paintball.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
 import { LightingSystem, sunTimes } from './lighting.js';
 import { createKnockdowns } from './knockdowns.js';
@@ -1610,7 +1612,7 @@ async function initApp() {
   });
   const carRadio = new CarRadio();
   // split screen's state (see showSplit), here before anything that reads it
-  const split = { on: false, second: null, view: null, offered: false, kept: null, drawn: false };
+  const split = { on: false, second: null, view: null, offered: false, kept: null, drawn: false, paint: false };
   const swingFoci = [null, null];
   // a swing's chain creaking on its hook at the end of its arc (audio-events.js creak)
   const swingCreak = (at, loud) => audioSystem?.cue('creak', at, loud);
@@ -2988,6 +2990,9 @@ async function initApp() {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
     if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    // paintball mode (backtick): on and off, and while it's on some keys are its own (paintballKey)
+    if (e.code === 'Backquote') { setPaintball(!split.paint); return; }
+    if (split.paint && paintballKey(e)) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3444,6 +3449,112 @@ async function initApp() {
     log(`[split] ${on ? 'two views side by side' : 'one view'}`);
   }
 
+  // Paintball mode (backtick; paintball.js, keyboard-pad.js): split screen from the one keyboard, the left player on
+  // WASD and the right on P ; L ', each with a paintball gun and five lives. The normal game's keys are as they were
+  // until it's turned on. The left player: A / D turn, W / S move, Left Shift shoots, E / R the previous / next way of
+  // getting around (brought beside them), F in and out, Q their camera; the right player's keys are keyboard-pad.js's.
+  const keyPad = new KeyboardPad();
+  const PAINT_MODES = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
+  const FOLLOW_CAMERAS = CAMERA_PRESETS.filter((p) => p.category === 'follow').map((p) => p.id);
+  const paintball = new Paintball({
+    scene,
+    players: () => (split.second ? [{ cm: controllerManager }, { cm: split.second.cm }] : []),
+    respawn: paintRespawn,
+    notice: (text, secs) => showNotice(text, secs)
+  });
+  // (its guns, shots and splats move: their matrices are brought up to date with the rest each frame)
+  dynamicRoots.push(paintball.root);
+  function setPaintball(on) {
+    if (on === split.paint) return;
+    split.paint = on;
+    controllerManager.paintballKeys = on;
+    controllerManager.resetInput();
+    keyPad.setActive(on);
+    // (Return is the right player's: it mustn't press a toolbar button left with the focus)
+    document.activeElement?.blur?.();
+    if (on) {
+      if (QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
+      showSplit(true);
+      split.second.cs.setCameraPreset('chase', true);
+      // each player's map shows them in blue and the other in red (paint-markers.js, city-map.js)
+      mapSystem.paintPlayers = [controllerManager, split.second.cm];
+      paintball.start();
+    } else {
+      paintball.stop();
+      setPaintMap(0, false);
+      setPaintMap(1, false);
+      mapSystem.paintPlayers = null;
+      showNotice('Paintball off', 2);
+    }
+    log(`[paintball] ${on ? 'on' : 'off'}`);
+  }
+  // A player's map in paintball mode: their radar grown over most of their half and zoomed out (city-map.js `big`), V
+  // for the left player and M for the right, the same key again to close it. The game goes on while it's open.
+  function paintRadar(i) {
+    if (i === 0) return { r: mapSystem, el: document.getElementById('minimap-card') };
+    const r = (mapSystem.radars || []).find((x) => x.controllerManager === split.second?.cm);
+    return { r, el: r?.miniCanvas.closest('.radar') };
+  }
+  function setPaintMap(i, on) {
+    const { r, el } = paintRadar(i);
+    if (!r) return;
+    r.big = on;
+    el?.classList.toggle('paint-big', on);
+  }
+  // the left player's keys that mean something else in paintball mode (true: taken here, not the normal game's)
+  function paintballKey(e) {
+    if (e.code === 'KeyV' || e.code === 'KeyM') {
+      const i = e.code === 'KeyV' ? 0 : 1;
+      setPaintMap(i, !paintRadar(i).r?.big);
+      return true;
+    }
+    if (P2_CODES.has(e.code) || e.code.startsWith('Arrow')) return true;
+    if (e.code === 'KeyE' || e.code === 'KeyR') { paintTravel(e.code === 'KeyE' ? -1 : 1); return true; }
+    if (e.code === 'KeyQ') {
+      const i = FOLLOW_CAMERAS.indexOf(cameraSystem.activePresetId);
+      selectCamera(FOLLOW_CAMERAS[(i + 1) % FOLLOW_CAMERAS.length], true);
+      return true;
+    }
+    return false;
+  }
+  // the left player's next way of getting around, brought beside them as the right player's is (split-screen.js)
+  function paintTravel(step) {
+    const cm = controllerManager;
+    const next = PAINT_MODES[(PAINT_MODES.indexOf(cm.activeMode) + step + PAINT_MODES.length) % PAINT_MODES.length];
+    if (!cm.entities[next] || next === cm.activeMode) return;
+    const was = cm.activeMode, here = cm.getActiveEntity(), there = cm.entities[next];
+    const jump = was !== 'person' ? cm.exitJump() : null;
+    if (jump && next === 'person') { getInOrOut(); return; }
+    const { x, y, z } = here.position, heading = here.heading;
+    const far = Math.hypot(there.position.x - x, there.position.z - z) > 40;
+    selectMode(next);
+    if (next !== 'person') {
+      cm.entities.person.riding = next;
+      there.leftEmpty = false;
+      if (was !== 'person') here.leftEmpty = true;
+    }
+    if (jump) here.coasting = true;
+    if (far) cm.teleportActiveTo(x - Math.cos(heading) * 3, z + Math.sin(heading) * 3, heading, y);
+    gamepadControls.reset();
+    cameraSystem.resetForTeleport();
+  }
+  // a player back on foot at x, z after a hit (paintball.js)
+  function paintRespawn(i, x, z, heading) {
+    const cm = i === 0 ? controllerManager : split.second?.cm;
+    if (!cm) return;
+    const p = cm.entities.person;
+    if (i === 0) { if (golf.active) golf.quit(); if (fishing.active) fishing.quit(); }
+    if (p.sitting) cm.standUp();
+    if (p.swing) cm.leaveSwing();
+    if (cm.activeMode !== 'person') { if (i === 0) selectMode('person'); else cm.setMode('person'); }
+    p.fallen = null;
+    if (p.rig) p.rig.ragdolling = false;
+    if (i === 0) { teleportTo(x, z, heading); return; }
+    cm.teleportActiveTo(x, z, heading);
+    split.second.pad.reset();
+    split.second.cs.resetForTeleport();
+  }
+
   let frameAt = 0; // (when the last frame began, by the clock: see rawDt)
   let radarTick = false;
   // (the police helicopter's roofs: the tallest building within 15 m of a point, so it flies low but over them)
@@ -3567,14 +3678,17 @@ async function initApp() {
       const two = Boolean(f.pads[1]?.connected);
       // (View is split screen's while a second controller's in, not the toolbar's too: gamepad-controls.js)
       gamepadControls.viewIsSplit = two;
-      if (two && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
+      if (two && !split.offered && !split.on && !split.paint) { split.offered = true; splitNotice('Second controller'); }
       if (two && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
-      if (two && ((f.pads[0].pressed | f.pads[1].pressed) & BUTTON.VIEW)) {
+      if (two && !split.paint && ((f.pads[0].pressed | f.pads[1].pressed) & BUTTON.VIEW)) {
         split.on = !split.on;
         if (!split.on) splitNotice('One view');
       }
-      showSplit(split.on && two);
-      if (split.drawn) split.second.update(dt, elapsed, f.pads[1], !mapSystem.isFullMapOpen);
+      // (in paintball mode the right player is the keyboard's right side, keyboard-pad.js)
+      showSplit((split.on && two) || split.paint);
+      const pad2 = split.paint ? keyPad.read(split.second?.cm.activeMode) : f.pads[1];
+      if (split.drawn) split.second.update(dt, elapsed, pad2, !mapSystem.isFullMapOpen);
+      if (split.paint) paintball.update(dt, !mapSystem.isFullMapOpen);
     }
     tickRecording(rawDt);
 // the camera under the river's surface: murky green fog and a tint over the view
@@ -4026,7 +4140,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); paintball.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

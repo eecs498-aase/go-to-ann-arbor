@@ -22,6 +22,7 @@ import { AIRPORT } from './airport-data.js';
 import { neighborhoods } from './districts.js';
 import { onAirfield } from './airport.js';
 import { TIER } from './device-tier.js';
+import { paintMarkers, radarScale } from './paint-markers.js';
 import { hot, BUTTON, STICK, TRIGGER, glyph, onInput, asset, log } from '../lamp-game.js';
 
 // The city's street addresses (build-address-search.py), loaded the first time a search starts with a house number
@@ -575,7 +576,7 @@ function drawPoliceHeli(ctx, x, y, r) {
   ctx.beginPath(); ctx.arc(x, y, Math.max(1.4, r * 0.38), 0, Math.PI * 2); ctx.fill();
 }
 
-function drawPlayerArrow(ctx, tipY, halfWidth, tailY) {
+function drawPlayerArrow(ctx, tipY, halfWidth, tailY, fill = '#ffffff') {
   ctx.beginPath();
   ctx.moveTo(0, tipY);
   ctx.lineTo(halfWidth, tailY);
@@ -586,7 +587,7 @@ function drawPlayerArrow(ctx, tipY, halfWidth, tailY) {
   ctx.strokeStyle = MAP.halo;
   ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = fill;
   ctx.fill();
 }
 
@@ -855,7 +856,7 @@ class CityMapSystem {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && this.isFullMapOpen) {
         this.toggleFullMap(false);
-      } else if (e.code === 'KeyM' && !isTypingInField(e) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (e.code === 'KeyM' && !this.paintPlayers && !isTypingInField(e) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
         this.toggleFullMap(!this.isFullMapOpen);
       }
     });
@@ -1623,7 +1624,8 @@ class CityMapSystem {
     const px = ent.position.x;
     const pz = ent.position.z;
     // Ground-level radar shows ~800 m of the city; it zooms out as the camera climbs (helicopter)
-    const target = Math.max(0.05, RADAR_SCALE / (1 + Math.max(0, ent.position.y - groundHeight(ent.position.x, ent.position.z) - 25) / 180));
+    // (paintball mode: a player's map opened with their key (main.js, `big`) shows far more of the city)
+    const target = Math.max(0.05, radarScale(RADAR_SCALE, r.big) / (1 + Math.max(0, ent.position.y - groundHeight(ent.position.x, ent.position.z) - 25) / 180));
     r.miniScale += (target - r.miniScale) * 0.08;
     const scale = r.miniScale;
 
@@ -1759,10 +1761,23 @@ class CityMapSystem {
     ctx.fill();
     ctx.restore();
 
+    // paintball mode (paint-markers.js): the other player in red, at the radar's edge when farther than it shows, and
+    // this one's own arrow in blue
+    const paint = paintMarkers(r.controllerManager, this.paintPlayers);
+    if (paint?.enemy) {
+      let ex = toX(paint.enemy.x), ey = toY(paint.enemy.z);
+      const k = Math.max(Math.abs(ex) / (w * 0.44), Math.abs(ey) / (h * 0.44), 1);
+      ex /= k; ey /= k;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(-paint.enemy.heading + Math.PI);
+      drawPlayerArrow(ctx, -9, 6.5, 7, paint.enemy.color);
+      ctx.restore();
+    }
     // Player heading arrow
     ctx.save();
     ctx.rotate(-ent.heading + Math.PI);
-    drawPlayerArrow(ctx, -9, 6.5, 7);
+    drawPlayerArrow(ctx, -9, 6.5, 7, paint ? paint.self.color : '#ffffff');
     ctx.restore();
 
     ctx.restore();
