@@ -1550,7 +1550,7 @@ class CityMapSystem {
     // Arrived: the GPS route goes once the player is within 25 m of its end
     if (this.waypoint && !this.isFullMapOpen) {
       const p = this.controllerManager.getActiveEntity().position;
-      if (Math.hypot(p.x - this.waypoint.x, p.z - this.waypoint.z) < 25) this.waypoint = null;
+      if (!this.waypoint.clueHint && Math.hypot(p.x - this.waypoint.x, p.z - this.waypoint.z) < 25) this.waypoint = null;
     }
     // The full map covers the whole screen, radar included
     if (this.isFullMapOpen) {
@@ -1570,7 +1570,9 @@ class CityMapSystem {
       c.pts[0].z = z;
       return c.pts;
     }
-    r.route = { waypoint: this.waypoint, x, z, pts: findRoute(x, z, this.waypoint.x, this.waypoint.z) };
+    const goal = this.waypoint;
+    const pts = goal.clueHint ? [{ x, z }, goal] : findRoute(x, z, goal.x, goal.z);
+    r.route = { waypoint: goal, x, z, pts };
     return r.route.pts;
   }
 
