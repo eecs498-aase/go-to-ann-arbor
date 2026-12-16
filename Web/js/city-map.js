@@ -693,6 +693,22 @@ function drawRoute(ctx, pts, toX, toY, width) {
   ctx.stroke();
 }
 
+// Lamp: a course laid over the map while a race is on (night-run.js `mapSystem.course`): the whole lap, thin and
+// amber under the GPS line to the next gate
+function drawCourse(ctx, pts, toX, toY, width) {
+  if (!pts?.length) return;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i += 2) (i ? ctx.lineTo(toX(pts[i]), toY(pts[i + 1])) : ctx.moveTo(toX(pts[i]), toY(pts[i + 1])));
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.lineWidth = width + 2.5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 178, 30, 0.85)';
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
 // Waypoint: a maize target
 function drawWaypoint(ctx, x, y, r) {
   ctx.fillStyle = MAP.halo;
@@ -1564,6 +1580,8 @@ class CityMapSystem {
   // The GPS route along the streets for a player at (x, z) (`r`: this map, or another player's radar): found again
   // when the waypoint changes or the player has gone 15 m from where it was last found, from the player otherwise
   routeFor(r, x, z) {
+    // Lamp: a waypoint with its own way there (night-run.js: the race's line to its next gate), drawn as it's given
+    if (this.waypoint?.path) return this.waypoint.path;
     const c = r.route;
     if (c && c.waypoint === this.waypoint && Math.hypot(x - c.x, z - c.z) < 15) {
       c.pts[0].x = x;
@@ -1693,7 +1711,8 @@ class CityMapSystem {
       }
     }
 
-    // GPS route to the active waypoint
+    // GPS route to the active waypoint (and a race's whole course under it)
+    if (this.course) drawCourse(ctx, this.course, toX, toY, 2);
     if (this.waypoint) {
       const wx = toX(this.waypoint.x);
       const wy = toY(this.waypoint.z);
@@ -1844,7 +1863,8 @@ class CityMapSystem {
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
 
-    // GPS route on the full map
+    // GPS route on the full map (and a race's whole course under it)
+    if (this.course) drawCourse(ctx, this.course, toX, toY, 3);
     if (this.waypoint) {
       const wx = toX(this.waypoint.x);
       const wy = toY(this.waypoint.z);
