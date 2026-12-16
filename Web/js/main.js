@@ -7,7 +7,7 @@ import { pass, mrt, output, normalView, positionView, metalness, roughness, vec2
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { fsr1 } from 'three/addons/tsl/display/FSR1Node.js';
-import { createPostProcessing } from './post-processing.js';
+import { createPostProcessing, createTrialSmokeView } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
@@ -46,6 +46,15 @@ import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
+import { createCombat } from './combat.js';
+import { createCombatEffects } from './combat-effects.js';
+import { DIAG_SHRINE_SITE, DIAG_SHRINE_RANGE, buildDiagShrine, createShrineTrial } from './diag-shrine.js';
+import { createShrineTutorial } from './shrine-tutorial.js';
+import { buildTrialStick } from './trial-stick.js';
+import { buildTrialPotions } from './trial-potions.js';
+import { buildTrialEffects } from './trial-effects.js';
+import { TRIAL_WEAPONS } from './trial-weapons.js';
+import { RUN_SPEED, SPRINT_SPEED, resetSprint } from './sprint.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
 import { LightingSystem, sunTimes } from './lighting.js';
@@ -436,7 +445,7 @@ async function initApp() {
   const outskirts = outskirtsPart.made;
   markInit('outskirts');
   await showLoadingStage('Building the Big House...');
-  const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/campus-landmarks.js', 'js/merge-static.js', 'js/landmarks.js'] });
+  const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/campus-landmarks.js', 'js/more-landmarks.js', 'js/nickels-arcade-details.js', 'js/merge-static.js', 'js/landmarks.js'] });
   // the parking structures, to drive up floor by floor; they stand in for the survey's blocks (parking-structures.js)
   const parkingPart = await live.keep('parkingStructures', () => cityPart((g) => buildParkingStructures(g), { cull: setupSceneCulling, still: true }),
     { inputs: [heights], from: ['js/parking-structures.js', 'data/parking-structures.json'] });
@@ -471,7 +480,7 @@ async function initApp() {
   const shopTypeBytes = await asset('data/shop-types.json');
   setShopTypes(shopTypeBytes ? JSON.parse(new TextDecoder().decode(shopTypeBytes)) : null);
   const blocks = live.keep('blocks', () => cityPart((g) => buildCityBlocks(g, landmarkColliders, addresses, gasStations), { cull: setupSceneCulling, still: true }),
-    { inputs: [heights, landmarks, parkingPart, bandShellPart, restroomsPart, draftedPart], from: [CITY_MAP, ...BUILDING_DATA, 'data/addresses.json', 'data/districts.json', 'data/gas-stations.json', 'data/roof-shapes.json', 'data/building-looks.json', 'data/shop-types.json', 'js/shop-types.js', 'js/building-footprints.js', 'js/houses.js', 'js/trees.js'] });
+    { inputs: [heights, landmarks, parkingPart, bandShellPart, restroomsPart, draftedPart], from: [CITY_MAP, ...BUILDING_DATA, 'data/addresses.json', 'data/districts.json', 'data/gas-stations.json', 'data/roof-shapes.json', 'data/building-looks.json', 'data/shop-types.json', 'js/shop-types.js', 'js/buildings.js', 'js/building-footprints.js', 'js/building-details.js', 'js/tsl-materials.js', 'js/houses.js', 'js/trees.js'] });
   const cityBlocks = blocks.made;
   markInit('blocks');
   // Lamp: the far city, every building and house past the detailed ones' reach as a plain block (far-city.js)
@@ -510,6 +519,8 @@ async function initApp() {
       && (c.minY ?? 0) - groundHeight((c.minX + c.maxX) * 0.5, (c.minZ + c.maxZ) * 0.5) < 3.5)
   ], details.made.signalIntersections, await closuresReady)), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, details, seatingPart], from: [CITY_MAP, 'data/city-closures.json', 'js/pedestrian-system.js', 'js/road-network.js', 'js/curb-parking.js'] });
   const trafficSystem = traffic.made;
+  let combat = null;
+  let shrineTrial = null, shrineTutorial = null, shrineRestartDialog = null;
   markInit('traffic');
   // Lamp: the far fleet on the freeways (US-23, I-94, M-14), beyond the near traffic's reach round the player: thinner
   // and not as far out on the lighter tiers
@@ -1210,6 +1221,7 @@ async function initApp() {
   } catch { /* Missing or unavailable storage does not prevent playing. */ }
 
   function savePlayerState() {
+    if (combat?.knockedOut) return;
     try {
       // one sitting down is kept where they stood to sit
       const entities = Object.fromEntries(Object.entries(controllerManager.entities).map(([mode, entity]) => [mode, entity.sitting || entity.swing ? {
@@ -1234,6 +1246,8 @@ async function initApp() {
   // a camera kept from an earlier run takes this tier's reach (the Xbox's is shorter: device-tier.js)
   if (keptCamera.far !== (TIER.far || 60000)) { keptCamera.far = TIER.far || 60000; keptCamera.updateProjectionMatrix(); }
   const cameraSystem = new CameraSystem(renderer.domElement, controllerManager, keptCamera);
+  const mouseLookHint = document.getElementById('mouse-look-hint');
+  cameraSystem.onMouseLookEnd = () => combat?.cancelInput();
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
@@ -1413,10 +1427,13 @@ async function initApp() {
   });
   // pagehide also covers navigation away on mobile; preserve the context across back-forward cache restores.
   window.addEventListener('pagehide', (event) => {
+    combat?.cancelInput();
     savePlayerState();
     if (!event.persisted) audioSystem.dispose();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) savePlayerState(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { combat?.cancelInput(); savePlayerState(); }
+  });
   markInit('controllers');
 
   // The shadow stand-ins each part made (cityPart) draw in this run's sun shadow
@@ -1466,6 +1483,7 @@ async function initApp() {
   //    Fade out distant and matte surfaces so SSR spends its rays on visible glossy reflections.
   await showLoadingStage('Setting up visual effects, map and interface...');
   let renderPipeline, scenePass, colorGrade, ssrPass = null, sceneMRT = null, aoPass = null;
+  const smokeView = createTrialSmokeView();
   // the city drawn at RENDER_SCALE of the canvas (stage.js), brought up to it by FSR 1: edge-aware upscaling, then a
   // light sharpening
   const upscaled = (color) => (RENDER_SCALE < 1 ? fsr1(color).getTextureNode() : color);
@@ -1478,7 +1496,7 @@ async function initApp() {
     // (its normals worked out from the depth, so no second target), 8 samples within 2 m: cars, people, benches and
     // bins sit on the ground and the joins of walls, porches and kerbs darken. Its radius is in metres, so far off it
     // shrinks under a pixel and fades by itself
-    scenePass.renderTarget.resolveDepthBuffer = QUALITY.ao;
+    scenePass.renderTarget.resolveDepthBuffer = true;
     if (QUALITY.ao) {
       aoPass = ao(scenePass.getTextureNode('depth'), null, cameraSystem.camera);
       aoPass.resolutionScale = 0.5 * RENDER_SCALE; // (half of the city's drawing)
@@ -1486,7 +1504,8 @@ async function initApp() {
       aoPass.radius.value = 2.0;
       aoPass.scale.value = 2.5;
     }
-    colorGrade = createPostProcessing(renderer, upscaled(scenePass.getTextureNode('output')), vec3(0), { bloom: QUALITY.bloom, ao: aoPass });
+    const smoke = { view: smokeView, depth: scenePass.getTextureNode('depth') };
+    colorGrade = createPostProcessing(renderer, upscaled(scenePass.getTextureNode('output')), vec3(0), { bloom: QUALITY.bloom, ao: aoPass, smoke });
     renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
   } else {
   scenePass = pass(scene, cameraSystem.camera);
@@ -1529,7 +1548,8 @@ async function initApp() {
   // Roughness mip blur must not spread reflections back onto matte or nonreflective surfaces.
   const reflectionMask = scenePassMetalRough.r.greaterThan(0).select(smoothstep(maxSSRRoughness, 0.55, scenePassMetalRough.g), 0);
   const reflections = ssrPass.mul(reflectionMask);
-  colorGrade = createPostProcessing(renderer, upscaled(scenePassColor), reflections);
+  colorGrade = createPostProcessing(renderer, upscaled(scenePassColor), reflections,
+    { smoke: { view: smokeView, depth: scenePassDepth } });
   renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
   }
 
@@ -1576,6 +1596,7 @@ async function initApp() {
   const elAltitude = document.getElementById('hud-altitude');
   const elGear = document.getElementById('hud-gear');
   const elNos = document.getElementById('hud-nos'), elNosFill = document.getElementById('hud-nos-fill');
+  const elSprint = document.getElementById('hud-sprint'), elSprintMeter = elSprint?.querySelector('progress');
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
@@ -1626,8 +1647,10 @@ async function initApp() {
   // Lamp's pad). It shows the half for what the player is holding, named and drawn by Lamp's runtime.
   const orbit = { keys: ['Drag'], pad: [STICK.RIGHT], does: 'Orbit' };
   const controlHints = {
-    person: [{ keys: ['KeyW', 'KeyS'], does: 'Walk' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
-      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
+    person: [{ keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], does: 'Move' }, { keys: ['ShiftLeft'], does: 'Sprint' },
+      { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' },
+      { keys: ['Mouse'], pad: [STICK.RIGHT], does: 'Look' }, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
+      { keys: ['KeyI'], does: 'Fight' }, { keys: ['LMB'], does: 'Punch' }, { keys: ['RMB'], does: 'Kick' }, { keys: ['KeyB'], does: 'Block', unarmed: true }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
       { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
@@ -1732,8 +1755,8 @@ async function initApp() {
     if (canChanged) renderControlHints(controllerManager.activeMode);
   }
 
-  // Top speeds in mph (controllers.js caps them at 8.2, 36, 19 & 52 m/s): full scale of the speed meter
-  const topSpeedMph = { person: 18, car: 160, cyclist: 28, helicopter: 167, kayak: 12 };
+  // Full scale of the speed meter in mph for each travel mode.
+  const topSpeedMph = { person: SPRINT_SPEED * 2.237, car: 160, cyclist: 28, helicopter: 167, kayak: 12 };
 
   // The gear and revs on the dial in a car come from the same gearbox as the engine sound (gearbox.js), fed the
   // road speed and a throttle worked out from how fast the speed is changing: R in reverse, N at rest
@@ -1772,8 +1795,11 @@ async function initApp() {
     if (mode === 'person' && golf.active) mode = 'golf';
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
+    const trialWeapon = mode === 'person' && TRIAL_WEAPONS[shrineTrial?.weapon];
     const pad = on.kind === 'controller';
-    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords)).map((hint) => {
+    const hints = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords)
+      && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords) && !(hint.unarmed && trialWeapon));
+    const items = hints.map((hint) => {
       const item = document.createElement('span');
       item.className = 'hint';
       for (const what of pad ? hint.pad : hint.keys) {
@@ -1789,7 +1815,9 @@ async function initApp() {
       const words = document.createElement('span');
       words.className = 'hint-label';
       words.textContent = hint.getIn ? getInWords : hint.getOut && jumpOut ? 'Jump out' : hint.boat ? towWords : hint.getOut && boatLoad ? 'Load the boat'
-        : hint.siren && controllerManager.entities.car.sirenKind === 'beacon' ? 'Strobes' : hint.does;
+        : hint.siren && controllerManager.entities.car.sirenKind === 'beacon' ? 'Strobes'
+        : trialWeapon && hint.keys?.[0] === 'LMB' ? trialWeapon.action
+        : trialWeapon && hint.keys?.[0] === 'RMB' ? 'Block' : hint.does;
       item.appendChild(words);
       return item;
     });
@@ -1846,6 +1874,7 @@ async function initApp() {
   let selectingMode = false;
   controllerManager.onModeChange = (mode) => { if (!selectingMode) showMode(mode); };
   function showMode(mode) {
+    if (mode !== 'person') cameraSystem.releaseMouseLook();
     touchControls.setMode(controllerManager.activeMode);
     gamepadControls.reset();
     modeButtons.forEach((btn) => {
@@ -1866,6 +1895,7 @@ async function initApp() {
   // 1 to 5 (the mode buttons, the bumpers): another way of getting around starts at its own view of the city, unless
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
+    if (combat?.knockedOut || controllerManager.entities.person.fallen?.combat) return;
     const cm = controllerManager;
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
@@ -1889,8 +1919,15 @@ async function initApp() {
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
+    closeShrineRestart();
+    shrineTutorial?.cancel();
+    shrineTrial?.reset();
+    combat?.reset();
+    combatEffects.clear();
+    combatDamage.classList.remove('flash');
     const cm = controllerManager;
     const p = cm.entities.person;
+    resetSprint(p);
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
     // with it)
     if (golf.active) golf.quit();
@@ -2012,6 +2049,7 @@ async function initApp() {
   function showNotice(text, secs = 1.6, kind = null) {
     if (!noticeEl) { noticeEl = document.createElement('div'); noticeEl.className = 'notice'; document.body.appendChild(noticeEl); }
     noticeEl.classList.toggle('citation', kind === 'citation');
+    noticeEl.classList.toggle('shrine-notice', kind === 'shrine');
     // (just above the controls at the bottom: their hint line and the mode switch, wherever this layout puts them)
     const controls = document.querySelector('.hud-bottom-center')?.getBoundingClientRect();
     noticeEl.style.bottom = controls?.height ? `${Math.max(16, window.innerHeight - controls.top + 14)}px` : '';
@@ -2151,6 +2189,7 @@ async function initApp() {
   }
 
   function getInOrOut() {
+    if (combat?.knockedOut || controllerManager.entities.person.fallen?.combat) return;
     if (mapSystem.isFullMapOpen) return;
     const cm = controllerManager;
     const was = cm.activeMode;
@@ -2744,7 +2783,7 @@ async function initApp() {
   elChampion.addEventListener('click', () => (championFlying ? endChampionFlyover() : startChampionFlyover()));
   // the keys (the page reads them itself): T flies round the tree whose card is up; Escape or a driving key comes back
   window.addEventListener('keydown', (e) => {
-    if (isTypingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey || mapSystem.isFullMapOpen) return;
+    if (shrineTutorial?.active || shrineRestartDialog?.hidden === false || isTypingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey || mapSystem.isFullMapOpen) return;
     if (championFlying && /^(Escape|Key[WASDT]|Arrow)/.test(e.code)) endChampionFlyover();
     else if (!championFlying && (championShown || viewLandmark) && e.code === 'KeyT') startChampionFlyover();
   });
@@ -2901,6 +2940,8 @@ async function initApp() {
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp) {
+    if (combat?.knockedOut) return controllerManager.getActiveEntity().position;
+    combat?.cancelInput();
     arrival = null;
     endChampionFlyover();
     const destination = controllerManager.teleportActiveTo(x, z, heading);
@@ -2921,9 +2962,14 @@ async function initApp() {
     controllerManager,
     cameraSystem,
     trafficSystem,
+    canOpen: () => !shrineTutorial?.active && shrineRestartDialog?.hidden !== false,
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
       mapOpenedAt = open ? performance.now() : null;
+      if (open) {
+        cameraSystem.releaseMouseLook();
+        combat?.cancelInput();
+      }
       controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
       controllerManager.keysSuspended = open;
@@ -2935,6 +2981,211 @@ async function initApp() {
       }
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
+  });
+  const combatHud = document.getElementById('combat-hud');
+  const combatDamage = document.getElementById('combat-damage');
+  const combatRating = document.getElementById('combat-rating');
+  const combatCombo = document.getElementById('combat-combo');
+  const combatKnockout = document.getElementById('combat-knockout');
+  const combatHealth = document.getElementById('combat-health');
+  const combatRegen = document.getElementById('combat-regen');
+  const combatPending = document.getElementById('combat-pending');
+  const combatTrial = document.getElementById('combat-trial');
+  const combatStick = document.getElementById('combat-stick');
+  const combatWeapon = document.getElementById('combat-weapon');
+  const combatWeaponHint = document.getElementById('combat-weapon-hint');
+  const shrinePrompt = document.getElementById('diag-shrine-prompt');
+  const shrinePromptLabel = shrinePrompt.querySelector('span');
+  const shrineStart = document.getElementById('shrine-trial-start');
+  const shrineTint = document.getElementById('shrine-trial-tint');
+  shrineRestartDialog = document.getElementById('shrine-restart-dialog');
+  const shrineRestartOpen = document.getElementById('shrine-restart-open');
+  const shrineRestartCancel = document.getElementById('shrine-restart-cancel');
+  const shrineRestartConfirm = document.getElementById('shrine-restart-confirm');
+  const combatCharge = document.getElementById('combat-charge');
+  const combatChargeLabel = combatCharge.querySelector('span');
+  const combatChargeMeter = combatCharge.querySelector('progress');
+  const chargeHand = new THREE.Vector3();
+  const combatPlayer = controllerManager.entities.person;
+  const onFoot = () => controllerManager.activeMode === 'person' && !combatPlayer.onBus && !combatPlayer.chute && !combatPlayer.swimming;
+  const canBeHit = () => onFoot() && !combatPlayer.fallen;
+  const canFight = () => canBeHit() && !mapSystem.isFullMapOpen && !combatPlayer.sitting
+    && !combatPlayer.swing && !combatPlayer.golf && !combatPlayer.fishing;
+  const trialEffects = buildTrialEffects(scene);
+  const combatEffects = createCombatEffects(scene, renderer.domElement, (npc) => combat.isOpponent(npc));
+  let lowHealthOpacity = 0, shownWeapon = null;
+  combat = createCombat({ player: () => combatPlayer, canFight, canBeHit, traffic: trafficSystem, trialEffects,
+    onRating(value, level) {
+      combatRating.textContent = value;
+      combatRating.dataset.level = level;
+      combatRating.classList.remove('flash');
+      void combatRating.offsetWidth;
+      combatRating.classList.add('flash');
+    },
+    onHit(x, y, z, damage) { audioSystem.cue('thud', { x, y: y + 0.9, z }, damage > 0 ? Math.min(0.65, 0.21 + damage / 80) : 0.18); },
+    onEnemyDamage: combatEffects.damage,
+    onSlamImpact(x, y, z, weapon, charge) {
+      const floor = weapon === 'bat' ? y : controllerManager.getGroundHeight(x, z, 'person', y);
+      combatEffects.slam(x, floor, z, weapon, charge);
+      audioSystem.cue('thud', { x, y: floor, z }, 0.4 + charge * 0.2);
+    },
+    onGroundPound(x, y, z, radius) {
+      combatEffects.groundImpact(x, y, z, radius, 0xff834f);
+      audioSystem.cue('thud', { x, y, z }, radius > 3 ? 0.8 : 0.55);
+    },
+    onPlayerDamage(damage) {
+      combatDamage.style.setProperty('--impact-opacity', Math.min(0.79, 0.37 + damage * 0.014));
+      combatDamage.classList.remove('flash');
+      void combatDamage.offsetWidth;
+      combatDamage.classList.add('flash');
+    },
+    onTackleWindup() { showNotice('Guardian charging!', 1.35); },
+    onPlayerDown(vx, vy, vz, knockedOut, getUpAfter, riseTime) {
+      if (combatPlayer.sitting) controllerManager.standUp();
+      if (combatPlayer.swing) controllerManager.leaveSwing(false);
+      controllerManager.resetInput();
+      controllerManager.knockDown(vx, vy, vz, 0.28, 1.3, trafficSystem.combatFallClear);
+      combatPlayer.fallen.combat = true;
+      combatPlayer.fallen.combatGetUpAfter = getUpAfter;
+      combatPlayer.fallen.combatRiseTime = riseTime;
+      combatPlayer.fallen.wait = knockedOut ? 3 : getUpAfter ? 0 : 0.12;
+    },
+    onRespawn() {
+      const p = combatPlayer.position, heading = combatPlayer.heading;
+      const cm = controllerManager;
+      resetSprint(combatPlayer);
+      let point = null;
+      for (let radius = 16; radius <= 40 && !point; radius += 8) {
+        for (let i = 0; i < 12 && !point; i++) {
+          const angle = heading + Math.PI + i * Math.PI / 6;
+          const x = p.x + Math.sin(angle) * radius, z = p.z + Math.cos(angle) * radius;
+          if (cm.isPointOnSidewalk(x, z) && riverDepth(x, z) < 0.1) point = { x, z };
+        }
+      }
+      const destination = point ?? TELEPORT_LOCATIONS.diag;
+      if (mapSystem.isFullMapOpen) mapSystem.toggleFullMap(false);
+      combatPlayer.swimming = false;
+      teleportTo(destination.x, destination.z, heading);
+      combatRating.classList.remove('flash');
+      combatDamage.classList.remove('flash');
+    },
+    onHud({ hp, max, opponents, pending, knockout, regenBoosted, chargeKind, charge, swordComboHits }) {
+      const tint = knockout ? 0 : Math.max(0, 1 - hp / (max * 0.3)) * 0.32;
+      if (tint !== lowHealthOpacity) {
+        lowHealthOpacity = tint;
+        combatDamage.style.setProperty('--low-health-opacity', tint);
+      }
+      if (combatKnockout.hidden === knockout) combatKnockout.hidden = !knockout;
+      const comboText = swordComboHits > 1 && !knockout && !mapSystem.isFullMapOpen ? `Combo x${swordComboHits}` : '';
+      if (combatCombo.textContent !== comboText) {
+        combatCombo.textContent = comboText;
+        combatCombo.classList.remove('pop');
+        if (comboText) {
+          void combatCombo.offsetWidth;
+          combatCombo.classList.add('pop');
+        }
+      }
+      const trialStatus = shrineTrial?.status ?? '';
+      combatTrial.hidden = !trialStatus;
+      const weapon = shrineTrial?.weapon ?? null;
+      if (shownWeapon !== weapon) {
+        shownWeapon = weapon;
+        combatStick.hidden = !weapon;
+        if (weapon) {
+          combatWeapon.textContent = TRIAL_WEAPONS[weapon].name;
+          combatWeaponHint.textContent = TRIAL_WEAPONS[weapon].hint;
+        }
+        renderControlHints(controllerManager.activeMode);
+      }
+      const show = shrineTutorial?.active ? !!chargeKind
+        : !knockout && !mapSystem.isFullMapOpen && (opponents.size > 0 || pending > 0 || hp < max || regenBoosted || !!chargeKind || !!trialStatus);
+      if (combatHud.hidden === show) combatHud.hidden = !show;
+      if (Number(combatHealth.max) !== max) combatHealth.max = max;
+      if (!show) return;
+      const health = Math.ceil(hp);
+      if (combatHealth.value !== health) combatHealth.value = health;
+      if (combatRegen.hidden === regenBoosted) combatRegen.hidden = !regenBoosted;
+      if (combatTrial.textContent !== trialStatus) combatTrial.textContent = trialStatus;
+      combatPending.hidden = !pending;
+      combatCharge.hidden = !chargeKind;
+      if (chargeKind) {
+        const percent = Math.floor(charge * 100);
+        const chargeName = TRIAL_WEAPONS[chargeKind]?.name ?? (chargeKind === 'punch' ? 'Punch' : 'Kick');
+        const label = percent === 100 ? 'Release!' : `${chargeName} charge`;
+        if (combatChargeMeter.value !== percent) combatChargeMeter.value = percent;
+        if (combatChargeLabel.textContent !== label) combatChargeLabel.textContent = label;
+      }
+    } });
+  const shrineGround = (x, z) => controllerManager.getGroundHeight(x, z, 'person');
+  const shrineAt = { ...DIAG_SHRINE_SITE, y: shrineGround(DIAG_SHRINE_SITE.x, DIAG_SHRINE_SITE.z) };
+  const shrine = buildDiagShrine(scene, shrineAt, shrineGround);
+  const trialStick = buildTrialStick(scene);
+  const trialPotions = buildTrialPotions(scene);
+  dynamicRoots.push(shrine.root, trialStick.root, trialPotions.root, trialEffects.root, combatEffects.root);
+  addColliders([shrine.collider]);
+  const oldCheckpoint = load('diagShrineCheckpoint');
+  const shrineProgress = load('diagShrineProgress') ?? {
+    nextWave: load('diagShrineNextWave') ?? (oldCheckpoint === 3 || oldCheckpoint === 6 ? oldCheckpoint + 1 : 1),
+    bestCleared: load('diagShrineBestCleared')
+  };
+  shrineTrial = createShrineTrial({ at: shrineAt, player: () => combatPlayer.position, combat,
+    findGround: shrineGround, spawnClear: trafficSystem.trialSpawnClear, potions: trialPotions,
+    notice: (text, seconds) => showNotice(text, seconds, 'shrine'),
+    savedNextWave: shrineProgress.nextWave, savedBestCleared: shrineProgress.bestCleared,
+    saveProgress: (progress) => save('diagShrineProgress', progress) });
+  mapSystem.shrine = { ...shrineAt, radius: DIAG_SHRINE_RANGE, trial: shrineTrial };
+  const completedPractice = load('diagShrineTutorialComplete') === true;
+  if (!completedPractice && shrineTrial.bestCleared > 0) save('diagShrineTutorialComplete', true);
+  shrineTutorial = createShrineTutorial({
+    completed: completedPractice || shrineTrial.bestCleared > 0,
+    view: document.getElementById('shrine-tutorial'), combat,
+    onComplete() {
+      save('diagShrineTutorialComplete', true);
+      controllerManager.resetInput();
+      shrineTrial.start();
+    }
+  });
+  const canUseShrine = () => !shrineTutorial.active && canFight() && shrineTrial.near();
+  const canRestartShrine = () => canUseShrine() && (shrineTrial.active || shrineTrial.bestCleared > 0);
+  function enterShrineTrial() {
+    if (!canUseShrine() || shrineTrial.active) return;
+    if (shrineTutorial.start()) {
+      closePopovers();
+      endChampionFlyover();
+      if (!cameraSystem.canAimOnFoot()) selectCamera('chase', true);
+      controllerManager.resetInput();
+      shrinePrompt.hidden = true;
+    } else shrineTrial.start();
+  }
+
+  function openShrineRestart() {
+    if (!canRestartShrine()) return;
+    closePopovers();
+    endChampionFlyover();
+    cameraSystem.releaseMouseLook();
+    controllerManager.resetInput();
+    combat.cancelInput();
+    shrinePrompt.hidden = true;
+    shrineRestartDialog.hidden = false;
+    shrineRestartCancel.focus();
+  }
+
+  function closeShrineRestart() {
+    if (!shrineRestartDialog || shrineRestartDialog.hidden) return;
+    if (shrineRestartDialog.contains(document.activeElement)) document.activeElement.blur();
+    shrineRestartDialog.hidden = true;
+    controllerManager.resetInput();
+  }
+
+  shrineRestartOpen.addEventListener('click', openShrineRestart);
+  shrineRestartCancel.addEventListener('click', closeShrineRestart);
+  shrineRestartConfirm.addEventListener('click', () => {
+    if (shrineRestartDialog.hidden) return;
+    closeShrineRestart();
+    if (canRestartShrine()) shrineTrial.restart();
+  });
+  shrineRestartDialog.addEventListener('click', (e) => {
+    if (e.target === shrineRestartDialog) closeShrineRestart();
   });
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
@@ -2985,9 +3236,27 @@ async function initApp() {
 
   // Global keyboard shortcuts for modes (1-5), getting in and out (F), cameras (V / 6-0), and HUD (H)
   window.addEventListener('keydown', (e) => {
-    // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
-    // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
-    if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    // Ignore repeats and shortcuts so a held key can't cycle views or weapons.
+    if (isTypingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey || combat.knockedOut) return;
+    if (!shrineRestartDialog.hidden) {
+      if (e.code === 'Escape' || e.code === 'KeyI') closeShrineRestart();
+      else if (e.code === 'Tab') {
+        (document.activeElement === shrineRestartCancel ? shrineRestartConfirm : shrineRestartCancel).focus();
+      } else return;
+      e.preventDefault();
+      return;
+    }
+    if (shrineTutorial.active) {
+      if (e.code === 'KeyU') shrineTutorial.switchWeapon();
+      if (e.code === 'Escape') shrineTutorial.cancel();
+      if (e.code === 'Space') e.preventDefault();
+      return;
+    }
+    if (e.code === 'KeyU') {
+      if (!shrineTrial.cycleWeapon()) enterShrineTrial();
+      return;
+    }
+    if (mapSystem.isFullMapOpen) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3035,7 +3304,9 @@ async function initApp() {
         carRadio.tune(e.shiftKey ? -1 : 1);
         break;
       case 'KeyB':
-        audioSystem.honk(controllerManager.getActiveEntity());
+        if (controllerManager.activeMode === 'person') {
+          if (!combatPlayer.rig.trialWeapon) combat.block(true);
+        } else audioSystem.honk(controllerManager.getActiveEntity());
         break;
       case 'KeyG':
         towHold.key = true;
@@ -3044,11 +3315,34 @@ async function initApp() {
       case 'KeyL':
         toggleSiren();
         break;
+      case 'KeyI':
+        if (canRestartShrine()) openShrineRestart();
+        else combat.instigate();
+        break;
     }
   });
 
-  window.addEventListener('keyup', (e) => { if (e.code === 'KeyG') towHold.key = false; });
-  window.addEventListener('blur', () => { towHold.key = towHold.pad = towHold.touch = false; });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyG') towHold.key = false;
+    if (e.code === 'KeyB' && !combatPlayer.rig.trialWeapon) combat.block(false);
+  });
+  cameraSystem.onMouseButton = (e, down) => {
+    if (e.button !== 0 && e.button !== 2) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) {
+      if (!down) combat.cancelInput();
+      return;
+    }
+    if (down && !canFight()) return;
+    if (down) e.preventDefault();
+    if (e.button === 2 && combatPlayer.rig.trialWeapon) {
+      combat.block(down);
+      return;
+    }
+    const kind = e.button === 0 ? 'punch' : 'kick';
+    if (down) combat.pressAttack(kind);
+    else combat.releaseAttack(kind);
+  };
+  window.addEventListener('blur', () => { towHold.key = towHold.pad = towHold.touch = false; combat.cancelInput(); });
   window.addEventListener('resize', () => {
     placeModeIndicator();
     fitHints();
@@ -3062,6 +3356,7 @@ async function initApp() {
   selectMode(controllerManager.activeMode);
   // The HUD names what the player is holding, and changes as soon as they pick up something else.
   onInput((on) => {
+    if (on.kind !== 'keyboard') cameraSystem.releaseMouseLook();
     relabelKeys(on);
     renderControlHints(controllerManager.activeMode, on);
     touchControls.updateAvailability();
@@ -3434,7 +3729,7 @@ async function initApp() {
     split.drawn = on;
     if (on) {
       joinSecondPlayer();
-      split.view ??= createSplitView(renderer, { samples: QUALITY.antialias ? 4 : 0 });
+      split.view ??= createSplitView(renderer, { samples: QUALITY.antialias ? 4 : 0, smokeView });
       split.view.grade.applyPreset(lightingSystem.lookId, lightingSystem.lookBlend);
     }
     fitCameras();
@@ -3467,17 +3762,13 @@ async function initApp() {
     ph.camera = cameraSystem.camera; // (its searchlight's glare, blinding looking up the beam)
     controllerManager.policeHeli = ph;
   }
-  const frame = (f) => {
-    profAt = performance.now();
-    prof.cur.clear();
-    renderer.info.reset();
-    const now = f.time * 1000;
-    // the real time since the last frame, by the clock (f.dt is held to 0.05 s for the game's own step, so a badge or a
-    // recording clock read from it couldn't go below 20 frames a second): the frame-rate badge, the slow watch and
-    // the recording's length
-    const rawDt = frameAt ? (profAt - frameAt) / 1000 : f.dt;
-    frameAt = profAt;
-    const dt = Math.min(Math.max(f.dt, 0.001), 0.05);
+  function updateMouseLookHint() {
+    const showMouseLookHint = document.body.dataset.input === 'keyboard' && cameraSystem.canAimOnFoot()
+      && !cameraSystem.mouseLookActive && !combatPlayer.fallen;
+    if (mouseLookHint.hidden === showMouseLookHint) mouseLookHint.hidden = !showMouseLookHint;
+  }
+
+  function stepWorld(f, dt, rawDt, now) {
     elapsed += dt;
     tickNotice(dt);
     tickTowHold(dt);
@@ -3508,6 +3799,19 @@ async function initApp() {
     gamepadControls.update(dt);
     golf.update(dt);
     fishing.update(dt);
+    combat.update(dt);
+    shrineTrial.update(dt, { onFoot: onFoot(), knockedOut: combat.knockedOut, canCollect: canFight() });
+    trialPotions.update(elapsed);
+    shrine.update(dt, shrineTrial.active, shrineTrial.cleared, shrineTrial.runId);
+    const shrineAvailable = !shrineTrial.active && canUseShrine();
+    const restartAvailable = canRestartShrine();
+    shrinePrompt.hidden = !shrineAvailable && !restartAvailable;
+    shrineStart.hidden = !shrineAvailable;
+    shrineRestartOpen.hidden = !restartAvailable;
+    if (shrineAvailable) {
+      const label = shrineTrial.checkpoint > 1 ? `Resume Shrine Trial · Wave ${shrineTrial.checkpoint}` : 'Start Diag Shrine Trial';
+      if (shrinePromptLabel.textContent !== label) shrinePromptLabel.textContent = label;
+    }
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -3515,6 +3819,15 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    // Resolve the bat slam using ground or enemy contact after this frame's movement.
+    combat.resolveBatSlam();
+    const combatRig = combatPlayer.rig;
+    const chargePose = combatRig.combatPose;
+    const chargedTip = trialStick.update(combatRig, shrineTrial.active && canFight());
+    if (chargedTip) wireSparks.charge(chargedTip, chargePose.charge);
+    else if (chargePose?.charging && chargePose.kind === 'punch' && combatRig.placed) {
+      wireSparks.charge(combatRig.handAt(1, chargeHand), chargePose.charge);
+    }
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
@@ -3562,6 +3875,7 @@ async function initApp() {
       waterSplash.update(dt, cameraSystem.camera);
     }
     cameraSystem.update(dt, elapsed);
+    updateMouseLookHint();
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
@@ -3608,6 +3922,7 @@ async function initApp() {
       split.drawn ? split.second.cm.getActiveEntity() : null,
       split.drawn ? split.second.cm.activeMode : null
     );
+    trialEffects.update(dt);
     mark('player & traffic');
     highwayTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity(), controllerManager.activeMode);
     arterialTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity());
@@ -3722,6 +4037,30 @@ async function initApp() {
       audioSystem.ride(controllerManager.getActiveEntity(), controllerManager.activeMode);
     }
     mark('light, map, weather, sound');
+  }
+
+  const frame = (f) => {
+    profAt = performance.now();
+    prof.cur.clear();
+    renderer.info.reset();
+    const now = f.time * 1000;
+    // the real time since the last frame, by the clock (f.dt is held to 0.05 s for the game's own step, so a badge or a
+    // recording clock read from it couldn't go below 20 frames a second): the frame-rate badge, the slow watch and
+    // the recording's length
+    const rawDt = frameAt ? (profAt - frameAt) / 1000 : f.dt;
+    frameAt = profAt;
+    const dt = Math.min(Math.max(f.dt, 0.001), 0.05);
+    const practicing = shrineTutorial.active;
+    if (practicing) {
+      combat.updatePractice(dt);
+      controllerManager.updateCombatPractice(dt);
+      combat.resolveBatSlam();
+      shrineTutorial.update(dt);
+      trialStick.update(combatPlayer.rig, shrineTutorial.active || shrineTrial.active);
+      cameraSystem.update(dt, elapsed);
+      updateMouseLookHint();
+    } else if (shrineRestartDialog.hidden) stepWorld(f, dt, rawDt, now);
+    shrineTint.classList.toggle('active', shrineTrial.active && !mapSystem.isFullMapOpen);
     // on the Xbox, short of processor, the culling runs every third frame and the ground's streaming every fourth (each
     // at once after a jump of the camera, and the culling every frame of a split screen, which culls twice a frame)
     const camAt = cameraSystem.camera.position;
@@ -3757,6 +4096,8 @@ async function initApp() {
       }
     }
     // Traffic collisions can move the player after controller updates; finalize moving hierarchies here.
+    combatEffects.update(dt, cameraSystem.camera, { split: split.drawn, showNumbers: !mapSystem.isFullMapOpen,
+      blindness: combat.smokeBlindness, playerPosition: combatPlayer.position, weaponRoot: trialStick.root, rig: combatPlayer.rig });
     for (const root of dynamicRoots) root.updateMatrixWorld();
     mark('culling');
 
@@ -3784,6 +4125,7 @@ async function initApp() {
     // between their steps, which would keep every frame off the screen: each frame starts from the screen
     renderer.setMRT(null);
     renderer.setRenderTarget(null);
+    smokeView.update(cameraSystem.camera, combatPlayer.position, shrineTrial.active ? combat.smokeBlindness : 0);
     gpuTime.begin();
     if (mapCovers) {
       // (nothing drawn: see mapCovers)
@@ -3883,7 +4225,7 @@ async function initApp() {
       const geared = dialMode === 'car' && ent.gears !== false ? '1' : '';
       if (document.body.dataset.geared !== geared) document.body.dataset.geared = geared;
       if (document.body.dataset.mode !== dialMode) document.body.dataset.mode = dialMode;
-      const mphExact = (dialMode === 'kayak' ? ent.groundSpeed || 0 : Math.abs(ent.speed)) * 2.237;
+      const mphExact = (dialMode === 'kayak' ? ent.groundSpeed || 0 : Math.hypot(ent.speed, ent.strafeSpeed || 0)) * 2.237;
       const mph = Math.round(mphExact);
       if (elSpeed && mph !== hud.shownMph) { hud.shownMph = mph; elSpeed.textContent = String(mph); }
       // (written only when it moves by a pixel's worth: each new value is a style to work out again)
@@ -3906,7 +4248,19 @@ async function initApp() {
         }
         elLimit.classList.toggle('over', !!limit && mphExact > limit + 10);
       }
-      if (split.drawn) split.second.drawHud(topSpeedMph[split.second.cm.activeMode]);
+      if (split.drawn) {
+        const mode2 = split.second.cm.activeMode;
+        split.second.drawHud(mode2 === 'person' ? RUN_SPEED * 2.237 : topSpeedMph[mode2]);
+      }
+      if (elSprint) {
+        const showSprint = dialMode === 'person' && !ent.onBus && !ent.swimming && !ent.chute;
+        if (elSprint.hidden === showSprint) elSprint.hidden = !showSprint;
+        if (showSprint) {
+          const stamina = Math.round(ent.sprintStamina * 100);
+          if (elSprintMeter.value !== stamina) elSprintMeter.value = stamina;
+          elSprint.classList.toggle('on', ent.sprinting);
+        }
+      }
       // a car's nitrous: what's left in its bottle, lit while it's open
       if (elNos) {
         const nos = dialMode === 'car' ? ent.nos : null;
@@ -4026,7 +4380,10 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
+      combatDamage.classList.remove('flash'); combatDamage.style.removeProperty('--low-health-opacity');
+      combatCombo.textContent = ''; combatCombo.classList.remove('pop');
+      combat.reset(); combatKnockout.hidden = true; combatHud.hidden = true; combatRating.classList.remove('flash'); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
