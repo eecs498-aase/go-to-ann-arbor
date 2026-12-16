@@ -59,6 +59,7 @@ import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem } from './city-map.js';
 import { setupSceneCulling, updateSceneCulling, cullAlso, showShadowStandIns } from './scene-culling.js';
 import { installNodeFrameIds } from './node-frame-ids.js';
+import { createBlockMQuest } from './block-m-quest.js';
 import { loadTerrain, setPools, setOnTerrain, groundHeight, waterLevel, riverDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter } from './terrain.js';
 import { loadYardData, allYards, squareYards } from './yards.js';
 import { LIFT } from './ground-lifts.js';
@@ -1886,9 +1887,12 @@ async function initApp() {
       if (was !== 'person') left.leftEmpty = true;
     }
   }
+  const blockMQuest = createBlockMQuest(document.getElementById('block-m-quest'));
+
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
+    blockMQuest.reset();
     const cm = controllerManager;
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -3515,6 +3519,7 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    blockMQuest.update(controllerManager);
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
