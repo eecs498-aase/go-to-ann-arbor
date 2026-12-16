@@ -157,11 +157,11 @@ class TouchControls {
   }
 
   setMode(mode) {
-    if (!['person', 'car', 'cyclist', 'helicopter', 'kayak'].includes(mode)) return;
+    if (!['person', 'car', 'cyclist', 'helicopter', 'kayak', 'squirrel'].includes(mode)) return;
     this.reset();
     if (!this.root) return;
     if (this.getInOut) {
-      this.getInOut.hidden = false;
+      this.getInOut.hidden = mode === 'squirrel';
       this.setGetOutWords(mode === 'person' ? 'Get in' : 'Get out');
     }
     if (this.horn) this.horn.hidden = mode !== 'car';
@@ -171,7 +171,7 @@ class TouchControls {
     const labels = { up: mode === 'helicopter' ? 'Ascend' : mode === 'car' ? 'Handbrake' : 'Jump', down: 'Descend' };
     for (const button of this.buttons) {
       const action = button.getAttribute('data-touch-action');
-      button.hidden = (action === 'up' && mode !== 'person' && mode !== 'helicopter' && mode !== 'car') || (action === 'down' && mode !== 'helicopter');
+      button.hidden = (action === 'up' && mode !== 'person' && mode !== 'squirrel' && mode !== 'helicopter' && mode !== 'car') || (action === 'down' && mode !== 'helicopter');
       button.setAttribute('aria-label', labels[action]);
       this.setIcon(action, TOUCH_ICONS[labels[action]]);
     }

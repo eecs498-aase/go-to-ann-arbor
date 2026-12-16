@@ -1829,3 +1829,31 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+
+/* Squirrel heists: objectives stay out of the movement and camera controls. */
+.squirrel-mission {
+  position: fixed; z-index: 20; left: max(var(--edge), env(safe-area-inset-left)); top: 116px;
+  width: 300px; max-width: calc(100vw - 40px); padding: 17px 19px;
+  color: var(--text, #fff); pointer-events: none;
+}
+.squirrel-mission[hidden], .squirrel-mission [hidden] { display: none !important; }
+.sq-eyebrow { color: #ffcb05; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.sq-count { display: block; color: rgba(255,255,255,.65); margin-top: 5px; letter-spacing: .04em; }
+.squirrel-mission h2 { font-size: 21px; line-height: 1.15; margin: 11px 0 8px; }
+.sq-objective { font-size: 13px; line-height: 1.5; margin: 0; }
+.sq-target { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.16); }
+.sq-arrow { display: inline-block; color: #91eaff; font-size: 25px; line-height: 1; }
+.sq-distance { font-size: 12px; font-variant-numeric: tabular-nums; }
+.sq-quote { font-size: 11px; line-height: 1.4; margin: 11px 0 0; opacity: .65; }
+.sq-quote:empty { display: none; }
+.squirrel-mission[data-phase="chase"] { border-color: #ffcb05; }
+.squirrel-mission[data-phase="chase"] .sq-arrow { color: #ffcb05; }
+.sq-replay { pointer-events: auto; margin-top: 15px; padding: 9px 13px; border: 0; border-radius: 8px; background: #ffcb05; color: #182228; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.sq-replay:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+body.hud-minimized .squirrel-mission { display: none; }
+@media (max-width: 700px) {
+  .squirrel-mission { top: 145px; width: 250px; padding: 12px 14px; }
+  .squirrel-mission h2 { font-size: 18px; }
+  .sq-quote { display: none; }
+}

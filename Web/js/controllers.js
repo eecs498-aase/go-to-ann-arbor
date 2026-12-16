@@ -1,3 +1,4 @@
+import { createPlayerSquirrel, updatePlayerSquirrel, resetSquirrel } from './player-squirrel.js';
 import { BIKE_OFF_DV, carBikeGroup, bikeOnCar } from './car-bikes.js';
 import { carCargoGroup } from './car-cargo.js';
 import { carDecorGroup, TREE_OFF_DV } from './holidays.js';
@@ -383,7 +384,7 @@ function collisionBody(mode, radius, heading, margin = 0, box = null) {
     extX: car ? Math.abs(cos) * hx + Math.abs(sin) * hz : radius + margin,
     extZ: car ? Math.abs(sin) * hx + Math.abs(cos) * hz : radius + margin,
     bottom: mode === 'helicopter' ? -0.25 : 0,
-    top: mode === 'helicopter' ? 3.2 : car ? 1.8 : 1.9
+    top: mode === 'squirrel' ? 0.32 : mode === 'helicopter' ? 3.2 : car ? 1.8 : 1.9
   };
 }
 
@@ -573,7 +574,8 @@ class ThirdPersonControllerManager {
       car: this.createCarEntity(),
       cyclist: this.createCyclistEntity(),
       helicopter: this.createHelicopterEntity(),
-      kayak: this.createKayakEntity()
+      kayak: this.createKayakEntity(),
+      squirrel: createPlayerSquirrel(scene)
     };
     this.carLook = { ...OWN_CAR };
     // the player starts in their car; everything else waits empty where it stands, with nobody drawn in it
@@ -598,7 +600,7 @@ class ThirdPersonControllerManager {
     });
 
     // Lamp: whatever stands on the ground starts on it (terrain.js), not only the vehicle in use, which updates its own
-    for (const key of ['person', 'car', 'cyclist']) {
+    for (const key of ['person', 'car', 'cyclist', 'squirrel']) {
       const e = this.entities[key];
       e.position.y = this.getGroundHeight(e.position.x, e.position.z, key);
       e.mesh.position.copy(e.position);
@@ -738,7 +740,12 @@ class ThirdPersonControllerManager {
     } else person.riding = null;
     const before = this.activeMode;
     this.activeMode = mode;
-    if (ridden) {
+    this.entities.squirrel.mesh.visible = mode === 'squirrel';
+    if (mode === 'squirrel' && before !== mode) resetSquirrel(this.entities.squirrel);
+    if (ridden?.type === 'squirrel') {
+      person.position.copy(ridden.position);
+      person.heading = ridden.heading;
+    } else if (ridden) {
       ridden.leftEmpty = true;
       this.placePersonBeside(ridden);
     }
@@ -810,6 +817,7 @@ class ThirdPersonControllerManager {
     }
     ent.speed = 0;
     ent.airborne = false; ent.vy = 0; ent.tumble = null;
+    if (this.activeMode === 'squirrel') resetSquirrel(ent);
     if (this.activeMode === 'person') {
       ent.verticalVel = 0;
       ent.jumping = false;
@@ -863,14 +871,14 @@ class ThirdPersonControllerManager {
   findTeleportPosition(x, z, heading, altitude, atY) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
     const heli = this.activeMode === 'helicopter';
-    const radius = heli ? 4.5 : this.activeMode === 'person' ? 0.48 : 0.65;
+    const radius = heli ? 4.5 : this.activeMode === 'squirrel' ? 0.14 : this.activeMode === 'person' ? 0.48 : 0.65;
     const sinH = Math.sin(heading), cosH = Math.cos(heading);
     const entity = this.getActiveEntity();
     const shape = collisionBody(this.activeMode, radius, heading, 0.1, entity);
     const reach = Math.max(shape.extX, shape.extZ);
     const margin = heli ? 6000 : 0;
     // Conservative body cylinders, including the taxi's corners, bicycle wheels and helicopter tail/rotor.
-    const body = { person: [0.48, 1.9], car: [2.4, 1.9], cyclist: [1.0, 1.9], helicopter: [6.2, 3.2], kayak: [1.9, 1.2] };
+    const body = { squirrel: [0.14, 0.32], person: [0.48, 1.9], car: [2.4, 1.9], cyclist: [1.0, 1.9], helicopter: [6.2, 3.2], kayak: [1.9, 1.2] };
     const others = Object.values(this.entities).filter(e => e !== entity).map(e => ({
       x: e.position.x, z: e.position.z, radius: body[e.type][0],
       bottom: e.position.y - (e.type === 'helicopter' ? 0.7 : 0), top: e.position.y + body[e.type][1]
@@ -2290,6 +2298,7 @@ class ThirdPersonControllerManager {
   // `peek`: only say what F would do now (main.js's hint), changing nothing
   enterOrExit(parked = null, traffic = null, peek = false) {
     const mode = this.activeMode;
+    if (mode === 'squirrel') return null;
     const p = this.entities.person;
     if ((p.fallen || p.chute) && mode === 'person') return null;
     if (mode !== 'person') {
@@ -2457,7 +2466,7 @@ class ThirdPersonControllerManager {
     // on a roundabout's island, flown onto (roundabouts.js islandTop)
     if (mode !== 'kayak') ground = Math.max(ground, islandTop(x, z));
     // on wheels, the bleachers are one slope up from their front row, driven up and flown off (bleachers.js ramp)
-    if (mode !== 'person' && mode !== 'kayak' && this.bleachers) ground = Math.max(ground, this.bleachers.ramp(x, z));
+    if (mode !== 'person' && mode !== 'squirrel' && mode !== 'kayak' && this.bleachers) ground = Math.max(ground, this.bleachers.ramp(x, z));
     // up a parking structure: the deck or ramp under them, the highest within a step of where they are now (their
     // own height, else that mode's player's; -Infinity for the ground itself) (parking-structures.js)
     if (this.parking && mode !== 'kayak') ground = Math.max(ground, this.parking.top(x, z, y ?? this.entities?.[mode]?.position.y));
@@ -2472,7 +2481,7 @@ class ThirdPersonControllerManager {
       return lawn.top;
     }
     // on foot inside Michigan Stadium's wall: on its field, its rows (as one slope) and its parapet, as a car is
-    if (mode === 'person') {
+    if (mode === 'person' || mode === 'squirrel') {
       const st = carSurface(x, z);
       if (st !== null) return stadiumGround() + st;
       // up the bleachers' rows, a step at a time (bleachers.js top)
@@ -3370,6 +3379,8 @@ class ThirdPersonControllerManager {
       else this.trainStrike(b, 0.5);
     } else if (this.activeMode === 'helicopter') {
       this.updateHelicopter(dt, elapsed);
+    } else if (this.activeMode === 'squirrel') {
+      updatePlayerSquirrel(this, dt, elapsed);
     } else if (this.activeMode === 'kayak') {
       this.updateKayak(dt, elapsed);
     }
