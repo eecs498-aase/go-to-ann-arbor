@@ -1,3 +1,4 @@
+import { squirrelTakeoff } from './squirrel/camera.js';
 import * as THREE from 'three/webgpu';
 import { TIER, XBOX } from './device-tier.js';
 import { groundHeight, riverbedHeight, stadiumGround, waterLevel, riverDepth } from './terrain.js';
@@ -85,25 +86,21 @@ class CameraSystem {
     this.followBaseY = 0;
     this.smoothedSpeed = 0;
     this.squirrelGlide = 0;
+    this.squirrelOrbitHold = false;
     this._desiredPos = new THREE.Vector3();
     this._desiredLook = new THREE.Vector3();
 
     this.bindPointerControls();
-    controllerManager.squirrelJumpHeading = () => this.squirrelLeapHeading();
+    controllerManager.squirrelJumpHeading = (nextHeading) => this.squirrelLeapHeading(nextHeading);
   }
 
-  squirrelLeapHeading() {
-    const entity = this.controllerManager.entities.squirrel;
-    if (!['chase', 'action', 'pov'].includes(this.activePresetId)) return entity.heading;
-    const look = this._squirrelLeapLook ??= new THREE.Vector3();
-    this.camera.getWorldDirection(look);
-    if (Math.hypot(look.x, look.z) < 0.01) return entity.heading;
-    const heading = Math.atan2(look.x, look.z);
-    // Rebase orbit to preserve its world direction as the squirrel takes the new heading.
-    this.orbitYawOffset += entity.heading - heading;
-    this.userOrbitTimer = 0.9;
-    this.followEntity = null;
-    return heading;
+  squirrelLeapHeading(outwardHeading) {
+    const s = this.controllerManager.entities.squirrel;
+    const takeoff = squirrelTakeoff(s.heading, outwardHeading, this.orbitYawOffset,
+      ['chase', 'action', 'pov'].includes(this.activePresetId));
+    this.orbitYawOffset = takeoff.orbitYaw;
+    if (takeoff.hold) { this.squirrelOrbitHold = true; this._snap = true; }
+    return takeoff.heading;
   }
 
   bindPointerControls() {
@@ -205,6 +202,7 @@ class CameraSystem {
     this.resetOrbit();
     this.smoothedSpeed = 0;
     this.squirrelGlide = 0;
+    this.squirrelOrbitHold = false;
     this.followEntity = null;
     this.followOffset.set(0, 0, 0);
     this.followLookOffset.set(0, 0, 0);
@@ -674,7 +672,9 @@ class CameraSystem {
       this.userOrbitTimer = Math.max(0, this.userOrbitTimer - dt);
     }
 
-    if (!this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5) {
+    if (entity.type === 'squirrel' && entity.grounded) this.squirrelOrbitHold = false;
+    // Held through a leap: easing a half-turn of orbit back to zero swings the view about them.
+    if (!this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5 && !this.squirrelOrbitHold) {
       this.orbitYawOffset -= Math.round(this.orbitYawOffset / (Math.PI * 2)) * (Math.PI * 2);
       this.orbitYawOffset += (0.0 - this.orbitYawOffset) * (1 - Math.exp(-dt * 2.2));
     }
@@ -698,6 +698,8 @@ class CameraSystem {
     if (back !== (this._back || 0)) { this._back = back; this._snap = true; }
     const totalYaw = entity.heading + this.orbitYawOffset + back;
     const ahead = entity.heading + back;
+    // Keep both ends of the squirrel camera in the compensated orbit frame on takeoff.
+    const squirrelLookYaw = entity.type === 'squirrel' ? totalYaw : ahead;
     // heard from inside (audio-sources.js: no electric car's warning hum from the driver's seat)
     this.controllerManager.viewInside = this.activePresetId === 'pov';
 
@@ -727,9 +729,9 @@ class CameraSystem {
 
         const lookUpBias = entity.type === 'squirrel' ? 0 : entity.type === 'helicopter' ? 0.2 : (entity.type === 'car' ? 0.52 : 1.55);
         desiredLook.set(
-          entity.position.x + Math.sin(ahead) * (entity.type === 'squirrel' ? 0.45 + glide * 1.6 : 5.2),
+          entity.position.x + Math.sin(squirrelLookYaw) * (entity.type === 'squirrel' ? 0.45 + glide * 1.6 : 5.2),
           entity.position.y + entity.cameraTargetOffset.y - glide * 0.2 + lookUpBias + (this.lookUp || 0),
-          entity.position.z + Math.cos(ahead) * (entity.type === 'squirrel' ? 0.45 + glide * 1.6 : 5.2)
+          entity.position.z + Math.cos(squirrelLookYaw) * (entity.type === 'squirrel' ? 0.45 + glide * 1.6 : 5.2)
         );
         break;
       }
@@ -738,16 +740,18 @@ class CameraSystem {
         const sideOffset = entity.type === 'squirrel' ? 0.5 : entity.type === 'car' ? 2.65 : (entity.type === 'helicopter' ? 4.2 : 0.95);
         const backDist = (entity.type === 'squirrel' ? 1.1 : entity.type === 'car' ? 3.6 : (entity.type === 'helicopter' ? 8.5 : 2.8)) + speedLag;
         const lowY = entity.type === 'squirrel' ? entity.position.y + 0.4 : entity.type === 'helicopter' ? entity.position.y + 1.2 : entity.position.y + 0.92;
+        // Squirrel leaps fold the turn into the orbit. Use it here too so this view stays put with the others.
+        const yaw = entity.type === 'squirrel' ? totalYaw : ahead;
 
         desiredPos.set(
-          entity.position.x - Math.sin(ahead) * backDist + Math.cos(ahead) * sideOffset,
+          entity.position.x - Math.sin(yaw) * backDist + Math.cos(yaw) * sideOffset,
           Math.max(floorUnder(entity.position.x, entity.position.z, entity.position.y) + 0.55, lowY),
-          entity.position.z - Math.cos(ahead) * backDist - Math.sin(ahead) * sideOffset
+          entity.position.z - Math.cos(yaw) * backDist - Math.sin(yaw) * sideOffset
         );
         desiredLook.set(
-          entity.position.x + Math.sin(ahead) * (entity.type === 'squirrel' ? 0.4 : 3.2),
+          entity.position.x + Math.sin(squirrelLookYaw) * (entity.type === 'squirrel' ? 0.4 : 3.2),
           entity.position.y + (entity.type === 'squirrel' ? 0.18 : 1.05),
-          entity.position.z + Math.cos(ahead) * (entity.type === 'squirrel' ? 0.4 : 3.2)
+          entity.position.z + Math.cos(squirrelLookYaw) * (entity.type === 'squirrel' ? 0.4 : 3.2)
         );
         break;
       }
