@@ -4715,6 +4715,10 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       fn?.(x, z, speed, who, ...rest);
     }),
     knockBy: (x, y, z, r, vx, vz) => pedestrianSystem.knockBy(x, y, z, r, vx, vz) | knockRiders(x, y, z, r, vx, vz),
+    // the player's gun (money.js): someone held up at it, someone let go to run from it, everyone near a shot running
+    holdUp: pedestrianSystem.holdUp,
+    fleeFrom: pedestrianSystem.flee,
+    scatterPeds: pedestrianSystem.scatter,
     setPlayerStruckListener,
     setRailCrossings,
     setPedBeacons,
