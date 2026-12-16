@@ -37,6 +37,18 @@ test('teleport clearing the route still routes the next stop', () => {
   s.tour.update({ x: 0, y: 100, z: 0 });
   assert.equal(s.map.waypoint.name, 'Burton Memorial Tower');
 });
+test('tour routes remain owned while directly above a stop', () => {
+  const s = setup();
+  s.nodes.start.onclick();
+  const route = s.map.waypoint;
+  assert.equal(route.keepUntilCleared, true);
+  s.tour.update({ x: 0, y: 121, z: 0 });
+  assert.equal(s.map.waypoint, route);
+  assert.equal(s.saves.at(-1).completed, 0);
+  s.tour.update({ x: 0, y: 120, z: 0 });
+  assert.equal(s.map.waypoint.name, 'Burton Memorial Tower');
+  assert.equal(s.map.waypoint.keepUntilCleared, true);
+});
 test('custom waypoints survive advance/cancel; explicit route button restores tour', () => {
   const s = setup({ version: 1, completed: 0 });
   const custom = { x: 55, z: 55 };

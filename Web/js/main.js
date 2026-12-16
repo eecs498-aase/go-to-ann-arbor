@@ -2913,8 +2913,8 @@ async function initApp() {
     selectCamera('chase', true);
     // a tall landmark's viewpoint looks up at it, until the player moves off
     if (Number.isFinite(lookUp)) cameraSystem.lookUp = lookUp;
-    // arrived: no GPS route left to follow
-    mapSystem.waypoint = null;
+    // The tour clears its own route on arrival, including the height check.
+    if (!mapSystem.waypoint?.keepUntilCleared) mapSystem.waypoint = null;
     return destination;
   }
 

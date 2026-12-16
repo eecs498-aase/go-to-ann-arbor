@@ -43,7 +43,7 @@ export function createLandmarkTour({ saved, save, destinations, groundHeight, ma
     takeRouteOwnership();
     if (route || routeReleased) return;
     const stop = TOUR_STOPS[completed];
-    route = { ...destinations[stop.id], name: stop.name };
+    route = { ...destinations[stop.id], name: stop.name, keepUntilCleared: true };
     map.waypoint = route;
   }
 
