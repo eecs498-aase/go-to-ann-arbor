@@ -77,6 +77,7 @@ live.dispose(() => { LAYERS = null; FOOTPRINTS = null; });
 const FONT = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const MIN_ZOOM = 0.015; // full map, pixels per metre: the whole town and the country around it
 const MAX_ZOOM = 3.0; // single lots
+const RACE_ZOOM = 2; // races: the race minimap's zoom, over the radar's
 const RADAR_SCALE = 0.32; // radar pixels per metre on the ground (zooms out with altitude)
 const GRID_BEARING = GEO.frame?.bearingDeg ?? 0; // the map's north, degrees east of true north (0: true north)
 
@@ -529,6 +530,16 @@ function drawGolfSign(ctx, x, y, r) {
   ctx.beginPath(); ctx.ellipse(x - r * 0.21, y + r * 0.6, r * 0.42, r * 0.14, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#ffcb05';
   ctx.beginPath(); ctx.moveTo(x - r * 0.14, y - r * 0.62); ctx.lineTo(x + r * 0.6, y - r * 0.38); ctx.lineTo(x - r * 0.14, y - r * 0.12); ctx.closePath(); ctx.fill();
+}
+
+// races: a street race's circle: a cyan disc with a chequered flag, dark-rimmed like the other signs
+function drawRaceSign(ctx, x, y, r) {
+  ctx.fillStyle = MAP.halo;
+  ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#19d9ff';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  const q = r * 0.42, x0 = x - q * 1.5, y0 = y - q * 1.5;
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { ctx.fillStyle = (i + j) % 2 ? '#ffffff' : '#0b2a3a'; ctx.fillRect(x0 + i * q, y0 + j * q, q, q); }
 }
 
 // a fishing spot (fishing-play.js): a blue disc with a white fish swimming right, dark-rimmed like the other signs
@@ -1220,6 +1231,7 @@ class CityMapSystem {
   }
 
   toggleFullMap(open) {
+    if (open && document.body.classList.contains('racing')) return; // races: no map in a race
     this.isFullMapOpen = Boolean(open);
     if (!this.isFullMapOpen) {
       this.cancelPan();
@@ -1576,9 +1588,11 @@ class CityMapSystem {
 
   // Lamp: another player's radar (split screen, split-screen.js): its own canvas and street label, centred on their
   // player and turned with their camera. Answers a function that takes it away.
-  addRadar(canvas, streetEl, controllerManager, cameraSystem) {
+  // races: `race` ({ pts: [{x, z}] the closed track line, gx, gz: the gates, next: () => the next gate's index, finish: {x, z} })
+  // makes it the race's minimap: turned with the car (track-up), a tighter fixed zoom, the track drawn on it, redrawn at most 30 times a second
+  addRadar(canvas, streetEl, controllerManager, cameraSystem, race = null) {
     const r = { miniCanvas: canvas, miniCtx: canvas.getContext('2d'), elMiniStreet: streetEl, miniStreetText: '',
-      miniScale: RADAR_SCALE, miniCache: null, controllerManager, cameraSystem };
+      miniScale: race ? RADAR_SCALE * RACE_ZOOM : RADAR_SCALE, miniCache: null, controllerManager, cameraSystem, race, raceAt: 0 };
     (this.radars ||= []).push(r);
     return () => { this.radars = this.radars.filter((x) => x !== r); };
   }
@@ -1589,6 +1603,7 @@ class CityMapSystem {
   // `r` is the radar: this map's own, or another player's (addRadar)
   renderMinimap(r = this) {
     if (!r.miniCtx || !r.miniCanvas) return;
+    if (r.race) { const t = performance.now(); if (t - r.raceAt < 33) return; r.raceAt = t; } // races: 30 Hz at most
     // Nothing to draw while the radar is hidden (narrow screens, clean view)
     // (its size kept by a ResizeObserver where there is one, rather than read from the layout each frame, which made
     // the page lay itself out again mid-frame; a hidden radar is 0 by 0)
@@ -1623,7 +1638,7 @@ class CityMapSystem {
     const px = ent.position.x;
     const pz = ent.position.z;
     // Ground-level radar shows ~800 m of the city; it zooms out as the camera climbs (helicopter)
-    const target = Math.max(0.05, RADAR_SCALE / (1 + Math.max(0, ent.position.y - groundHeight(ent.position.x, ent.position.z) - 25) / 180));
+    const target = r.race ? RADAR_SCALE * RACE_ZOOM : Math.max(0.05, RADAR_SCALE / (1 + Math.max(0, ent.position.y - groundHeight(ent.position.x, ent.position.z) - 25) / 180));
     r.miniScale += (target - r.miniScale) * 0.08;
     const scale = r.miniScale;
 
@@ -1645,8 +1660,8 @@ class CityMapSystem {
     const bikeView = r.controllerManager.activeMode === 'cyclist';
     let c = r.miniCache;
     if (!c || c.version !== version || c.bike !== bikeView || Math.abs(scale / c.s - 1) > 0.12 ||
-      Math.abs(px - c.cx) > w / c.s - w / (2 * scale) - 8 / scale ||
-      Math.abs(pz - c.cz) > h / c.s - h / (2 * scale) - 8 / scale) {
+      Math.abs(px - c.cx) > w / c.s - w * (r.race ? 0.71 : 0.5) / scale - 8 / scale || // (races: turned, the view reaches 0.71 of its width out)
+      Math.abs(pz - c.cz) > h / c.s - h * (r.race ? 0.71 : 0.5) / scale - 8 / scale) {
       if (!c) {
         c = r.miniCache = { canvas: document.createElement('canvas') };
         c.canvas.width = bw * 2;
@@ -1673,12 +1688,14 @@ class CityMapSystem {
     ctx.fillStyle = MAP.water;
     ctx.fillRect(0, 0, bw, bh);
     const k = scale / c.s;
+    if (r.race) { ctx.translate(bw / 2, bh / 2); ctx.rotate(ent.heading - Math.PI); ctx.translate(-bw / 2, -bh / 2); } // races: the street layer turned, car up
     ctx.drawImage(c.canvas, dpr * ((c.cx - w / c.s - px) * scale + w * 0.5), dpr * ((c.cz - h / c.s - pz) * scale + h * 0.5),
       dpr * w * 2 * k, dpr * h * 2 * k);
 
     v.screen(ctx);
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
+    if (r.race) { this.drawRaceMini(ctx, r, toX, toY, w, h, ent.heading); ctx.restore(); return; } // races:
 
     // Live moving traffic blips on radar
     if (this.trafficSystem && this.trafficSystem.cars) {
@@ -1708,6 +1725,7 @@ class CityMapSystem {
       if (Math.abs(lx) < w * 0.48 && Math.abs(ly) < h * 0.48) {
         if (lm.art === 'tree') { drawTreeSign(ctx, lx, ly, 5); continue; }
         if (lm.art === 'golf') { drawGolfSign(ctx, lx, ly, 6); continue; }
+        if (lm.art === 'race') { drawRaceSign(ctx, lx, ly, 6); continue; } // races:
         if (lm.art === 'fish') { drawFishSign(ctx, lx, ly, 5); continue; }
         const r = lm.art ? 0.7 : 1;
         ctx.fillStyle = MAP.halo;
@@ -1766,6 +1784,40 @@ class CityMapSystem {
     ctx.restore();
 
     ctx.restore();
+  }
+
+  // races: the race's minimap, over the street layer the radar already drew (turned in renderMinimap so the car's heading is up): the
+  // track line (maize), the gates (dim dots, the next one a pulsing cyan one), the finish (chequered) and a north mark go on it
+  drawRaceMini(ctx, r, toX, toY, w, h, heading) {
+    const rc = r.race, rot = heading - Math.PI;
+    ctx.save();
+    ctx.rotate(rot);
+    drawRoute(ctx, rc.pts, toX, toY, 3.5);
+    const next = rc.next();
+    for (let i = 0; i < rc.gx.length; i++) {
+      const gx = toX(rc.gx[i]), gy = toY(rc.gz[i]);
+      if (Math.abs(gx) > w * 0.75 || Math.abs(gy) > h * 0.75) continue;
+      if (i === next) continue;
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(gx - 1.5, gy - 1.5, 3, 3);
+    }
+    if (next >= 0 && next < rc.gx.length) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160), gx = toX(rc.gx[next]), gy = toY(rc.gz[next]);
+      ctx.fillStyle = `rgba(25,217,255,${0.25 + 0.3 * pulse})`;
+      ctx.beginPath(); ctx.arc(gx, gy, 7 + 3 * pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#19d9ff'; ctx.beginPath(); ctx.arc(gx, gy, 4, 0, Math.PI * 2); ctx.fill();
+    }
+    // the start / finish: a small chequered square
+    const fx = toX(rc.finish.x), fy = toY(rc.finish.z);
+    ctx.fillStyle = '#fff'; ctx.fillRect(fx - 5, fy - 5, 10, 10);
+    ctx.fillStyle = '#000'; ctx.fillRect(fx - 5, fy - 5, 5, 5); ctx.fillRect(fx, fy, 5, 5);
+    // north, at the edge
+    const nr = Math.min(w, h) * 0.5 - 10;
+    ctx.font = '800 10px JetBrains Mono, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff'; ctx.fillText('N', 0, -nr);
+    ctx.restore();
+    // the car, always pointing up
+    drawPlayerArrow(ctx, -9, 6.5, 7);
   }
 
   // =========================================================================
@@ -1999,14 +2051,14 @@ class CityMapSystem {
     const pins = [];
     // the big landmarks first, then the murals and sculptures, whose names show only once zoomed in
     // (the champion trees' badges show at every zoom, their names only zoomed in)
-    const ordered = [...LANDMARKS.filter((l) => !l.art), ...LANDMARKS.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish'))];
+    const ordered = [...LANDMARKS.filter((l) => !l.art), ...LANDMARKS.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish' || l.art === 'race'))];
     for (const lm of ordered) {
       const lx = toX(lm.x);
       const ly = toY(lm.z);
       if (Math.abs(lx) > w * 0.48 || Math.abs(ly) > h * 0.48) continue;
       const labelW = this.textWidth(ctx, lm.short) + 6;
       const box = [lx + 6, ly - 8, lx + 8 + labelW, ly + 7];
-      const showLabel = (s >= 0.6 || !lm.art || lm.art === 'golf') && !overlaps(placed, box);
+      const showLabel = (s >= 0.6 || !lm.art || lm.art === 'golf' || lm.art === 'race') && !overlaps(placed, box);
       placed.push([lx - 6, ly - 6, lx + 6, ly + 6]);
       if (showLabel) placed.push(box);
       pins.push({ lm, lx, ly, showLabel });
@@ -2119,6 +2171,7 @@ class CityMapSystem {
     for (const { lm, lx, ly, showLabel } of pins) {
       const r = (lm.art ? 0.7 : 1) * ik;
       if (lm.art === 'golf') drawGolfSign(ctx, lx, ly, 8 * ik); // at every zoom
+      else if (lm.art === 'race') drawRaceSign(ctx, lx, ly, 8 * ik); // races: at every zoom
       else if (lm.art === 'fish') drawFishSign(ctx, lx, ly, 7 * ik); // at every zoom, named once zoomed in
       else if (s < DOTS_UNDER) drawDot(ctx, lx, ly, lm.art === 'tree' ? '#43d17f' : ART_PIN[lm.art] || '#ffffff', lm.art ? 2.2 : 3);
       else if (lm.art === 'tree') drawTreeSign(ctx, lx, ly, 7 * ik);

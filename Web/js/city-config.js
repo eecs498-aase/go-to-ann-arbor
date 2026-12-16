@@ -2,6 +2,7 @@ import { ROUNDABOUTS } from './roundabout-data.js';
 import { historicDistrictAt, neighborhoodAt } from './districts.js';
 import { GEO } from './city-geodata.js';
 import { CHAMPION_TREES } from './champion-trees.js';
+import { RACE_TRACKS } from './race-tracks.js'; // races:
 import { GOLF_HOLES } from './golf-holes.js';
 import { GOLF_COURSES } from './golf-courses.js';
 import { B2B_NAME, onB2B } from './b2b-route.js';
@@ -455,6 +456,15 @@ for (const { name, holes } of [{ name: 'Huron Hills Golf Course', holes: GOLF_HO
   GOLF_TEES[id] = { x: x - (x1 - x) / d * 4, z: z - (z1 - z) / d * 4, heading: Math.atan2(x1 - x, z1 - z), lookUp: 0, foot: true };
 }
 
+// races: each street race's circle, pinned on the map with a flag and found by search; its arrival (RACE_TELEPORTS) puts you in
+// your own vehicle 7 m west of the circle, facing it (the circles all stand on an east-west road)
+const RACE_TELEPORTS = {};
+for (const t of RACE_TRACKS) {
+  const id = `race-${t.id}`;
+  LANDMARKS.push({ id, name: `${t.name} race`, short: `${t.name} race`, x: t.spot.x, z: t.spot.z, art: 'race', district: districtLabel(districtAt(t.spot.x, t.spot.z)) });
+  RACE_TELEPORTS[id] = { x: t.spot.x - 7, z: t.spot.z, heading: Math.PI / 2, lookUp: 0 };
+}
+
 // Authored arrivals: [x, z] where you land, the heading facing the landmark (heading 0 faces south, +z), and how far
 // the camera looks up (each checked by eye for a clear view of its model)
 const view = (x, z, tx, tz, lookUp = 0) => ({ x, z, heading: Math.atan2(tx - x, tz - z), lookUp });
@@ -501,6 +511,7 @@ const TELEPORT_LOCATIONS = {
   atomic: view(-101, -281, -134, -280, 1), // Atomic Object's brick front across Ashley
   bandshell: { ...view(-737, -528, -737, -490, 1), foot: true }, // on West Park's lawn, facing the band shell
   airport: view(130, 6052, 130, 6075, 0), // Ann Arbor Municipal's apron by the FBO, facing the parked helicopters (airport.js)
+  ...RACE_TELEPORTS, // races:
   ...GOLF_TEES // each golf course's first tee, on foot
 };
 

@@ -15,7 +15,8 @@ import {
   length,
   screenUV,
   screenSize,
-  int
+  int,
+  If
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { boxBlur } from 'three/addons/tsl/display/boxBlur.js';
@@ -42,6 +43,10 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
   const contrast = uniform(1.0);
   const saturation = uniform(1.0);
   const balance = uniform(new THREE.Vector3(1, 1, 1));
+  // races: the speed of a race (x, 0 to 1: 0 below about 40 mph) and the nitrous (y, 0 to 1). Both 0 outside a race, and everything
+  // that uses them is then skipped: the radial blur and fringe sit under an `If` on a uniform, so no extra pass is ever made
+  const raceFx = uniform(new THREE.Vector2(0, 0));
+  const useRaceFx = options.speedFx === true;
   const lit = max(sceneColor.rgb.add(reflections.rgb), vec3(0)).mul(exposure).mul(balance);
   // Lamp: ambient occlusion (main.js, `options.ao`: GTAO at half size): its 5x5 noise averaged out over 5x5 of its
   // texels, then laid on at three quarters, less on what's brightly lit (the sun's light isn't the sky's, which is
@@ -67,6 +72,26 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
 
   const outputNode = Fn(() => {
     const color = (bloomPass ? exposed.add(bloomPass.rgb) : exposed).toVar();
+    // races: from the screen's edges, toward its centre: a radial blur of 5 taps of the scene, and under nitrous a red / blue split
+    // (edges only, so the car and the road ahead stay sharp)
+    const dirFx = screenUV.sub(0.5);
+    const edgeFx = smoothstep(0.12, 0.55, length(dirFx.mul(vec2(screenSize.x.div(screenSize.y), 1))));
+    if (useRaceFx) {
+      If(raceFx.x.greaterThan(0.01), () => {
+        const step = dirFx.mul(raceFx.x.mul(0.07).div(5));
+        const acc = vec3(0).toVar();
+        for (let k = 1; k <= 5; k++) acc.addAssign(max(sceneColor.sample(screenUV.sub(step.mul(k))).rgb, vec3(0)));
+        const blurred = acc.div(5).mul(exposure).mul(balance).add(bloomPass ? bloomPass.rgb : vec3(0));
+        color.assign(mix(color, blurred, edgeFx.mul(raceFx.x).mul(0.9)));
+        If(raceFx.y.greaterThan(0.01), () => {
+          const split = dirFx.mul(raceFx.y.mul(0.012));
+          const r = max(sceneColor.sample(screenUV.add(split)).r, 0).mul(exposure).mul(balance.x);
+          const b = max(sceneColor.sample(screenUV.sub(split)).b, 0).mul(exposure).mul(balance.z);
+          color.r.assign(mix(color.r, r.add(bloomPass ? bloomPass.r : 0), edgeFx.mul(raceFx.y)));
+          color.b.assign(mix(color.b, b.add(bloomPass ? bloomPass.b : 0), edgeFx.mul(raceFx.y)));
+        });
+      });
+    }
     const luma = dot(color, vec3(0.2126, 0.7152, 0.0722)).toVar();
 
     // Gentle cool shadow / warm highlight separation; multiply rather than lifting the black level.
@@ -84,12 +109,15 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     // Normalize by the corner radius so the lens falloff remains subtle in portrait and landscape.
     const aspect = screenSize.x.div(screenSize.y);
     const radius = length(screenUV.sub(0.5).mul(vec2(aspect, 1))).div(length(vec2(aspect, 1).mul(0.5)));
-    const vignette = float(1).sub(smoothstep(0.35, 1.0, radius).mul(0.12));
+    // (races: the vignette deepens with speed and the edges lose some colour)
+    const vignette = float(1).sub(smoothstep(0.35, 1.0, radius).mul(float(0.12).add(raceFx.x.mul(0.22))));
+    if (useRaceFx) { const g2 = dot(color, vec3(0.2126, 0.7152, 0.0722)); color.assign(mix(color, vec3(g2), edgeFx.mul(raceFx.x).mul(0.25))); }
     return vec4(color.mul(vignette), 1.0);
   })();
 
   // (`blend`: [from, to, t], two looks mixed, so "Now" eases from one to the next as the sun moves rather than jumping)
   // `seconds`: a change of time of day, eased in and out from the look shown (update(), every frame) rather than at once
+  let nosAmt = 0; // (races: the nitrous opens the glow a little: show() and speedFx())
   const shown = { exposure: 1, contrast: 1, saturation: 1, balance: [1, 1, 1], bloom: 0, threshold: 1 };
   let from = null, to = null, start = 0, duration = 0;
   function show(look) {
@@ -98,7 +126,7 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     saturation.value = look.saturation;
     balance.value.set(...look.balance);
     if (bloomPass) {
-      bloomPass.strength.value = look.bloom;
+      bloomPass.strength.value = look.bloom * (1 + 0.4 * nosAmt);
       bloomPass.threshold.value = look.threshold;
     }
   }
@@ -130,7 +158,12 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
   }
 
   applyPreset('golden');
-  return { outputNode, applyPreset, update, dispose() { bloomPass?.dispose(); } };
+  // races: the speed effects' strength (main.js, each frame of a race): `speed` 0..1 and `nos` 0..1; (0, 0) puts them all away
+  function speedFx(speed, nos) {
+    raceFx.value.set(speed, nos);
+    if (nos !== nosAmt) { nosAmt = nos; if (bloomPass && !to) bloomPass.strength.value = shown.bloom * (1 + 0.4 * nos); }
+  }
+  return { outputNode, applyPreset, update, speedFx: useRaceFx ? speedFx : null, dispose() { bloomPass?.dispose(); } };
 }
 
 export { createPostProcessing };

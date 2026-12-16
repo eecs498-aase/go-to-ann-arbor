@@ -1235,6 +1235,7 @@ function buildRailways(group, crossings = [], wolverine = null) {
     gates.update(dt);
     if (onBells && result.crossings.length) onBells(result.crossings);
   };
+  result.suspend = (on) => { trainsGroup.visible = !on; }; // races: no trains while racing (race-play.js)
   return result;
 }
 

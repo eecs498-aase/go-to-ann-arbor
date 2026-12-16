@@ -4241,8 +4241,25 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     rec.halfL = mode === 'cyclist' ? 0.85 : mode === 'person' ? 0.32 : entity?.boxL ?? 2.18;
   }
 
+  // races: a street race has no other cars, buses, police or people (race-play.js): their meshes are hidden and none of
+  // this runs, what is out stays where it was, and `suspend(false)` puts it all back. The headlights' and cruisers'
+  // pooled lights are not hidden (a different count of lights would build every shader again) but put out.
+  let suspended = false;
+  const hiddenWas = new Map();
+  function suspend(on) {
+    on = !!on;
+    if (on === suspended) return;
+    suspended = on;
+    for (const child of group.children) {
+      if (child === trafficLightsGroup) continue;
+      if (on) { hiddenWas.set(child, child.visible); child.visible = false; } else child.visible = hiddenWas.get(child) ?? child.visible;
+    }
+    if (!on) hiddenWas.clear();
+    if (on) for (const l of [...headlightPool, ...policeLightPool]) { l.intensity = 0; l.position.set(0, -1000, 0); }
+  }
   function update(dt, elapsed, focusPos = null, playerEntity = null, activeMode = 'car', camera = null, camera2 = null,
     playerEntity2 = null, activeMode2 = null) {
+    if (suspended) return; // races:
     lastClock = clock; // (the frame before's: what a vehicle checked then was seen then)
     clock = elapsed;
     // (the jaywalkers' crossings, done with)
@@ -4654,6 +4671,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
 
   return {
     busStops,
+    suspend, // races:
     // every bus out on its route right now, TheRide's and the U's, for the map
     group,
     update,
