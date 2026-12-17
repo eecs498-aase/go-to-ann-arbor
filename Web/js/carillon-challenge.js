@@ -1,12 +1,19 @@
-const PATTERN = ['G', 'F', 'F'];
+import { random } from '../lamp-game.js';
+
+const ROUND_LENGTHS = [3, 4, 5];
 const FLASH_MS = 500;
 const GAP_MS = 240;
+const CONTINUE_LABELS = { 'round-passed': 'Next round', success: 'Play again', wrong: 'Play again' };
 
 export function createCarillonChallenge(dialog, onToggle) {
   const status = dialog.querySelector('#carillon-status');
+  const continueButton = dialog.querySelector('#carillon-continue');
   const pads = Array.from(dialog.querySelectorAll('[data-note]'));
   const padsByNote = new Map(pads.map((pad) => [pad.dataset.note, pad]));
+  const notes = [...padsByNote.keys()];
   let phase = 'closed';
+  let pattern = [];
+  let roundIndex = 0;
   let answerIndex = 0;
   let cueTimer;
   let litPad;
@@ -16,6 +23,10 @@ export function createCarillonChallenge(dialog, onToggle) {
     dialog.dataset.phase = next;
     status.textContent = message;
     for (const pad of pads) pad.setAttribute('aria-disabled', String(next !== 'answer'));
+    const label = CONTINUE_LABELS[next];
+    continueButton.hidden = !label;
+    continueButton.textContent = label ?? '';
+    if (label) continueButton.focus({ preventScroll: true });
   }
 
   function clearFlash() {
@@ -24,11 +35,12 @@ export function createCarillonChallenge(dialog, onToggle) {
   }
 
   function preview(index) {
-    if (index === PATTERN.length) {
-      showPhase('answer', 'Your turn. Repeat the three notes.');
+    const length = ROUND_LENGTHS[roundIndex];
+    if (index === length) {
+      showPhase('answer', `Round ${roundIndex + 1} of ${ROUND_LENGTHS.length}. Repeat the ${length} notes.`);
       return;
     }
-    litPad = padsByNote.get(PATTERN[index]);
+    litPad = padsByNote.get(pattern[index]);
     litPad.classList.add('carillon-lit');
     cueTimer = setTimeout(() => {
       clearFlash();
@@ -36,20 +48,31 @@ export function createCarillonChallenge(dialog, onToggle) {
     }, FLASH_MS);
   }
 
+  function startRound() {
+    answerIndex = 0;
+    showPhase('watch', `Round ${roundIndex + 1} of ${ROUND_LENGTHS.length}. Watch the bells.`);
+    pads[0].focus({ preventScroll: true });
+    preview(0);
+  }
+
+  function startRun() {
+    pattern = Array.from({ length: ROUND_LENGTHS.at(-1) }, () => notes[Math.floor(random() * notes.length)]);
+    roundIndex = 0;
+    startRound();
+  }
+
   function start() {
     if (dialog.open) return;
-    answerIndex = 0;
-    showPhase('watch', 'Watch the bells.');
     dialog.showModal();
     onToggle(true);
-    preview(0);
+    startRun();
   }
 
   function close() {
     if (!dialog.open) return;
     clearTimeout(cueTimer);
     clearFlash();
-    answerIndex = 0;
+    pattern = [];
     showPhase('closed', '');
     dialog.close();
     onToggle(false);
@@ -58,15 +81,30 @@ export function createCarillonChallenge(dialog, onToggle) {
   for (const pad of pads) {
     pad.addEventListener('click', () => {
       if (phase !== 'answer') return;
-      const expected = PATTERN[answerIndex];
+      const expected = pattern[answerIndex];
       if (pad.dataset.note !== expected) {
-        showPhase('wrong', `Wrong note. Expected ${expected}. 0 rounds cleared.`);
+        const rounds = roundIndex === 1 ? 'round' : 'rounds';
+        showPhase('wrong', `Wrong note. Expected ${expected}. ${roundIndex} ${rounds} cleared.`);
         return;
       }
       answerIndex += 1;
-      if (answerIndex === PATTERN.length) showPhase('success', 'Sequence matched. 1 round cleared!');
+      if (answerIndex !== ROUND_LENGTHS[roundIndex]) return;
+      if (roundIndex + 1 === ROUND_LENGTHS.length) {
+        showPhase('success', `Sequence matched. ${ROUND_LENGTHS.length} rounds cleared!`);
+      } else {
+        showPhase('round-passed', `Round ${roundIndex + 1} cleared.`);
+      }
     });
   }
+
+  continueButton.addEventListener('click', () => {
+    if (phase === 'round-passed') {
+      roundIndex += 1;
+      startRound();
+    } else if (phase === 'success' || phase === 'wrong') {
+      startRun();
+    }
+  });
 
   dialog.querySelector('#carillon-close').addEventListener('click', close);
   dialog.addEventListener('cancel', (event) => {

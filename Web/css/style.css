@@ -312,6 +312,13 @@ html.flat-glass .panel, html.flat-glass .popover {
 .carillon-dialog[data-phase="success"] [role="status"] { color: #9be5b5; }
 .carillon-dialog[data-phase="wrong"] [role="status"] { color: #ffb6a3; }
 
+#carillon-continue {
+  background: var(--taxi);
+  color: var(--taxi-ink);
+}
+
+#carillon-continue[hidden] { display: none; }
+
 .carillon-pads {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
