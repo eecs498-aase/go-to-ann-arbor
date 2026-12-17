@@ -99,7 +99,9 @@ class Witch {
     this.blocked = blocked || (() => false);
     this.eggs = urlEggs();
     const kept = load('witch');
-    this.state = { tarot: [], oracle: [], loteria: [], quest: null, wolverine: false, readings: 0, ...(kept || {}) };
+    this.state = { tarot: [], oracle: [], loteria: [], quest: null, wolverine: false, readings: 0, history: [], ...(kept || {}) };
+    if (!Array.isArray(this.state.history)) this.state.history = [];
+    this.grimoireTab = 'cards';
     this.reading = null; // the reading on the table now (its deck, for the peeks)
     this.panelOpen = false; this.grimoireOpen = false;
     this.mStepAt = -Infinity; this.onM = false; this.mWarnedAt = -Infinity;
@@ -294,7 +296,8 @@ class Witch {
     this.panel.addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (act === 'top' || act === 'bottom') this.peek(act);
-      else if (act === 'grimoire') this.openGrimoire();
+      else if (act === 'grimoire') this.openGrimoire('cards');
+      else if (act === 'past') this.openGrimoire('past');
       else if (act === 'close') this.closePanel();
       else if (act === 'vibe') this.takeVibe();
     });
@@ -305,7 +308,11 @@ class Witch {
     this.grimoire.setAttribute('aria-label', 'Grimoire');
     this.grimoire.hidden = true;
     document.body.appendChild(this.grimoire);
-    this.grimoire.addEventListener('click', (e) => { if (e.target.closest('[data-act="close"]') || e.target === this.grimoire) this.closeGrimoire(); });
+    this.grimoire.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-tab]')?.dataset.tab;
+      if (tab) { this.grimoireTab = tab; this.renderGrimoire(); return; }
+      if (e.target.closest('[data-act="close"]') || e.target === this.grimoire) this.closeGrimoire();
+    });
 
     this.questEl = document.createElement('div');
     this.questEl.className = 'witch-quest';
@@ -420,6 +427,7 @@ class Witch {
     keys.innerHTML = '<button type="button" data-act="top"><kbd>T</kbd> Peek the top</button>'
       + '<button type="button" data-act="bottom"><kbd>B</kbd> Peek the bottom</button>'
       + '<button type="button" data-act="grimoire"><kbd>G</kbd> Grimoire</button>'
+      + '<button type="button" data-act="past"><kbd>P</kbd> Past readings</button>'
       + '<button type="button" data-act="close"><kbd>F</kbd> Close</button>';
     p.append(keys);
     this.keysEl = keys;
@@ -529,7 +537,14 @@ class Witch {
     if (!lines.length) lines.push(`${future.name} in your future. ${ORACLE_BY_ID.get(oracle).name} says go.`);
     this.reading.said = lines.join(' ');
 
-    this.state.quest = { oracle, place: ORACLE_BY_ID.get(oracle).place, cards: cards.map((c) => c.id), peeks: [], bonus, stage: 'oracle', done: false };
+    // the reading kept in the grimoire's Past readings (the newest first, the last 60): the one it replaces set aside
+    const old = this.state.quest;
+    if (old && !old.done) { const e = this.entryOf(old.at); if (e && e.outcome === 'open') e.outcome = 'aside'; }
+    const at = Date.now();
+    this.state.history = [{ at, cards: cards.map((c) => [c.id, c.rev ? 1 : 0]), oracle, loteria, peeks: [], full, midnight: death && midnight, outcome: 'open' },
+      ...this.state.history].slice(0, 60);
+    this.reading.at = at;
+    this.state.quest = { at, oracle, place: ORACLE_BY_ID.get(oracle).place, cards: cards.map((c) => c.id), peeks: [], bonus, stage: 'oracle', done: false };
     this.state.readings = (this.state.readings || 0) + 1;
     if (wolverine) { this.state.wolverine = true; this.state.tarot = [...new Set([...this.state.tarot, WOLVERINE.id])]; }
     if (loteria) this.state.loteria = [...new Set([...this.state.loteria, loteria])];
@@ -551,6 +566,7 @@ class Witch {
     if (!r || r.peeks[which] || !r.deck.length) return;
     const c = which === 'top' ? r.deck[0] : r.deck[r.deck.length - 1];
     r.peeks[which] = { id: c.id, rev: Math.random() < 1 / 3 };
+    this.entryOf(r.at)?.peeks.push([c.id, r.peeks[which].rev ? 1 : 0, which]);
     if (this.state.quest && !this.state.quest.done) { this.state.quest.peeks.push(c.id); this.persist(); }
     this.say(which === 'top' ? `The top of the deck: ${c.name}. That’s what’s coming.` : `The bottom card: ${c.name}. The root of the whole matter.`);
     this.sound('chime');
@@ -580,7 +596,10 @@ class Witch {
     this.panel.classList.remove('dealt');
   }
 
-  openGrimoire() {
+  entryOf(at) { return at ? this.state.history.find((e) => e.at === at) : null; }
+
+  openGrimoire(tab = null) {
+    if (tab) this.grimoireTab = tab;
     this.grimoireOpen = true;
     this.renderGrimoire();
     this.grimoire.hidden = false;
@@ -605,6 +624,22 @@ class Witch {
     x.className = 'witch-x'; x.type = 'button'; x.dataset.act = 'close'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
     head.append(count, x);
     book.append(head);
+    // two tabs: the cards collected, and the readings had
+    const tabs = document.createElement('div');
+    tabs.className = 'witch-tabs';
+    tabs.setAttribute('role', 'tablist');
+    for (const [id, words] of [['cards', 'Cards'], ['past', `Past readings${st.history.length ? ` (${st.history.length})` : ''}`]]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.tab = id; b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(this.grimoireTab === id));
+      b.textContent = words;
+      tabs.append(b);
+    }
+    const hint = document.createElement('span');
+    hint.className = 'witch-tab-key'; hint.innerHTML = '<kbd>P</kbd> switches';
+    tabs.append(hint);
+    book.append(tabs);
+    if (this.grimoireTab === 'past') { this.renderPast(book); g.append(book); return; }
     const section = (title, cards, kind, got) => {
       const s = document.createElement('section');
       const h = document.createElement('h3'); h.textContent = title; s.append(h);
@@ -625,6 +660,71 @@ class Witch {
     foot.textContent = st.readings ? `${st.readings} reading${st.readings === 1 ? '' : 's'} at the Diag. Cards join the grimoire when their reading comes true.` : 'Empty. Find the witch on the Diag.';
     book.append(foot);
     g.append(book);
+  }
+
+  // Past readings: each one as it was laid, newest first, with what came of it
+  renderPast(book) {
+    const hist = this.state.history;
+    if (!hist.length) {
+      const p = document.createElement('p');
+      p.className = 'witch-foot';
+      p.textContent = 'No readings yet. Find the witch on the Diag, by the block M, and press F.';
+      book.append(p);
+      return;
+    }
+    const current = this.state.quest && !this.state.quest.done ? this.state.quest.at : null;
+    const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const list = document.createElement('ol');
+    list.className = 'witch-past-list';
+    for (const e of hist) {
+      const li = document.createElement('li');
+      li.className = 'witch-past';
+      const top = document.createElement('div');
+      top.className = 'witch-past-top';
+      const when = document.createElement('time');
+      when.dateTime = new Date(e.at).toISOString();
+      when.textContent = fmt.format(e.at);
+      const kind = document.createElement('span');
+      kind.className = 'witch-past-kind';
+      kind.textContent = e.cards.length > 3 ? 'Celtic Cross · full moon' : 'Past · Present · Future';
+      if (e.midnight) kind.textContent += ' · at midnight';
+      const status = document.createElement('span');
+      const state = e.outcome === 'true' ? (e.bonus ? ['true', 'Came true ✦ and the bonus stop'] : ['true', 'Came true ✓'])
+        : e.outcome === 'aside' ? ['aside', 'Set aside for a new reading'] : e.at === current ? ['open', 'Still waiting… go!'] : ['aside', 'Never finished'];
+      status.className = `witch-past-status ${state[0]}`;
+      status.textContent = state[1];
+      top.append(when, kind, status);
+      li.append(top);
+
+      const row = document.createElement('div');
+      row.className = `witch-past-cards${e.cards.length > 3 ? ' celtic' : ''}`;
+      const labels = e.cards.length > 3 ? CELTIC : ['Past', 'Present', 'Future'];
+      e.cards.forEach(([id, rev], i) => {
+        const card = TAROT_BY_ID.get(id);
+        if (!card) return;
+        const fig = this.cardFigure('tarot', card, { rev: !!rev, small: true, label: e.cards.length > 3 ? '' : labels[i] });
+        fig.title = `${labels[i]}: ${card.name}${rev ? ', reversed' : ''} — ${rev ? card.rev : card.up}`;
+        row.append(fig);
+      });
+      li.append(row);
+
+      const oracle = ORACLE_BY_ID.get(e.oracle);
+      const lines = document.createElement('div');
+      lines.className = 'witch-past-lines';
+      if (oracle) { const o = document.createElement('p'); o.innerHTML = '<b>🜁 </b>'; o.append(`${oracle.name}: “${oracle.message}”`); lines.append(o); }
+      if (e.peeks?.length) {
+        const pk = document.createElement('p');
+        pk.textContent = 'Peeked: ' + e.peeks.map(([id, rev, which]) => `${TAROT_BY_ID.get(id)?.name}${rev ? ' (reversed)' : ''} ${which === 'top' ? 'on top' : 'at the bottom'}`).join(', ');
+        lines.append(pk);
+      }
+      if (e.loteria) {
+        const lot = LOTERIA_BY_ID.get(e.loteria);
+        if (lot) { const l = document.createElement('p'); l.className = 'witch-past-lot'; l.textContent = `¡Lotería! ${lot.n} · ${lot.name}: “${lot.verse}”`; lines.append(l); }
+      }
+      li.append(lines);
+      list.append(li);
+    }
+    book.append(list);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -659,9 +759,13 @@ class Witch {
       this.notice(`“${oracle.closing}” — the reading came true${fresh ? `: ${fresh} new card${fresh === 1 ? '' : 's'} in your grimoire` : ''}.`, 6);
       this.sound('arrive');
       log(`[witch] arrived for ${oracle.name}; grimoire ${this.state.tarot.length} tarot, ${this.state.oracle.length} oracle`);
+      const e = this.entryOf(q.at);
+      if (e) e.outcome = 'true';
       if (q.bonus) q.stage = 'bonus';
       else q.done = true;
     } else {
+      const e = this.entryOf(q.at);
+      if (e) e.bonus = true;
       this.notice(`“${MAJOR_STOPS[q.bonus.place] || 'The reading is whole.'}” — ${TAROT_BY_ID.get(q.bonus.card).name}’s stop.`, 6);
       this.sound('arrive');
       q.done = true;
@@ -802,12 +906,14 @@ class Witch {
     const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (this.grimoireOpen) {
       if (e.code === 'Escape' || e.code === 'KeyG' || e.code === 'KeyF') { take(); this.closeGrimoire(); }
+      else if (e.code === 'KeyP') { take(); this.grimoireTab = this.grimoireTab === 'past' ? 'cards' : 'past'; this.renderGrimoire(); }
       return;
     }
     if (this.panelOpen) {
       if (e.code === 'KeyT') { take(); this.peek('top'); }
       else if (e.code === 'KeyB') { take(); this.peek('bottom'); }
-      else if (e.code === 'KeyG') { take(); this.openGrimoire(); }
+      else if (e.code === 'KeyG') { take(); this.openGrimoire('cards'); }
+      else if (e.code === 'KeyP') { take(); this.openGrimoire('past'); }
       else if (e.code === 'KeyY' && this.reading?.vibe) { take(); this.takeVibe(); }
       else if (e.code === 'Escape' || e.code === 'KeyF' || e.code === 'Enter') { take(); this.closePanel(); }
       return;
@@ -818,8 +924,8 @@ class Witch {
   }
 
   persist() {
-    const { tarot, oracle, loteria, quest, wolverine, readings } = this.state;
-    save('witch', { tarot, oracle, loteria, quest, wolverine, readings });
+    const { tarot, oracle, loteria, quest, wolverine, readings, history } = this.state;
+    save('witch', { tarot, oracle, loteria, quest, wolverine, readings, history });
   }
 
   dispose() {
