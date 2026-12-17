@@ -354,9 +354,15 @@ PLAY_SCRIPT = """(async () => {
   out.cards = panel()?.querySelectorAll('.witch-spread .tcard').length || 0;
   out.title = panel()?.querySelector('h2')?.textContent || null;
   press('Escape'); await wait(300);
-  document.getElementById('tp-michigancar').click(); await wait(2500);
-  press('KeyF'); await wait(2000);
-  out.radio = document.getElementById('radio-station')?.textContent || null;
+  // (parked cars are made as the camera reaches them: give the stall's a moment, and try again if it wasn't there yet)
+  document.getElementById('tp-michigancar').click(); await wait(4000);
+  for (let tries = 0; tries < 3; tries++) {
+    press('KeyF'); await wait(2000);
+    out.radio = document.getElementById('radio-station')?.textContent || null;
+    if (out.radio === 'Hail to the Victors') break;
+    press('KeyF'); await wait(1500);
+    document.getElementById('tp-michigancar').click(); await wait(4000);
+  }
   press('KeyF'); await wait(1500);
   document.getElementById('tp-airport')?.click(); await wait(2000);
   press('KeyK'); await wait(400);
