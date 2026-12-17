@@ -48,6 +48,7 @@ import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { InventorySystem } from './inventory.js';
+import { NpcItemRequests } from './npc-item-requests.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
 import { LightingSystem, sunTimes } from './lighting.js';
 import { createKnockdowns } from './knockdowns.js';
@@ -1025,6 +1026,7 @@ async function initApp() {
   allColliders.forEach((c, i) => { c._at = i; });
   const controllerManager = new ThirdPersonControllerManager(scene, allColliders);
   let inventorySystem = null;
+  let npcRequestSystem = null;
   colliderManagers.push(controllerManager);
   controllerManager.knockdowns = knockdowns;
   controllerManager.wireSparks = wireSparks;
@@ -1405,7 +1407,7 @@ async function initApp() {
     log(`[crash] a ${taken.kind} in traffic wrecked at ${Math.round(dvCar * 2.237)} mph`);
   });
   trafficSystem.setPlayerStruckListener?.((vx, vz, speed, type, who = 0) => {
-    if (inventorySystem?.isOpen(who ? 'p2' : 'p1')) return;
+    if (inventorySystem?.isOpen(who ? 'p2' : 'p1') || npcRequestSystem?.isOpen(who ? 'p2' : 'p1')) return;
     const cm = who && split.second ? split.second.cm : controllerManager;
     const at = cm.getActiveEntity().position;
     audioSystem.cue('thud', at, Math.min(1, 0.5 + speed / 20));
@@ -1590,9 +1592,9 @@ async function initApp() {
     },
     onCycleCamera: cycleCamera,
     onGetInOut: getInOrOut,
-    isInventoryOpen: () => inventorySystem?.isOpen('p1'),
+    isInventoryOpen: () => inventorySystem?.isOpen('p1') || npcRequestSystem?.isOpen('p1'),
     onToggleInventory: () => inventorySystem?.toggle('p1'),
-    onInventoryInput: (action) => inventorySystem?.gamepad('p1', action),
+    onInventoryInput: (action) => npcRequestSystem?.isOpen('p1') ? npcRequestSystem.gamepad('p1', action) : inventorySystem?.gamepad('p1', action),
     onToggleMap: () => mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
     onCloseMap: () => mapSystem.toggleFullMap(false),
     onMapInput: (input, dt) => mapSystem.gamepad(input, dt),
@@ -1620,6 +1622,7 @@ async function initApp() {
   const split = { on: false, second: null, view: null, offered: false, kept: null, drawn: false };
   inventorySystem = new InventorySystem({
     scene, load, save,
+    isOtherModalOpen: (seat) => npcRequestSystem?.isOpen(seat),
     ground: (x, z) => controllerManager.getGroundHeight(x, z, 'person'),
     water: (x, z, y) => {
       const level = waterLevel(x, z);
@@ -1640,6 +1643,26 @@ async function initApp() {
     }
   });
   dynamicRoots.push(inventorySystem.worldRoot);
+  npcRequestSystem = new NpcItemRequests({
+    scene, inventory: inventorySystem,
+    getController: (seat) => seat === 'p2' ? split.second?.cm : controllerManager,
+    ground: (x, z) => controllerManager.getGroundHeight(x, z, 'person'),
+    water: (x, z, y) => {
+      const level = waterLevel(x, z);
+      return level != null && (riverDepth(x, z) > 0.08 || level > y + 0.05);
+    },
+    road: (x, z) => speedLimitAt(x, z) > 0,
+    onOpenChange: (seat, open) => {
+      if (seat === 'p1') {
+        touchControls.reset(); gamepadControls.reset();
+        if (!open) gamepadControls.suppressUntilNeutral = true;
+      } else {
+        split.second?.pad.reset();
+        if (!open && split.second?.pad) split.second.pad.suppressUntilNeutral = true;
+      }
+    }
+  });
+  dynamicRoots.push(npcRequestSystem.worldRoot);
   const swingFoci = [null, null];
   // a swing's chain creaking on its hook at the end of its arc (audio-events.js creak)
   const swingCreak = (at, loud) => audioSystem?.cue('creak', at, loud);
@@ -1717,15 +1740,35 @@ async function initApp() {
     const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
     return c && !c.sit ? -1 : spot;
   }
+  function nearestContextTarget(seat, cm, allowed = true) {
+    const p = cm?.entities?.person;
+    if (!allowed || inventorySystem?.isOpen(seat) || npcRequestSystem?.isOpen(seat) || cm?.activeMode !== 'person' || !p || p.fallen || p.chute || p.onBus || p.sitting || p.swing || p.golf || p.fishing) return null;
+    const pickup = inventorySystem?.closest(seat, cm, p.position);
+    const requester = npcRequestSystem?.nearest(seat, cm, true, p.position);
+    if (!pickup) return requester;
+    if (!requester || pickup.d < requester.d) return { ...pickup, type: 'pickup' };
+    return requester;
+  }
+  function performContextInteraction(seat, cm, allowed = true) {
+    const target = nearestContextTarget(seat, cm, allowed);
+    if (!target) return false;
+    if (target.type === 'npc') return npcRequestSystem.interact(seat, target.definition.id);
+    return inventorySystem.tryPickup(seat, cm, true);
+  }
   function getInNow() {
     const cm = controllerManager, p = cm.entities.person;
+    if (npcRequestSystem?.isOpen('p1')) return '';
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
     if (p.onBus) return 'Get off';
     if (golf.active) return 'Stop golfing';
     if (fishing.active) return 'Stop fishing';
     if (p.swing) return 'Jump off';
-    const item = inventorySystem?.nearbyName('p1', cm, !p.sitting);
-    if (item) return `Pick up ${item}`;
+    const target = nearestContextTarget('p1', cm);
+    if (target?.type === 'npc') return `Talk to ${target.definition.name}`;
+    if (target?.type === 'pickup') {
+      const item = inventorySystem?.nearbyName('p1', cm);
+      if (item) return `Pick up ${item}`;
+    }
     if (!p.sitting && teeToPlay(p) >= 0) return 'Play golf';
     if (!p.sitting && spotToFish(p) >= 0) return 'Fish';
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
@@ -1923,6 +1966,7 @@ async function initApp() {
     const cm = controllerManager;
     inventorySystem?.close('p1');
     inventorySystem?.close('p2');
+    npcRequestSystem?.reset();
     inventorySystem?.reset();
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -2186,12 +2230,13 @@ async function initApp() {
 
   function getInOrOut() {
     if (mapSystem.isFullMapOpen) return;
+    if (npcRequestSystem?.isOpen('p1')) return;
     const cm = controllerManager;
     const was = cm.activeMode;
     cm.traffic = trafficSystem;
     // a bus: on at a stop, where its driver waits for the player, and off at the next one
     const p = cm.entities.person;
-    if (inventorySystem?.tryPickup('p1', cm,
+    if (performContextInteraction('p1', cm,
       !p.fallen && !p.chute && !p.onBus && !p.sitting && !p.swing && !golf.active && !fishing.active)) return;
     // golf: from a tee, a round; while playing, stopped
     if (was === 'person' && golf.active) { golf.quit(); return; }
@@ -2971,6 +3016,7 @@ async function initApp() {
       }
     },
     getItemMarkers: (seat) => inventorySystem?.mapMarkers(seat) || [],
+    getRequestMarkers: (seat) => npcRequestSystem?.mapMarkers(seat) || [],
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
   // the road work on the maps: the middle of each closed block
@@ -3024,7 +3070,7 @@ async function initApp() {
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
-    if (inventorySystem?.isOpen('p1') || isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (inventorySystem?.isOpen('p1') || npcRequestSystem?.isOpen('p1') || isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3443,7 +3489,8 @@ async function initApp() {
   function joinSecondPlayer() {
     if (split.second) return;
     const cm = controllerManager;
-    split.second = createSecondPlayer({ scene, colliders: allColliders, beside: cm, map: mapSystem, kept: split.kept, inventory: inventorySystem,
+    split.second = createSecondPlayer({ scene, colliders: allColliders, beside: cm, map: mapSystem, kept: split.kept, inventory: inventorySystem, npcRequests: npcRequestSystem,
+      onInteract: (seat, player, allowed) => performContextInteraction(seat, player, allowed),
       share: { knockdowns: cm.knockdowns, wireSparks: cm.wireSparks, parkedCars: cm.parkedCars, railways: cm.railways, potholes: cm.potholes, parking: cm.parking,
         playTop: cm.playTop, swings: cm.swings, skatePark: cm.skatePark, bleachers: cm.bleachers, mtbTrails: cm.mtbTrails, bikeRoutes: cm.bikeRoutes, pools: cm.pools, riverScale: cm.riverScale,
         // the humps' jolts and the road work's dirt pile to drive up (its machines are the first player's to take)
@@ -3473,7 +3520,7 @@ async function initApp() {
       joinSecondPlayer();
       split.view ??= createSplitView(renderer, { samples: QUALITY.antialias ? 4 : 0 });
       split.view.grade.applyPreset(lightingSystem.lookId, lightingSystem.lookBlend);
-    } else inventorySystem?.close('p2');
+    } else { inventorySystem?.close('p2'); npcRequestSystem?.close('p2'); }
     fitCameras();
     // each half draws everything again: no sun shadows while there are two (soft shade on the ground instead)
     renderer.shadowMap.enabled = QUALITY.shadows && !on;
@@ -3529,8 +3576,8 @@ async function initApp() {
     for (const it of knockdowns.flying) {
       const fl = it.fly;
       if (fl.vx * fl.vx + fl.vz * fl.vz < 6 || !trafficSystem.knockBy) continue;
-      const protectedPlayer = inventorySystem?.isOpen('p1') && Math.hypot(fl.x - controllerManager.entities.person.position.x, fl.z - controllerManager.entities.person.position.z) < 1.5;
-      const protectedPlayer2 = inventorySystem?.isOpen('p2') && split.second && Math.hypot(fl.x - split.second.cm.entities.person.position.x, fl.z - split.second.cm.entities.person.position.z) < 1.5;
+      const protectedPlayer = (inventorySystem?.isOpen('p1') || npcRequestSystem?.isOpen('p1')) && Math.hypot(fl.x - controllerManager.entities.person.position.x, fl.z - controllerManager.entities.person.position.z) < 1.5;
+      const protectedPlayer2 = (inventorySystem?.isOpen('p2') || npcRequestSystem?.isOpen('p2')) && split.second && Math.hypot(fl.x - split.second.cm.entities.person.position.x, fl.z - split.second.cm.entities.person.position.z) < 1.5;
       if (protectedPlayer || protectedPlayer2) continue;
       if (trafficSystem.knockBy(fl.x, fl.y, fl.z, 0.85, fl.vx, fl.vz)) {
         fl.vx *= 0.45; fl.vz *= 0.45;
@@ -3543,7 +3590,7 @@ async function initApp() {
     skidEffects.update(dt, controllerManager.entities.car, controllerManager.activeMode === 'car', cameraSystem.camera);
 
     // Update 3rd-person controllers, camera, signals, traffic & vehicle collisions, building LODs, and dynamic shadow focus
-    if (!mapSystem.isFullMapOpen && !inventorySystem?.isOpen('p1')) championPad(f.pads[0]);
+    if (!mapSystem.isFullMapOpen && !inventorySystem?.isOpen('p1') && !npcRequestSystem?.isOpen('p1')) championPad(f.pads[0]);
     gamepadControls.supply(f.pads[0]);
     gamepadControls.update(dt);
     golf.update(dt);
@@ -3554,8 +3601,8 @@ async function initApp() {
       swingFoci[1] = split.drawn ? split.second?.cm.entities.person.position : null;
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
-    if (!inventorySystem?.isOpen('p1')) controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
-    else inventorySystem.enforceProtection('p1');
+    if (!inventorySystem?.isOpen('p1') && !npcRequestSystem?.isOpen('p1')) controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    else { inventorySystem.enforceProtection('p1'); npcRequestSystem.enforceProtection('p1'); }
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
@@ -3610,8 +3657,8 @@ async function initApp() {
       gamepadControls.viewIsSplit = two;
       if (two && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
       if (two && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
-      const firstCanToggleSplit = !inventorySystem?.isOpen('p1') && Boolean(f.pads[0].pressed & BUTTON.VIEW);
-      const secondCanToggleSplit = !inventorySystem?.isOpen('p2') && Boolean(f.pads[1].pressed & BUTTON.VIEW);
+      const firstCanToggleSplit = !inventorySystem?.isOpen('p1') && !npcRequestSystem?.isOpen('p1') && Boolean(f.pads[0].pressed & BUTTON.VIEW);
+      const secondCanToggleSplit = !inventorySystem?.isOpen('p2') && !npcRequestSystem?.isOpen('p2') && Boolean(f.pads[1].pressed & BUTTON.VIEW);
       if (two && (firstCanToggleSplit || secondCanToggleSplit)) {
         split.on = !split.on;
         if (!split.on) splitNotice('One view');
@@ -3800,8 +3847,14 @@ async function initApp() {
       }
     }
     // Traffic collisions can move the player after controller updates; the inventory panel protects its player too.
-    inventorySystem?.updateSeat('p1', controllerManager, dt, !golf.active && !fishing.active);
-    if (split.drawn) inventorySystem?.updateSeat('p2', split.second.cm, dt);
+    const p1Target = nearestContextTarget('p1', controllerManager, !golf.active && !fishing.active);
+    inventorySystem?.updateSeat('p1', controllerManager, dt, !golf.active && !fishing.active, p1Target?.type === 'pickup');
+    npcRequestSystem?.updateSeat('p1', controllerManager, p1Target);
+    if (split.drawn) {
+      const p2Target = nearestContextTarget('p2', split.second.cm);
+      inventorySystem?.updateSeat('p2', split.second.cm, dt, true, p2Target?.type === 'pickup');
+      npcRequestSystem?.updateSeat('p2', split.second.cm, p2Target);
+    }
     // Finalize moving hierarchies after the player's view and held-item transforms are current.
     for (const root of dynamicRoots) root.updateMatrixWorld();
     mark('culling');

@@ -16,7 +16,7 @@ const P2_CAR = { kind: 'sports', hex: 0x00274c, style: 0, nos: true };
 
 // The second player, built when split screen first starts: each of their ways of getting around beside the first
 // player's, or where a kept split screen had them. `share` is what the city gives a player's controls to run into.
-function createSecondPlayer({ scene, colliders, share, beside, map = null, kept = null, inventory = null }) {
+function createSecondPlayer({ scene, colliders, share, beside, map = null, kept = null, inventory = null, npcRequests = null, onInteract = null }) {
   const cm = new ThirdPersonControllerManager(scene, colliders);
   Object.assign(cm, share);
   // the keyboard and the touch screen are the first player's: this one hears only its own controller
@@ -84,8 +84,9 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
     cs.resetForTeleport();
   }
   function getInOrOut() {
+    if (npcRequests?.isOpen('p2')) return;
     const p = cm.entities.person;
-    if (inventory?.tryPickup('p2', cm, !p.fallen && !p.chute && !p.onBus && !p.sitting && !p.swing)) return;
+    if (onInteract?.('p2', cm, !p.fallen && !p.chute && !p.onBus && !p.sitting && !p.swing)) return;
     if (cm.activeMode === 'person' && p.sitting) { cm.standUp(); return; }
     if (cm.activeMode === 'person' && p.swing) { cm.leaveSwing(); return; }
     const choice = cm.enterOrExit();
@@ -102,9 +103,9 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
     onCycleMode: (step) => travelBy(MODES[(MODES.indexOf(cm.activeMode) + step + MODES.length) % MODES.length]),
     onCycleCamera: () => stepCamera(1),
     onGetInOut: getInOrOut,
-    isInventoryOpen: () => inventory?.isOpen('p2'),
+    isInventoryOpen: () => inventory?.isOpen('p2') || npcRequests?.isOpen('p2'),
     onToggleInventory: () => inventory?.toggle('p2'),
-    onInventoryInput: (action) => inventory?.gamepad('p2', action)
+    onInventoryInput: (action) => npcRequests?.isOpen('p2') ? npcRequests.gamepad('p2', action) : inventory?.gamepad('p2', action)
   });
 
   // The second player's speedometer, in the right half's corner: what they're in, and how fast
@@ -198,8 +199,8 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
       pad.setEnabled(enabled);
       pad.supply(input);
       pad.update(dt);
-      if (!inventory?.isOpen('p2')) cm.update(dt, elapsed, cs.initialized ? cs.currentPos : null);
-      else inventory.enforceProtection('p2');
+      if (!inventory?.isOpen('p2') && !npcRequests?.isOpen('p2')) cm.update(dt, elapsed, cs.initialized ? cs.currentPos : null);
+      else { inventory?.enforceProtection('p2'); npcRequests?.enforceProtection('p2'); }
       cs.update(dt, elapsed);
     },
     // the speedometer, every frame; `top` is the first player's speed meter's full scale for this mode

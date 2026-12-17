@@ -1,5 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { InventorySystem, INVENTORY_ITEMS, INVENTORY_PICKUPS } from '../js/inventory.js';
+import { NpcItemRequests, NPC_REQUESTS } from '../js/npc-item-requests.js';
+import { REAL_BUILDINGS } from '../js/building-geodata.js';
+import { polygonBoxOverlaps } from '../js/building-collision.js';
+import { speedLimitAt } from '../js/speed-limits.js';
 
 const status = document.getElementById('status');
 const results = document.getElementById('results');
@@ -54,6 +58,24 @@ function createFixture(saved = null, includeP2 = true) {
   };
 }
 
+function createRequestFixture(saved = null, includeP2 = true) {
+  const fixture = createFixture(saved, includeP2);
+  for (const cm of [fixture.p1, fixture.p2]) cm.clearSpot = (x, z, radius = 0.4) => !overlapsBuilding(x, z, radius);
+  const requests = new NpcItemRequests({
+    scene: fixture.scene,
+    inventory: fixture.inventory,
+    getController: (seat) => seat === 'p2' ? (includeP2 ? fixture.p2 : null) : fixture.p1,
+    ground: () => 0,
+    water: () => false,
+    road: (x, z) => speedLimitAt(x, z) > 0,
+    onOpenChange: (seat, open) => fixture.openChanges.push({ seat, open, source: 'request' })
+  });
+  const disposeInventory = fixture.dispose;
+  fixture.requests = requests;
+  fixture.dispose = () => { requests.dispose(); disposeInventory(); };
+  return fixture;
+}
+
 function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -64,6 +86,14 @@ function equal(actual, expected, message) {
 
 function near(actual, expected, message, epsilon = 1e-5) {
   if (Math.abs(actual - expected) > epsilon) throw new Error(`${message}: expected ${expected}, got ${actual}`);
+}
+
+function overlapsBuilding(x, z, radius = 0.4) {
+  return REAL_BUILDINGS.some((building) =>
+    x >= building.minX - radius && x <= building.maxX + radius &&
+    z >= building.minZ - radius && z <= building.maxZ + radius &&
+    building.polygons.some((polygon) => polygonBoxOverlaps(polygon, x, z, radius, radius))
+  );
 }
 
 function pickupAt(fixture, seat, source = firstSource) {
@@ -77,10 +107,10 @@ function pickupAt(fixture, seat, source = firstSource) {
   return { id, mesh, picked };
 }
 
-function run(name, body) {
+function run(name, body, withRequests = false) {
   let fixture;
   try {
-    fixture = createFixture();
+    fixture = withRequests ? createRequestFixture() : createFixture();
     body(fixture);
     checks.push({ name, passed: true });
   } catch (error) {
@@ -123,6 +153,239 @@ run('each authored item has a physical model, halo and label', ({ inventory }) =
   }
   assert(INVENTORY_ITEMS.flyer && INVENTORY_ITEMS.produce && INVENTORY_ITEMS.brochure, 'all item definitions exist');
 });
+
+run('all authored pickups and their physical models are outside buildings and streets', ({ inventory }) => {
+  for (const source of INVENTORY_PICKUPS) {
+    const mesh = inventory.meshes.get(`pickup:${source.id}:p1`);
+    assert(mesh, `${source.id} resolves to an outdoor pickup`);
+    assert(!overlapsBuilding(mesh.position.x, mesh.position.z), `${source.id} base is clear of building footprints`);
+    equal(speedLimitAt(mesh.position.x, mesh.position.z), 0, `${source.id} is off the roadway`);
+    const yaw = mesh.rotation.y;
+    const modelX = mesh.position.x + Math.cos(yaw) * 0.56;
+    const modelZ = mesh.position.z - Math.sin(yaw) * 0.56;
+    assert(!overlapsBuilding(modelX, modelZ), `${source.id} physical model clears adjacent walls`);
+    equal(speedLimitAt(modelX, modelZ), 0, `${source.id} physical model stays off the roadway`);
+  }
+});
+
+run('exactly three stationary request givers have labeled, reachable map markers', ({ requests, scene }) => {
+  equal(NPC_REQUESTS.length, 3, 'request giver count');
+  equal(requests.models.size, 3, 'all three requester models are created');
+  for (const requester of NPC_REQUESTS) {
+    const model = requests.models.get(requester.id);
+    const location = requests.positions.get(requester.id);
+    assert(model && model.parent === requests.worldRoot && requests.worldRoot.parent === scene, `${requester.name} remains in the world`);
+    assert(location, `${requester.name} has a fixed location`);
+    assert(!overlapsBuilding(location.x, location.z, 0.38), `${requester.name} stands outside buildings`);
+    equal(speedLimitAt(location.x, location.z), 0, `${requester.name} stands off the roadway`);
+    const p1Marker = requests.mapMarkers('p1').find((marker) => marker.id === requester.id);
+    const p2Marker = requests.mapMarkers('p2').find((marker) => marker.id === requester.id);
+    assert(p1Marker && p2Marker, `${requester.name} is marked for both players`);
+    assert(p1Marker.label.includes(requester.name) && p1Marker.label.includes(p1Marker.itemName), `${requester.name} marker names the requester and item`);
+    equal(p1Marker.completed, false, `${requester.name} starts incomplete for P1`);
+    equal(p2Marker.completed, false, `${requester.name} starts incomplete for P2`);
+  }
+  const locations = [...requests.positions.values()];
+  for (let i = 0; i < locations.length; i++) for (let j = i + 1; j < locations.length; j++) {
+    assert(Math.hypot(locations[i].x - locations[j].x, locations[i].z - locations[j].z) >= 35, 'request givers occupy different locations');
+  }
+}, true);
+
+run('giving a requested item respawns it at its authored pickup and leaves the NPC in place', (fixture) => {
+  const { inventory, p1, requests } = fixture;
+  const requester = NPC_REQUESTS[0];
+  const source = INVENTORY_PICKUPS.find((pickup) => pickup.id === requester.anchorPickup);
+  const id = `${source.id}:p1`;
+  const pickupMesh = inventory.meshes.get(`pickup:${id}`);
+  const originalPosition = pickupMesh.position.clone();
+  const locationBefore = requests.positions.get(requester.id);
+  const { picked } = pickupAt(fixture, 'p1', source.id);
+  assert(picked, 'requested item is collected');
+  inventory.toggleHeld('p1');
+  assert(requests.interact('p1', requester.id), 'the player can talk to the requester');
+  assert(!requests.panels.p1._give.disabled, 'Give is enabled when the requested item is carried');
+  requests.panels.p1._give.click();
+
+  equal(inventory.state.players.p1.items.length, 0, 'given item leaves inventory');
+  equal(inventory.state.players.p1.held, null, 'given held item is stowed');
+  equal(inventory.state.instances[id].place, 'pickup', 'same instance returns to pickup state');
+  equal(inventory.state.instances[id].seat, 'p1', 'respawn retains the original pickup seat');
+  assert(!('owner' in inventory.state.instances[id]), 'respawn is no longer owned by a player');
+  equal(inventory.state.requests.p1[requester.id], true, 'request is completed for P1');
+  equal(inventory.state.requests.p2[requester.id], false, 'request remains available for P2');
+  const respawnedMarker = inventory.mapMarkers('p1').find((marker) => marker.id === id);
+  assert(respawnedMarker, 'respawned item returns to P1 map');
+  near(respawnedMarker.x, originalPosition.x, 'respawned item returns to original x');
+  near(respawnedMarker.z, originalPosition.z, 'respawned item returns to original z');
+  inventory.syncPickupMeshVisibility('p1');
+  assert(pickupMesh.visible, 'respawned physical item is visible');
+
+  assert(requests.models.get(requester.id).parent === requests.worldRoot, 'NPC stays at the location');
+  near(requests.positions.get(requester.id).x, locationBefore.x, 'NPC x remains fixed');
+  near(requests.positions.get(requester.id).z, locationBefore.z, 'NPC z remains fixed');
+  assert(requests.panels.p1._copy.textContent.includes(requester.thanks), 'NPC thanks the player');
+  assert(requests.panels.p1._status.textContent.includes('original pickup spot'), 'dialog explains the respawn');
+  equal(requests.mapMarkers('p1').find((marker) => marker.id === requester.id).completed, true, 'P1 map shows request complete');
+  equal(requests.mapMarkers('p2').find((marker) => marker.id === requester.id).completed, false, 'P2 map keeps request active');
+  requests.close('p1');
+
+  p1.entities.person.position.copy(pickupMesh.position);
+  assert(inventory.tryPickup('p1', p1), 'respawned item can be collected again');
+  assert(!inventory.giveToNpc('p1', requester.itemType, requester.id), 'completed request cannot consume the item again');
+  assert(inventory.state.players.p1.items.includes(id), 'item remains carried after repeat handoff is rejected');
+}, true);
+
+run('completed request and respawned item survive reload, and the NPC still thanks the player', (fixture) => {
+  const { inventory, requests } = fixture;
+  const requester = NPC_REQUESTS[1];
+  const source = INVENTORY_PICKUPS.find((pickup) => pickup.id === requester.anchorPickup);
+  const id = `${source.id}:p1`;
+  pickupAt(fixture, 'p1', source.id);
+  assert(inventory.giveToNpc('p1', requester.itemType, requester.id), 'delivery succeeds');
+  const reloaded = createRequestFixture(fixture.saved);
+  try {
+    equal(reloaded.inventory.state.requests.p1[requester.id], true, 'completed status is restored');
+    equal(reloaded.inventory.state.instances[id].place, 'pickup', 'respawned instance is restored at source');
+    assert(reloaded.inventory.mapMarkers('p1').some((marker) => marker.id === id), 'respawned item remains on map');
+    const marker = reloaded.requests.mapMarkers('p1').find((item) => item.id === requester.id);
+    assert(marker?.completed && marker.label.includes('Done'), 'completed NPC marker is restored');
+    assert(reloaded.requests.interact('p1', requester.id), 'completed NPC remains available to talk to');
+    assert(reloaded.requests.panels.p1._copy.textContent.includes(requester.thanks), 'completed NPC repeats the thank-you');
+    assert(reloaded.requests.panels.p1._give.hidden, 'completed NPC cannot accept a second delivery');
+  } finally {
+    reloaded.dispose();
+  }
+}, true);
+
+run('older saved deliveries migrate back to their original pickup locations', (fixture) => {
+  const requester = NPC_REQUESTS[0];
+  const source = INVENTORY_PICKUPS.find((pickup) => pickup.id === requester.anchorPickup);
+  const id = `${source.id}:p1`;
+  const oldSave = fixture.saved;
+  oldSave.instances[id] = { ...oldSave.instances[id], place: 'given', owner: 'p1', recipient: requester.id };
+  oldSave.requests.p1[requester.id] = true;
+  const restored = createRequestFixture(oldSave);
+  try {
+    equal(restored.inventory.state.requests.p1[requester.id], true, 'old completion state is retained');
+    equal(restored.inventory.state.instances[id].place, 'pickup', 'old given item returns to its source');
+    assert(restored.inventory.mapMarkers('p1').some((marker) => marker.id === id), 'migrated pickup is marked on map');
+  } finally {
+    restored.dispose();
+  }
+}, true);
+
+run('request dialogue explains missing items and closing never changes inventory', (fixture) => {
+  const { inventory, requests } = fixture;
+  const requester = NPC_REQUESTS[2];
+  const before = JSON.stringify(inventory.state);
+  assert(requests.interact('p1', requester.id), 'requester dialogue opens');
+  assert(requests.panels.p1._copy.textContent.includes(INVENTORY_ITEMS[requester.itemType].name), 'dialogue names the requested item');
+  assert(requests.panels.p1._status.textContent.includes('need'), 'dialogue explains the player does not have it');
+  assert(requests.panels.p1._give.disabled, 'Give is unavailable without the requested item');
+  requests.close('p1');
+  equal(JSON.stringify(inventory.state), before, 'closing without giving leaves all inventory and mission data untouched');
+}, true);
+
+run('a requester rejects a different item type without changing either state', (fixture) => {
+  const { inventory, requests } = fixture;
+  const requester = NPC_REQUESTS.find((entry) => entry.itemType === 'flyer');
+  const otherItem = INVENTORY_PICKUPS.find((entry) => entry.type !== requester.itemType);
+  const { id, picked } = pickupAt(fixture, 'p1', otherItem.id);
+  assert(picked, 'player collects an item of another type');
+  assert(requests.interact('p1', requester.id), 'dialogue opens for a different request');
+  assert(requests.panels.p1._give.disabled, 'Give stays disabled for a mismatched item');
+  assert(!inventory.giveToNpc('p1', otherItem.type, requester.id), 'inventory rejects a mismatched handoff');
+  equal(inventory.state.instances[id].place, 'inventory', 'mismatched item remains carried');
+  equal(inventory.state.requests.p1[requester.id], false, 'mismatched handoff does not complete the request');
+  requests.close('p1');
+}, true);
+
+run('both players can independently give their separate copy to the same requester', (fixture) => {
+  const { inventory, requests } = fixture;
+  const requester = NPC_REQUESTS.find((entry) => entry.itemType === 'brochure');
+  const source = INVENTORY_PICKUPS.find((entry) => entry.id === requester.anchorPickup);
+  const p1 = pickupAt(fixture, 'p1', source.id);
+  const p2 = pickupAt(fixture, 'p2', source.id);
+  assert(p1.picked && p2.picked, 'each player collects their own copy');
+  for (const seat of ['p1', 'p2']) {
+    assert(requests.interact(seat, requester.id), `${seat} opens the request`);
+    assert(!requests.panels[seat]._give.disabled, `${seat} can give their matching item`);
+    requests.panels[seat]._give.click();
+    equal(inventory.state.requests[seat][requester.id], true, `${seat} completes their request`);
+    equal(inventory.state.instances[seat === 'p1' ? p1.id : p2.id].place, 'pickup', `${seat} copy returns to its source`);
+    requests.close(seat);
+  }
+  equal(inventory.state.requests.p1[requester.id], true, 'P1 completion persists independently');
+  equal(inventory.state.requests.p2[requester.id], true, 'P2 completion persists independently');
+  equal(inventory.state.players.p1.items.length, 0, 'P1 item is consumed only from P1 inventory');
+  equal(inventory.state.players.p2.items.length, 0, 'P2 item is consumed only from P2 inventory');
+}, true);
+
+run('NPC interaction is limited to nearby eligible on-foot players', (fixture) => {
+  const { p1, requests } = fixture;
+  const requester = NPC_REQUESTS[0];
+  const spot = requests.positions.get(requester.id);
+  p1.entities.person.position.set(spot.x, spot.y, spot.z);
+  assert(requests.nearest('p1', p1)?.definition.id === requester.id, 'nearest requester is available in range');
+  assert(!requests.nearest('p1', p1, false), 'disabled interaction yields no target');
+  p1.activeMode = 'car';
+  assert(!requests.nearest('p1', p1), 'vehicle mode yields no requester');
+  p1.activeMode = 'person';
+  p1.entities.person.onBus = true;
+  assert(!requests.nearest('p1', p1), 'bus travel yields no requester');
+  p1.entities.person.onBus = false;
+  p1.entities.person.position.set(spot.x + 20, spot.y, spot.z);
+  assert(!requests.nearest('p1', p1), 'requester cannot be targeted outside interaction range');
+}, true);
+
+run('opening an NPC dialogue pauses only that player and keeps both request views independent', (fixture) => {
+  const { p1, p2, inventory, requests, openChanges } = fixture;
+  const requester = NPC_REQUESTS[1];
+  p1.entities.person.position.set(21, 0, 31);
+  p1.entities.person.heading = 0.4;
+  assert(requests.interact('p1', requester.id), 'P1 opens a conversation');
+  p1.entities.person.position.set(90, 0, 90);
+  p1.entities.person.heading = 2;
+  requests.enforceProtection('p1');
+  near(p1.entities.person.position.x, 21, 'P1 remains paused at their opening position');
+  near(p1.entities.person.heading, 0.4, 'P1 heading is held while dialogue is open');
+  p2.entities.person.position.set(900, 0, 901);
+  requests.enforceProtection('p2');
+  near(p2.entities.person.position.x, 900, 'P2 can continue moving');
+  assert(requests.panels.p1.hidden === false && requests.panels.p2.hidden, 'dialogue appears only in P1 interface');
+  equal(openChanges.at(-1).seat, 'p1', 'open notification identifies P1');
+  equal(inventory.state.requests.p1[requester.id], false, 'opening dialogue does not complete P1 request');
+  equal(inventory.state.requests.p2[requester.id], false, 'opening dialogue does not change P2 request');
+  requests.close('p1');
+}, true);
+
+run('reset restores all NPC requests and delivered items', (fixture) => {
+  const { inventory, requests } = fixture;
+  const requester = NPC_REQUESTS[0];
+  const source = INVENTORY_PICKUPS.find((entry) => entry.id === requester.anchorPickup);
+  pickupAt(fixture, 'p1', source.id);
+  assert(inventory.giveToNpc('p1', requester.itemType, requester.id), 'player completes a request');
+  inventory.reset();
+  for (const request of NPC_REQUESTS) {
+    equal(inventory.state.requests.p1[request.id], false, `${request.id} resets for P1`);
+    equal(inventory.state.requests.p2[request.id], false, `${request.id} resets for P2`);
+  }
+  for (const seat of ['p1', 'p2']) {
+    const id = `${source.id}:${seat}`;
+    equal(inventory.state.instances[id].place, 'pickup', `${seat} pickup is available again`);
+  }
+  assert(requests.mapMarkers('p1').some((marker) => marker.id === requester.id && !marker.completed), 'reset request marker is active');
+}, true);
+
+run('stationary requester matrices update under the dynamic world root', (fixture) => {
+  const { requests } = fixture;
+  const model = requests.models.get(NPC_REQUESTS[0].id);
+  const location = requests.positions.get(NPC_REQUESTS[0].id);
+  model.position.x += 2;
+  requests.worldRoot.updateMatrixWorld(true);
+  near(model.matrixWorld.elements[12], location.x + 2, 'requester world x updates');
+  near(model.matrixWorld.elements[14], location.z, 'requester world z updates');
+}, true);
 
 run('viewer visibility and map markers follow seat ownership', (fixture) => {
   const { inventory } = fixture;

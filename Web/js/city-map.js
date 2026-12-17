@@ -518,6 +518,34 @@ function drawItemLabel(ctx, x, y, type, dropped = false) {
   ctx.restore();
 }
 
+function drawRequestMarker(ctx, x, y, r = 6, completed = false) {
+  ctx.save();
+  ctx.fillStyle = MAP.halo;
+  ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = completed ? '#67d6a1' : '#f3c84b';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#17212b';
+  ctx.beginPath(); ctx.arc(x, y - r * 0.3, r * 0.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x - r * 0.34, y - r * 0.02, r * 0.68, r * 0.52, r * 0.24); ctx.fill();
+  ctx.restore();
+}
+
+function drawRequestLabel(ctx, x, y, marker) {
+  ctx.save();
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const text = marker.label;
+  const width = Math.min(235, ctx.measureText(text).width + 12);
+  const left = x + 10, top = y - 10;
+  ctx.fillStyle = 'rgba(9, 15, 21, 0.92)';
+  ctx.strokeStyle = marker.completed ? '#67d6a1' : '#f3c84b';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(left, top - 8, width, 18, 5); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = marker.completed ? '#9af0c3' : '#fff2bf';
+  ctx.fillText(text, left + 6, top + 1, width - 12);
+  ctx.restore();
+}
+
 function drawWorkSign(ctx, x, y, r) {
   ctx.beginPath();
   ctx.moveTo(x, y - r - 1.5); ctx.lineTo(x + r + 1.5, y); ctx.lineTo(x, y + r + 1.5); ctx.lineTo(x - r - 1.5, y); ctx.closePath();
@@ -756,7 +784,7 @@ class CityMapSystem {
   // Lamp: the game's code ran again and this map goes with that run (main.js).
   release() { systems.delete(this); }
 
-  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle, getItemMarkers }) {
+  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle, getItemMarkers, getRequestMarkers }) {
     systems.add(this);
     this.controllerManager = controllerManager;
     this.cameraSystem = cameraSystem;
@@ -765,6 +793,7 @@ class CityMapSystem {
     this.onTeleport = onTeleport;
     this.onToggle = onToggle;
     this.getItemMarkers = getItemMarkers;
+    this.getRequestMarkers = getRequestMarkers;
 
     this.miniCanvas = document.getElementById('minimap-canvas');
     this.miniCtx = this.miniCanvas ? this.miniCanvas.getContext('2d') : null;
@@ -1776,6 +1805,10 @@ class CityMapSystem {
       const ix = toX(item.x), iy = toY(item.z);
       if (Math.abs(ix) < w * 0.48 && Math.abs(iy) < h * 0.48) drawItemMarker(ctx, ix, iy, 7, item.type, item.dropped);
     }
+    for (const marker of this.getRequestMarkers?.(r.seat || 'p1') || []) {
+      const x = toX(marker.x), y = toY(marker.z);
+      if (Math.abs(x) < w * 0.48 && Math.abs(y) < h * 0.48) drawRequestMarker(ctx, x, y, 5, marker.completed);
+    }
 
     // Road work: an orange diamond at each closed block (road-work.js; set by main.js)
     for (const site of this.workSites || []) {
@@ -1924,6 +1957,13 @@ class CityMapSystem {
         const radius = v.s < DOTS_UNDER ? 5.5 : 7.2 * iconScale(v.s);
         drawItemMarker(ctx, ix, iy, radius, item.type, item.dropped);
         if (v.s >= 0.16) drawItemLabel(ctx, ix, iy, item.type, item.dropped);
+      }
+    }
+    for (const marker of this.getRequestMarkers?.('p1') || []) {
+      const x = toX(marker.x), y = toY(marker.z);
+      if (Math.abs(x) < v.w * 0.5 && Math.abs(y) < v.h * 0.5) {
+        drawRequestMarker(ctx, x, y, v.s < DOTS_UNDER ? 5.5 : 7.2 * iconScale(v.s), marker.completed);
+        drawRequestLabel(ctx, x, y, marker);
       }
     }
 

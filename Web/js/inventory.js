@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { NPC_REQUESTS } from './npc-request-data.js';
 
 const CAPACITY = 8;
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
 
 const ITEMS = {
   flyer: { name: 'Campus event flyer', description: 'A folded blue flyer from around campus.', icon: '📄', color: 0x4d83bd },
@@ -13,11 +14,11 @@ const ITEMS = {
 // game's x/z map; y is sampled from the walkable ground when the inventory is created.
 const PICKUPS = [
   { id: 'campus-flyer-01', type: 'flyer', x: 830, z: 305 },
-  { id: 'diag-apple-test-01', type: 'produce', x: 845, z: 242, fixed: true },
-  { id: 'umma-apple-01', type: 'produce', x: 750, z: 448 },
-  { id: 'union-brochure-01', type: 'brochure', x: 562, z: 498 },
-  { id: 'market-apple-01', type: 'produce', x: 174, z: -472 },
-  { id: 'kerrytown-flyer-01', type: 'flyer', x: 105, z: -545 },
+  { id: 'diag-apple-test-01', type: 'produce', x: 845, z: 242 },
+  { id: 'umma-apple-01', type: 'produce', x: 750, z: 437 },
+  { id: 'union-brochure-01', type: 'brochure', x: 648, z: 470 },
+  { id: 'market-apple-01', type: 'produce', x: 174, z: -467 },
+  { id: 'kerrytown-flyer-01', type: 'flyer', x: 95, z: -545 },
   { id: 'west-park-brochure-01', type: 'brochure', x: -650, z: -390 },
   { id: 'fuller-flyer-01', type: 'flyer', x: 1650, z: -995 },
   { id: 'gallup-brochure-01', type: 'brochure', x: 3912, z: 520 },
@@ -211,12 +212,13 @@ function initialState() {
       instances[id] = { type: pickup.type, source: pickup.id, place: 'pickup', seat };
     }
   }
-  return { version: SAVE_VERSION, players: { p1: newPlayer(), p2: newPlayer() }, instances };
+  return { version: SAVE_VERSION, players: { p1: newPlayer(), p2: newPlayer() }, instances,
+    requests: { p1: Object.fromEntries(NPC_REQUESTS.map(({ id }) => [id, false])), p2: Object.fromEntries(NPC_REQUESTS.map(({ id }) => [id, false])) } };
 }
 
 function normalize(saved) {
   const state = initialState();
-  if (!saved || saved.version !== SAVE_VERSION || !saved.instances || typeof saved.instances !== 'object') return state;
+  if (!saved || ![1, SAVE_VERSION].includes(saved.version) || !saved.instances || typeof saved.instances !== 'object') return state;
   for (const [id, base] of Object.entries(state.instances)) {
     const incoming = saved.instances[id];
     if (!incoming || incoming.type !== base.type) continue;
@@ -238,6 +240,13 @@ function normalize(saved) {
     state.players[seat].items = unique;
     state.players[seat].held = unique.includes(source.held) ? source.held : null;
   }
+  if (saved.version >= 2 && saved.requests && typeof saved.requests === 'object') {
+    for (const seat of ['p1', 'p2']) {
+      const source = saved.requests[seat];
+      if (!source || typeof source !== 'object') continue;
+      for (const { id } of NPC_REQUESTS) state.requests[seat][id] = source[id] === true;
+    }
+  }
   // Any inventory instance not claimed by a valid seat list is returned to its authored source.
   for (const [id, instance] of Object.entries(state.instances)) {
     if (instance.place === 'inventory' && !state.players[instance.owner]?.items.includes(id)) {
@@ -248,7 +257,7 @@ function normalize(saved) {
 }
 
 class InventorySystem {
-  constructor({ scene, load, save, ground, water, road, notice, getController, getOtherController, onOpenChange }) {
+  constructor({ scene, load, save, ground, water, road, notice, getController, getOtherController, onOpenChange, isOtherModalOpen }) {
     this.scene = scene;
     // The game disables automatic scene matrix updates after startup. Keep inventory objects under one root so the
     // frame loop can refresh every current and future pickup, dropped item and held item together.
@@ -263,6 +272,7 @@ class InventorySystem {
     this.getController = getController;
     this.getOtherController = getOtherController;
     this.onOpenChange = onOpenChange;
+    this.isOtherModalOpen = isOtherModalOpen;
     this.state = normalize(load('inventory'));
     this.meshes = new Map();
     this.handPosition = new THREE.Vector3();
@@ -288,7 +298,7 @@ class InventorySystem {
     window.addEventListener('keydown', (event) => {
       const target = event.target;
       const typing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
-      if (event.code === 'KeyI' && !typing && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (event.code === 'KeyI' && !this.isOtherModalOpen?.('p1') && !typing && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault(); event.stopImmediatePropagation(); this.toggle('p1'); return;
       }
       if (!this.isOpen('p1')) return;
@@ -401,6 +411,10 @@ class InventorySystem {
   createMeshes() {
     for (const pickup of PICKUPS) {
       const spot = this.resolvePickupSpot(pickup);
+      if (!spot) {
+        console.warn(`[inventory] No clear outdoor pickup spot found for ${pickup.id}`);
+        continue;
+      }
       pickup.x = spot.x; pickup.z = spot.z; pickup.y = spot.y;
       for (const seat of ['p1', 'p2']) {
         const id = `${pickup.id}:${seat}`;
@@ -436,15 +450,19 @@ class InventorySystem {
 
   resolvePickupSpot(pickup) {
     const cm = this.getController('p1');
-    if (pickup.fixed) {
-      const y = cm?.getGroundHeight(pickup.x, pickup.z, 'person') ?? this.ground(pickup.x, pickup.z);
-      return { x: pickup.x, z: pickup.z, y: Number.isFinite(y) ? y : 0 };
-    }
     const candidates = [{ x: pickup.x, z: pickup.z }];
     for (let ring = 1; ring <= 10; ring++) {
       const radius = ring * 0.5;
       for (let step = 0; step < 16; step++) {
         const angle = step * Math.PI / 8;
+        candidates.push({ x: pickup.x + Math.cos(angle) * radius, z: pickup.z + Math.sin(angle) * radius });
+      }
+    }
+    // If an authored coordinate is inside a large building, search beyond the immediate doorway before giving up.
+    // The former fallback returned the original coordinate when the 5 m search failed, leaving pickups inside walls.
+    for (const radius of [7.5, 10, 12.5, 15, 20, 25, 30, 35, 40]) {
+      for (let step = 0; step < 32; step++) {
+        const angle = step * Math.PI / 16;
         candidates.push({ x: pickup.x + Math.cos(angle) * radius, z: pickup.z + Math.sin(angle) * radius });
       }
     }
@@ -456,7 +474,7 @@ class InventorySystem {
       if (Math.abs(cm?.getGroundHeight(point.x, point.z + 0.6, 'person', y) - cm?.getGroundHeight(point.x, point.z - 0.6, 'person', y)) > 0.4) continue;
       return { ...point, y };
     }
-    return { x: pickup.x, z: pickup.z, y: this.ground(pickup.x, pickup.z) || 0 };
+    return null;
   }
 
   persist() {
@@ -647,7 +665,31 @@ class InventorySystem {
     return true;
   }
 
-  updateSeat(seat, cm, dt = 0, allowed = true) {
+  hasItemType(seat, type) {
+    return this.state.players[seat].items.some((id) => this.state.instances[id]?.type === type);
+  }
+
+  giveToNpc(seat, type, recipient) {
+    const player = this.state.players[seat];
+    if (!player || !NPC_REQUESTS.some((request) => request.id === recipient && request.itemType === type) || this.state.requests?.[seat]?.[recipient]) return false;
+    const index = player.items.findIndex((id) => this.state.instances[id]?.type === type);
+    if (index < 0) return false;
+    const [id] = player.items.splice(index, 1);
+    const instance = this.state.instances[id];
+    // Giving the item completes the request, then respawns that same logical pickup at its authored source.
+    // Source and seat identify the original location and which player's pickup copy it is.
+    this.state.instances[id] = { type: instance.type, source: instance.source, place: 'pickup', seat: instance.seat };
+    if (player.held === id) player.held = null;
+    this.state.requests[seat][recipient] = true;
+    this.selected[seat] = Math.min(this.selected[seat], Math.max(0, player.items.length - 1));
+    this.syncDroppedMeshes();
+    this.syncPickupMeshVisibility(seat);
+    this.persist();
+    this.renderPanel(seat);
+    return true;
+  }
+
+  updateSeat(seat, cm, dt = 0, allowed = true, showPickupPrompt = true) {
     if (!cm) return;
     if (seat === 'p1') this.animateWorldItems();
     const player = this.state.players[seat];
@@ -676,7 +718,7 @@ class InventorySystem {
     const active = cm.getActiveEntity();
     const near = this.isOpen(seat) ? null : this.closest(seat, cm, active?.position);
     const prompt = this.prompts[seat];
-    prompt.hidden = !near || (cm.activeMode === 'person' && !canPickup);
+    prompt.hidden = !near || !showPickupPrompt || (cm.activeMode === 'person' && !canPickup);
     if (near && cm.activeMode !== 'person') prompt.textContent = `Get on foot to pick up ${ITEMS[near.instance.type].name}`;
     else if (near) {
       const action = seat === 'p1' && (!document.body.dataset.input || document.body.dataset.input === 'keyboard') ? 'Press F' : 'Interact';
