@@ -7,7 +7,15 @@ function bindPetPicker(popover, { load, save }) {
   const saved = load(SAVE_KEY);
   let equipped = choices.find((button) => button.dataset.pet === saved) ?? null;
 
+  const indicators = document.querySelectorAll('[data-equipped-pet]');
+
   function render() {
+    const name = equipped?.querySelector('.pop-name').textContent;
+    for (const indicator of indicators) {
+      indicator.hidden = !name;
+      indicator.textContent = name ?? '';
+      indicator.closest('button').setAttribute('aria-label', name ? `Pets, ${name} equipped` : 'Pets');
+    }
     for (const button of choices) {
       const selected = button === equipped;
       button.classList.toggle('active', selected);
