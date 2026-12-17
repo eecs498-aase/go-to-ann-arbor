@@ -1829,3 +1829,52 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* Landmark tours (tour-play.js): the tour being played, under the place sign in the GPS route's maize; a click on it
+   brings the tour's route back. It hides with the rest of the HUD in clean view */
+.tour-panel {
+  display: none; margin-top: 12px; padding: 8px 12px 9px; max-width: 340px; cursor: pointer;
+  background: var(--grain), var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--glass-border); border-left: 3px solid var(--taxi); border-radius: 4px 10px 10px 4px;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
+  animation: rise-in 0.4s var(--ease-out) both;
+}
+.tour-panel.show { display: block; }
+.tour-panel:hover { background: var(--grain), var(--glass-strong); }
+.tour-panel-head { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--taxi); }
+.tour-panel-next {
+  margin-top: 3px; font-size: 14px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* A stop reached: its place in the tour, its name and its fact, in the middle under the toolbar; a click puts it away */
+.tour-card {
+  position: fixed; left: 50%; top: calc(max(var(--edge), env(safe-area-inset-top)) + var(--bar-h) + 16px); z-index: 40;
+  width: max-content; max-width: min(480px, calc(100% - 32px)); padding: 14px 20px 16px;
+  text-align: center; color: var(--text); cursor: pointer;
+  background: var(--grain), var(--glass-strong);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid var(--glass-border); border-top: 3px solid var(--taxi); border-radius: 14px;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
+  opacity: 0; pointer-events: none; transform: translate(-50%, -6px);
+  transition: opacity 0.3s ease, transform 0.4s var(--ease-out);
+}
+.tour-card.show { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+.tour-card-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--taxi); }
+.tour-card-title { margin-top: 4px; font-size: 22px; font-weight: 800; line-height: 1.15; }
+.tour-card-fact { margin-top: 8px; font-size: 14px; font-weight: 500; line-height: 1.45; color: var(--text-2); }
+html.mac-window .tour-card { top: calc(58px + var(--bar-h) + 16px); }
+@media (max-width: 520px) {
+  .tour-card { top: calc(max(var(--edge), env(safe-area-inset-top)) + 110px); padding: 12px 16px 14px; }
+  .tour-card-title { font-size: 18px; }
+  .tour-card-fact { font-size: 13px; }
+}
+/* (the phone, slow and Xbox tiers: a solid fill, as their panels have) */
+html.flat-glass .tour-panel, html.flat-glass .tour-card {
+  background: var(--grain), var(--glass-strong);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
