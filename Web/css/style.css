@@ -3211,18 +3211,6 @@ body.touch-enabled .sq-hud kbd, body.touch-enabled .sq-panel kbd { display: none
 #backpack-offer kbd { opacity: .8; font: inherit; }
 #backpack-offer::backdrop { background: #1115; }
 
-#delivery-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 272px;
-  margin: 0 0 10px auto;
-  padding: 9px 12px;
-  font-weight: 600;
-  font-size: 13px;
-  text-align: left;
-}
-#delivery-toggle kbd { background: var(--taxi); color: var(--taxi-ink); padding: 3px 6px; border-radius: 5px; }
 #food-delivery[hidden] { display: none; }
 
 /* The racetrack's lap clock (racetrack.js), top centre while driving it */
@@ -4016,3 +4004,20 @@ body:not(.mission-playing) #hud-quest { display: none !important; }
 .sq-arow.on { border-color: rgba(255, 203, 5, 0.45); background: rgba(255, 203, 5, 0.08); }
 .sq-arow:not(.on) .sq-title { font-size: 13px; }
 .sq-arow .sq-where { margin-top: 3px; }
+
+/* The More lists (student-features): the mode bar's other ways of getting around, the toolbar's less used settings */
+#mode-more-popover .pop-name { display: flex; align-items: center; gap: 8px; }
+#mode-more-popover .pop-name kbd { margin-left: auto; }
+#settings-popover .pop-item { gap: 10px; }
+#settings-popover .pop-item kbd { margin-left: auto; }
+#season-popover .pop-item[data-time] { justify-content: flex-start; gap: 10px; }
+#settings-popover .pop-item { justify-content: flex-start; }
+/* the toolbar's keys are in each button's tooltip and the controls hint, and its menus open where they're pointed */
+body:not([data-input="controller"]) .hud-top-right .tool-btn kbd,
+.hud-top-right .tool-btn .icon-sm { display: none; }
+#delivery-toggle[aria-expanded="true"] { color: var(--taxi); }
+/* (a window under about 1430 wide: the toolbar's three remaining labels go to their tooltips, so it stays one row) */
+@media (max-width: 1430px) {
+  .hud-top-right .tool-label { display: none; }
+  .hud-top-right .tool-btn:not(.icon-only) { gap: 0; padding: 0 10px; }
+}

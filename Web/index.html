@@ -109,6 +109,8 @@
       <symbol id="i-eagle" viewBox="0 0 24 24"><path d="M12 11 8 7 2 5l2 6 5 4 1 3-2 2h8l-2-2 1-3 5-4 2-6-6 2-4 4Zm0 0V8l2-1"/></symbol>
       <symbol id="i-heli" viewBox="0 0 24 24"><path d="M3.5 4h15M11 4v3.2"/><path d="M6 12.2a5 5 0 0 1 5-5h1.6a4.4 4.4 0 0 1 4.4 4.4V15H8.8A2.8 2.8 0 0 1 6 12.2z"/><path d="M17 11h4.2M21.2 8.8v4.4M7 19h10.5M9.5 15v4M15 15v4"/></symbol>
       <symbol id="i-activities" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15.6 8.4l-2.1 5.1-5.1 2.1 2.1-5.1z"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.2"/><path d="M10.5 18.2h3"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></symbol>
       <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8.5h14l-1.2 11.5H6.2z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></symbol>
       <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V3.5M5 4h13.5l-2.6 4.2 2.6 4.3H5"/><path d="M9.5 4v8.5M14 4v8.5M5 8.2h13"/></symbol>
       <symbol id="i-kayak" viewBox="0 0 24 24"><path d="M2.5 15.5c3 1.6 6.2 2.2 9.5 2.2s6.5-.6 9.5-2.2c-3-1.4-6.2-2-9.5-2s-6.5.6-9.5 2z"/><path d="M5 5.5 19 20M4 4.5l2.2.4.4 2.2M20 21l-2.2-.4-.4-2.2"/></symbol>
@@ -341,43 +343,36 @@
         <button id="time-now" class="time-btn active" data-time="now" type="button" title="Now in Ann Arbor">
           <svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg><span class="seg-label">Now</span>
         </button>
-        <button id="time-golden" class="time-btn" data-time="golden" type="button" title="Golden Hour">
-          <svg class="icon" aria-hidden="true"><use href="#i-golden"/></svg><span class="seg-label">Golden Hour</span>
-        </button>
-        <button id="time-midday" class="time-btn" data-time="midday" type="button" title="Sunny Midday">
-          <svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg><span class="seg-label">Midday</span>
-        </button>
-        <button id="time-twilight" class="time-btn" data-time="twilight" type="button" title="Blue Hour">
-          <svg class="icon" aria-hidden="true"><use href="#i-twilight"/></svg><span class="seg-label">Blue Hour</span>
-        </button>
-        <button id="time-midnight" class="time-btn" data-time="midnight" type="button" title="Night 23:00">
-          <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg><span class="seg-label">Night</span>
-        </button>
       </div>
       <span class="toolbar-divider" aria-hidden="true"></span>
-      <button id="btn-season" class="tool-btn" type="button" popovertarget="season-popover" title="Season" aria-label="Season">
-        <svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg><span class="tool-label">Season</span>
-      </button>
-      <button id="btn-character" class="tool-btn" type="button" popovertarget="wardrobe-popover" title="Character: who you play, your look and your clothes [U]">
-        <svg class="icon" aria-hidden="true"><use href="#i-wardrobe"/></svg><span class="tool-label">Character</span><kbd data-key="KeyU">U</kbd>
-      </button>
-      <button id="btn-teleport" class="tool-btn" type="button" popovertarget="teleport-popover" title="Teleport the active player">
-        <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span class="tool-label">Teleport</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      <button id="btn-season" class="tool-btn icon-only" type="button" popovertarget="season-popover" title="Sky: the time of day and the season" aria-label="Sky">
+        <svg class="icon" aria-hidden="true"><use href="#i-golden"/></svg>
       </button>
       <button id="btn-activities" class="tool-btn" type="button" popovertarget="activities-popover" title="Activities: tours, hunts, races and games">
         <svg class="icon" aria-hidden="true"><use href="#i-activities"/></svg><span class="tool-label">Activities</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
       </button>
+      <button id="btn-quests" class="tool-btn" type="button" title="Quests and missions [J]" aria-keyshortcuts="J">
+        <svg class="icon" aria-hidden="true"><use href="#i-notebook"/></svg><span class="tool-label">Quests</span><kbd data-key="KeyJ">J</kbd>
+      </button>
       <button id="btn-diag-inventory" class="tool-btn" type="button" title="Inventory [I]" aria-keyshortcuts="I">
         <svg class="icon" aria-hidden="true"><use href="#i-bag"/></svg><span class="tool-label">Inventory</span><kbd data-key="KeyI">I</kbd>
       </button>
-      <button id="btn-quests" class="tool-btn" type="button" title="Quests and missions [J]" aria-keyshortcuts="J">
-        <svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg><span class="tool-label">Quests</span><kbd data-key="KeyJ">J</kbd>
+      <span class="toolbar-divider" aria-hidden="true"></span>
+      <!-- (student-features: you, your phone, your car and where to go, as icons, so the toolbar stays one row) -->
+      <button id="btn-character" class="tool-btn icon-only" type="button" popovertarget="wardrobe-popover" title="Character: who you play, your look and your clothes [U]" aria-label="Character">
+        <svg class="icon" aria-hidden="true"><use href="#i-wardrobe"/></svg>
       </button>
-      <button id="btn-garage" class="tool-btn" type="button" popovertarget="garage-popover" title="Pick a car from the garage">
-        <svg class="icon" aria-hidden="true"><use href="#i-car"/></svg><span class="tool-label">Garage</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      <button type="button" id="delivery-toggle" class="tool-btn icon-only" aria-controls="food-delivery" aria-expanded="false" title="A2 Eats: delivery orders on your phone [P]" aria-label="A2 Eats phone">
+        <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>
       </button>
-      <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
-        <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
+      <button id="btn-garage" class="tool-btn icon-only" type="button" popovertarget="garage-popover" title="Garage: pick a car" aria-label="Garage">
+        <svg class="icon" aria-hidden="true"><use href="#i-car"/></svg>
+      </button>
+      <button id="btn-teleport" class="tool-btn icon-only" type="button" popovertarget="teleport-popover" title="Teleport somewhere in town" aria-label="Teleport">
+        <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>
+      </button>
+      <button id="btn-open-map" class="tool-btn icon-only" type="button" title="Full Ann Arbor street map [M]" aria-label="Map">
+        <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
@@ -386,14 +381,8 @@
       <button id="btn-sound" class="tool-btn icon-only" type="button" title="Mute sound [N]" aria-label="Mute sound" aria-pressed="true">
         <svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg>
       </button>
-      <button id="btn-captions" class="tool-btn icon-only" type="button" title="Closed captions [K]" aria-label="Closed captions" aria-pressed="false">
-        <svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg>
-      </button>
-      <button id="btn-quality" class="tool-btn icon-only" type="button" popovertarget="quality-popover" title="Quality" aria-label="Quality" hidden>
-        <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg>
-      </button>
-      <button id="btn-reset" class="tool-btn icon-only" type="button" popovertarget="reset-popover" title="Reset game" aria-label="Reset game">
-        <svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>
+      <button id="btn-more-settings" class="tool-btn icon-only" type="button" popovertarget="settings-popover" title="More: captions, quality, reset" aria-label="More settings">
+        <svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>
       </button>
       <button id="btn-toggle-hud" class="tool-btn icon-only" type="button" title="Clean view: hide the HUD [H]" aria-label="Hide HUD" aria-pressed="false">
         <svg class="icon icon-hide" aria-hidden="true"><use href="#i-eye"/></svg><svg class="icon icon-show" aria-hidden="true"><use href="#i-eye-off"/></svg>
@@ -470,7 +459,28 @@
     </div>
   </div>
 
-  <div id="season-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Season">
+  <!-- More (student-features): the toolbar's less used settings -->
+  <div id="settings-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="More settings">
+    <button id="btn-captions" class="pop-item" type="button" title="Closed captions [K]" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg><span class="pop-name">Closed captions</span><kbd data-key="KeyK">K</kbd></button>
+    <button id="btn-quality" class="pop-item" type="button" popovertarget="quality-popover" title="Quality" aria-label="Quality" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg><span class="pop-name">Quality</span>
+      </button>
+    <button id="btn-reset" class="pop-item" type="button" popovertarget="reset-popover" title="Reset game"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg><span class="pop-name">Reset game…</span></button>
+  </div>
+  <!-- More ways to get around (student-features): the mode bar keeps Walk to Paddle -->
+  <div id="mode-more-popover" class="popover" popover data-side="above" data-anchor="mode-more" aria-label="More ways to get around">
+    <button class="pop-item tp-btn" data-mode="scooter" type="button"><span class="pop-name"><svg class="icon" aria-hidden="true"><use href="#i-scooter"/></svg> Scooter </span><span class="pop-sub">A rental e-scooter right here</span></button>
+    <button class="pop-item tp-btn" data-firetruck type="button"><span class="pop-name"><svg class="icon" aria-hidden="true"><use href="#i-firetruck"/></svg> Fire truck <kbd data-key="Digit6">6</kbd></span><span class="pop-sub">The engine, with its water cannon</span></button>
+    <button class="pop-item tp-btn" data-mode="squirrel" type="button"><span class="pop-name"><svg class="icon" aria-hidden="true"><use href="#i-squirrel"/></svg> Squirrel </span><span class="pop-sub">On the Diag: acorns to collect, bury and eat</span></button>
+    <button class="pop-item tp-btn" data-mode="eagle" type="button"><span class="pop-name"><svg class="icon" aria-hidden="true"><use href="#i-eagle"/></svg> Bird <kbd data-key="Backquote">`</kbd></span><span class="pop-sub">Fly over the town as a bald eagle</span></button>
+  </div>
+  <!-- Sky (student-features): a set time of day (Now is the toolbar's own button) and the season, in one menu -->
+  <div id="season-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Sky">
+    <div class="pop-title">Time of day</div>
+    <button class="pop-item" data-time="golden" type="button"><svg class="icon" aria-hidden="true"><use href="#i-golden"/></svg><span class="pop-name">Golden hour</span></button>
+    <button class="pop-item" data-time="midday" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg><span class="pop-name">Sunny midday</span></button>
+    <button class="pop-item" data-time="twilight" type="button"><svg class="icon" aria-hidden="true"><use href="#i-twilight"/></svg><span class="pop-name">Blue hour</span></button>
+    <button class="pop-item" data-time="midnight" type="button"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg><span class="pop-name">Night</span></button>
     <div class="pop-title">Season</div>
     <button class="pop-item" data-season="live" type="button" aria-pressed="false"><span class="pop-name">Live date</span></button>
     <button class="pop-item" data-season="spring" type="button" aria-pressed="false"><span class="pop-name">Spring</span></button>
@@ -651,9 +661,6 @@
       <button id="mode-car" class="mode-btn active" data-mode="car" type="button" title="Car [2]">
         <svg class="icon" aria-hidden="true"><use href="#i-car"/></svg><span class="mode-label">Drive</span><kbd data-key="Digit2">2</kbd>
       </button>
-      <button id="mode-scooter" class="mode-btn" data-mode="scooter" type="button" title="Scooter: a rental e-scooter right here">
-        <svg class="icon" aria-hidden="true"><use href="#i-scooter"/></svg><span class="mode-label">Scooter</span>
-      </button>
       <button id="mode-cyclist" class="mode-btn" data-mode="cyclist" type="button" title="Cyclist [3]">
         <svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg><span class="mode-label">Cycle</span><kbd data-key="Digit3">3</kbd>
       </button>
@@ -663,18 +670,8 @@
       <button id="mode-kayak" class="mode-btn" data-mode="kayak" type="button" title="Kayak [5]">
         <svg class="icon" aria-hidden="true"><use href="#i-kayak"/></svg><span class="mode-label">Paddle</span><kbd data-key="Digit5">5</kbd>
       </button>
-      <button id="mode-firetruck" class="mode-btn" data-firetruck type="button" title="Firetruck [6]">
-        <svg class="icon" aria-hidden="true"><use href="#i-firetruck"/></svg><span class="mode-label">Firetruck</span><kbd data-key="Digit6">6</kbd>
-      </button>
-      <button id="mode-track" class="mode-btn" data-mode="track" type="button" title="Race: a street race from here, through traffic [Y]">
-        <svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg><span class="mode-label">Race</span><kbd data-key="KeyY">Y</kbd>
-      </button>
-      <!-- Diag Squirrel (js/acorn-play.js): straight to the middle of the Diag as a squirrel, collecting acorns -->
-      <button id="mode-squirrel" class="mode-btn" data-mode="squirrel" type="button" title="Squirrel on the Diag">
-        <svg class="icon" aria-hidden="true"><use href="#i-squirrel"/></svg><span class="mode-label">Squirrel</span>
-      </button>
-      <button id="mode-eagle" class="mode-btn" data-mode="eagle" type="button" title="Bird Mode [`]">
-        <svg class="icon" aria-hidden="true"><use href="#i-eagle"/></svg><span class="mode-label">Bird</span><kbd data-key="Backquote">`</kbd>
+      <button id="mode-more" class="mode-btn" type="button" popovertarget="mode-more-popover" title="More ways to get around: scooter, fire truck, squirrel, bird">
+        <svg class="icon" aria-hidden="true"><use href="#i-more"/></svg><span class="mode-label">More</span>
       </button>
       <kbd class="pad-only" data-pad="RB" aria-hidden="true"></kbd>
     </nav>
@@ -696,9 +693,6 @@
 
   <!-- Bottom-Right: Speed Cluster & Camera Switcher -->
   <div class="hud hud-bottom-right">
-    <button type="button" id="delivery-toggle" class="panel" aria-controls="food-delivery" aria-expanded="false" title="A2 Eats deliveries [P]">
-      <kbd>P</kbd><span id="delivery-label">A2 Eats</span>
-    </button>
     <!-- the keyboard guide: a column on the right, over the gauge, so it has room as hints come and go -->
     <div id="hud-controls-hint" class="controls-hint"></div>
     <section id="hud-cluster" class="panel cluster" aria-label="Vehicle telemetry and camera">

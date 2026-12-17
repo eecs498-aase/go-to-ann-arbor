@@ -23514,6 +23514,16 @@ class Renderer {
 
 			const activePrecompilationState = this._precompilationState;
 
+			// go-to-ann-arbor (student-features): another compile in flight already finished and cleared this one's state
+			// (see _finishPreCompile): there's nothing to put down and take up again, so just yield. Finishing and then
+			// beginning with no state threw, and left the renderer's call depth one short for good after it.
+			if ( activePrecompilationState === null ) {
+
+				await scheduler.yield();
+				return;
+
+			}
+
 			this._finishPreCompile();
 
 			await scheduler.yield();

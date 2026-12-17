@@ -1925,6 +1925,10 @@ async function initApp() {
   const teleportButtons = document.querySelectorAll('[data-teleport]');
   const hudToggleBtn = document.getElementById('btn-toggle-hud');
   const modeSwitch = document.getElementById('mode-switch');
+  // (the More list closes as one of its ways of getting around is picked)
+  const modeMore = document.getElementById('mode-more-popover');
+  modeMore?.addEventListener('click', (e) => { if (e.target.closest('button')) modeMore.hidePopover(); });
+  document.getElementById('settings-popover')?.addEventListener('click', (e) => { if (e.target.closest('#btn-captions')) e.currentTarget.hidePopover(); });
   // On a touch screen the game opens in clean view (the eye closed); the player's own choice, or a kept one, stands.
   let hudChosen = false;
   // (once the eye's button works: run once below, where it's wired up, and again whenever a touch screen turns up)
@@ -2668,6 +2672,20 @@ async function initApp() {
     modeButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-mode') === shown);
     });
+    // (a way of getting around from the More list lights More, named and drawn as it, the fire truck too, which
+    // drives as the car: student-features)
+    const more = document.getElementById('mode-more');
+    if (more) {
+      const truck = shown === 'car' && controllerManager.carLook?.kind === 'firetruck';
+      const inBar = !truck && modeSwitch?.querySelector(`.mode-btn[data-mode="${shown}"]`);
+      const pick = truck ? document.querySelector('#mode-more-popover [data-firetruck]')
+        : !inBar && document.querySelector(`#mode-more-popover [data-mode="${shown}"]`);
+      if (truck) document.getElementById('mode-car')?.classList.remove('active');
+      more.classList.toggle('active', !!pick);
+      const name = pick ? pick.querySelector('.pop-name').textContent.replace(/[0-9`]\s*$/, '').trim() : 'More';
+      if (more.querySelector('.mode-label').textContent !== name) more.querySelector('.mode-label').textContent = name;
+      more.querySelector('use').setAttribute('href', pick ? pick.querySelector('use').getAttribute('href') : '#i-more');
+    }
     document.body.dataset.mode = mode;
     document.body.classList.toggle('on-track', racetrack.active);
     placeModeIndicator();
@@ -3917,6 +3935,9 @@ async function initApp() {
     timeButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-time') === timeId);
     });
+    // (the Sky button wears the set time's icon while one's picked: student-features)
+    const skyIcon = document.querySelector(`#season-popover [data-time="${timeId}"] use`)?.getAttribute('href') || '#i-golden';
+    document.querySelector('#btn-season use')?.setAttribute('href', skyIcon);
     if (timeId === 'now') {
       const now = Date.now();
       const daylight = sunTimes(now);
@@ -4951,7 +4972,7 @@ async function initApp() {
     }
   });
   const foodDeliveryHud = deliveryHud(foodDelivery, document.getElementById('food-delivery'));
-  // The phone (P, or the A2 Eats chip at the bottom right) holds A2 Eats, the one delivery job: open while a shift
+  // The phone (P, or A2 Eats in the toolbar) holds A2 Eats, the one delivery job: open while a shift
   // runs (after a reload too), put away otherwise until asked for
   const phoneCard = document.getElementById('food-delivery');
   const phoneChip = document.getElementById('delivery-toggle');
