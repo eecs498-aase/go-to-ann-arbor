@@ -7,7 +7,7 @@ import { createRideVoice, ringBell } from './audio-ride.js';
 import { TIER, XBOX } from './device-tier.js';
 import { groundHeight } from './terrain.js';
 // Lamp: Burton Tower's bells, self-contained (burton-bells.js)
-import { BELL_REACH, playBells, BurtonBells } from './burton-bells.js';
+import { BELL_REACH, playBells, playCarillonNote, BurtonBells } from './burton-bells.js';
 
 // the Xbox, a phone and a slower computer: fewer voices, and plain stereo panning in place of HRTF convolution
 const SMALL_DEVICE = XBOX || TIER.name === 'phone' || TIER.name === 'slow';
@@ -167,6 +167,7 @@ class CityAudioSystem {
     this.motors = new Map();
     this.sirens = new Map();
     this.events = [];
+    this.stopCarillonVoice = null;
     this.states = new WeakMap();
     this.conversations = new WeakMap();
     this.listener = { x: 0, y: 0, z: 0 };
@@ -280,6 +281,7 @@ class CityAudioSystem {
   }
 
   reset() {
+    this.stopCarillonNote();
     for (const pool of [this.motors, this.sirens]) {
       for (const slot of pool.values()) { slot.voice.dispose(); slot.emitter.dispose(); }
       pool.clear();
@@ -545,6 +547,21 @@ class CityAudioSystem {
   cue(kind, at, intensity = 1) {
     if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
     this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: true });
+  }
+
+  playCarillonNote(note) {
+    if (!this.ready || !this.enabled || this.disposed || this.context?.state !== 'running' || document.hidden) return;
+    this.stopCarillonNote();
+    try {
+      this.stopCarillonVoice = playCarillonNote(this.context, this.mix, note);
+    } catch (error) {
+      console.warn('[audio] Unable to play carillon note', error);
+    }
+  }
+
+  stopCarillonNote() {
+    this.stopCarillonVoice?.();
+    this.stopCarillonVoice = null;
   }
 
   // Lamp: a cyclist on the Border to Border Trail ringing to pass (traffic.js, b2b-riders.js): the player's own bell's
