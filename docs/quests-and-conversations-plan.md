@@ -188,6 +188,8 @@ The game now has 13 quests. The Diag, Graffiti Alley, and Gallup lookout quests 
 
 ### Verification and remaining playtests
 
+Run `node --test tests/*.test.mjs` from the repository root. See the [quest test plan](quest-tests.md) for automated coverage and in-game checks.
+
 - [x] Run automated checks for all 13 quest chains, including movement and mode requirements, pursuit and map interruption, and saving and restoring rewards.
 - [x] Verify representative car, bicycle, and paddle checkpoints in the running browser.
 - [x] Check the new locations against in-game terrain and collision data. Move Bea to clear, dry ground beside the Cascades trail.
