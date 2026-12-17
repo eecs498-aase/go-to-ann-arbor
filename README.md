@@ -16,6 +16,10 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+## Automated tests
+
+Run `npm test` for the Node suite. See the [browser setup and coverage guide](tests/README.md) for Playwright and the full regression suite.
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)
@@ -104,4 +108,3 @@ Downtown Street Closures is used under its own terms (None).
 Ann Arbor scooter locations (GBFS) is used under its own terms (LicenseRef-Bird-GBFS-Data-License).
 
 Remixed from [New York](https://github.com/lampdotdev/newyork) (a Lamp starter).
-

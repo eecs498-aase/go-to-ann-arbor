@@ -1,0 +1,35 @@
+name: Game tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 8 * * *'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx playwright install --with-deps --only-shell chromium
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GAME_SAMPLE_SECONDS: '600'
+        run: npm run test:browser
+      - if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: npm run test:browser -- activities
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-report
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

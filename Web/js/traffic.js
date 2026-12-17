@@ -4682,6 +4682,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // the ground a car drives on at (x, z), from a height y: fn(x, z, y) -> its height (controllers.js
     // getGroundHeight(x, z, 'car', y)), so a cruiser after the player goes up the same ramps and flies off them
     setGroundQuery(fn) { groundQuery = fn; },
+    get policePursuitActive() { return pursuit.state !== 'none'; },
     // the cruisers after the player, where each is (its body, on the ground or in the air) and whether it's in the air
     get pursuers() {
       return pursuit.units.map((v) => ({ x: v.x, y: v.ay ?? v._gy ?? rideHeight(v), z: v.z, airborne: !!v.air }));
