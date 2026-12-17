@@ -111,8 +111,47 @@ class VibeServerTest(unittest.TestCase):
                 self.assertGreater(len(r.read()), 100, path)
 
     def test_listens_on_this_computer_only(self):
-        src = read("vibe-server.py")
-        self.assertIn('("127.0.0.1", port)', src)
+        server, port = vs.make_server(0)
+        try:
+            self.assertEqual(server.server_address[0], "127.0.0.1")
+        finally:
+            server.server_close()
+
+    def test_files_are_checked_before_use_so_no_old_copy_runs(self):
+        with urllib.request.urlopen(self.base + "/js/witch.js") as r:
+            self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
+            r.read()
+
+    def test_a_taken_port_moves_to_the_next_free_one(self):
+        import socket
+        busy = socket.socket()
+        busy.bind(("127.0.0.1", 0))
+        busy.listen(1)
+        taken = busy.getsockname()[1]
+        try:
+            server, port = vs.make_server(taken)
+            try:
+                self.assertNotEqual(port, taken)
+                self.assertGreater(port, taken)
+            finally:
+                server.server_close()
+        finally:
+            busy.close()
+
+    def test_handles_a_burst_of_requests(self):
+        from concurrent.futures import ThreadPoolExecutor
+        server, port = vs.make_server(0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            def get(i):
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/assets/tarot/M{i % 22}.jpg") as r:
+                    return r.status, len(r.read())
+            with ThreadPoolExecutor(64) as pool:
+                results = list(pool.map(get, range(200)))
+            self.assertTrue(all(status == 200 and n > 1000 for status, n in results))
+        finally:
+            server.shutdown()
+            server.server_close()
 
     # --- /api/vibe ------------------------------------------------------------------------------------------------
     def test_no_anthropic_package_answers_503_so_the_page_matches_words(self):

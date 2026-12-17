@@ -6,14 +6,20 @@ The fork is public, so no API key goes in the page: this server uses your own cr
 `ant auth login` profile). Without them, or without the `anthropic` package, /api/vibe answers 503 and the game
 falls back to matching keywords, so the music still works.
 
-    pip install anthropic
-    export ANTHROPIC_API_KEY=...
-    python3 vibe-server.py            # then open http://localhost:8000
+    python3 vibe-server.py            # opens the game in Chrome; Ctrl+C stops it
+    python3 vibe-server.py 8080       # ask for a port (the next free one is used if it's taken, as Docker takes 8000)
+    python3 vibe-server.py --no-open  # don't open a browser
+
+For Claude to pick the music: pip install anthropic, and export ANTHROPIC_API_KEY=... first.
 """
 
 import json
 import os
+import shutil
+import subprocess
 import sys
+import threading
+import webbrowser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -113,6 +119,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.log_message("vibe: %r -> %s (%s)", text, pick["vibe"], pick["pick"])
         self.answer(200, pick)
 
+    # Every file is checked with the server before it's used (a 304 when it hasn't changed), so a browser never runs
+    # an old copy of one module beside a new copy of another after the game's been updated
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def answer(self, status, body):
         data = json.dumps(body).encode()
         self.send_response(status)
@@ -122,11 +134,43 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # the page asks for a few hundred files at once; the default (5) can drop some
+    daemon_threads = True
+
+
+def make_server(port, tries=20):
+    """The game's server on `port`, or on the next free port after it (another program, such as Docker, may have it)."""
+    for p in range(port, port + tries):
+        try:
+            server = Server(("127.0.0.1", p), partial(Handler, directory=WEB))
+            return server, server.server_address[1]
+        except OSError:
+            continue
+    sys.exit(f"No free port between {port} and {port + tries - 1}: close something, or pick one: python3 vibe-server.py 9000")
+
+
+def open_browser(url):
+    chrome = "/Applications/Google Chrome.app"
+    if sys.platform == "darwin" and os.path.exists(chrome):
+        subprocess.Popen(["open", "-a", "Google Chrome", url])
+    elif shutil.which("google-chrome"):
+        subprocess.Popen(["google-chrome", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        webbrowser.open(url)
+
+
 def main():
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
-    server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=WEB))
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    wanted = int(args[0]) if args else 8000
+    server, port = make_server(wanted)
+    url = f"http://localhost:{port}"
     ai = "Claude picks the music" if client else "no anthropic package: the vibe box matches keywords"
-    print(f"Go To Ann Arbor on http://localhost:{port} ({ai})")
+    if port != wanted:
+        print(f"(port {wanted} is taken by another program, so the game is on {port})", flush=True)
+    print(f"\nGo To Ann Arbor is on  {url}  ({ai})\nLeave this window open while you play; Ctrl+C stops the game.\n", flush=True)
+    if "--no-open" not in sys.argv:
+        threading.Timer(0.6, open_browser, [url]).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -12,7 +12,12 @@
 
 ## Running it
 
-It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
+It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The easiest way:
+
+    python3 vibe-server.py
+
+It serves the game, opens it in Chrome, and moves to the next free port if 8000 is taken (Docker uses 8000). Leave its
+window open while you play; Ctrl+C stops it. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
 ## Testing
 
@@ -21,8 +26,8 @@ The Witch of the Diag, your vibe, the chase beat and the Michigan car have tests
     python3 run-tests.py
 
 It runs the browser tests (tests/specs/) in headless Chrome with Chrome's own JavaScript coverage on, prints each test
-and each new module's line coverage (each must reach 80%), opens the game to check it loads with the new files, and runs
-the vibe server's Python tests. `python3 run-tests.py --show` opens the browser tests in Chrome to watch them pass;
+and each new module's line coverage (each must reach 80%), starts the game with `vibe-server.py` and plays it (a witch's reading, the Michigan car's song, the pocket deck)
+once the city is built, and runs the vibe server's Python tests. `python3 run-tests.py --show` opens the browser tests in Chrome to watch them pass;
 `--streams` also checks each radio stream is live.
 
 ## Credits

@@ -11,7 +11,8 @@ What it does, with nothing to install but Google Chrome:
 2. Runs tests/index.html in headless Chrome, with Chrome's own JavaScript coverage on (the DevTools protocol's
    Profiler.startPreciseCoverage), and lists every test passed or failed.
 3. Reports line and function coverage of each new module, and fails under COVERAGE_MIN.
-4. Opens the game itself (index.html) for a while: any error thrown from the new files fails the run (a boot test).
+4. Starts the game the way a player does (python3 vibe-server.py), opens it in Chrome with the GPU on, and waits for
+   the city to be built and drawn: any error thrown, or a witch, the music or the cards button missing, fails the run.
 5. Runs the vibe server's Python tests (tests/test_vibe_server.py).
 """
 
@@ -190,7 +191,8 @@ class DevTools:
 def start_chrome(chrome, profile):
     proc = subprocess.Popen([chrome, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={profile}",
                              "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
-                             "--enable-unsafe-webgpu", "--mute-audio", "about:blank"],
+                             "--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--mute-audio", "--window-size=1280,800",
+                             *(["--use-angle=metal"] if sys.platform == "darwin" else []), "about:blank"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     port_file = os.path.join(profile, "DevToolsActivePort")
     for _ in range(200):
@@ -340,43 +342,113 @@ def print_coverage(cov):
     return ok
 
 
-def boot_test(dt, base, seconds=40):
-    """The game itself: open index.html and fail on any error thrown from the new files (or any syntax error)."""
-    print(f"\n{BOLD}Boot test: the game loads with the new files{END} {DIM}(up to {seconds} s){END}")
-    dt.events.clear()
-    dt.call("Page.navigate", {"url": f"{base}/index.html"})
-    end = time.time() + seconds
-    want = ["witch.js", "tarot-deck.js", "card-art.js", "vibe.js", "chaos-beat.js", "car-songs.js"]
-    loaded = []
-    while time.time() < end:
-        time.sleep(1)
-        try:
-            names = dt.evaluate("performance.getEntriesByType('resource').map((e) => e.name).join('\\n')") or ""
-        except RuntimeError:
-            continue
-        loaded = [w for w in want if f"/js/{w}" in names]
-        if len(loaded) == len(want) and time.time() > end - seconds + 15:
-            break
-    problems = []
-    for ev in dt.events:
-        if ev["method"] == "Runtime.exceptionThrown":
-            d = ev["params"]["exceptionDetails"]
-            text = d.get("exception", {}).get("description") or d.get("text", "")
-            where = (d.get("url") or "") + " " + text
-            if "SyntaxError" in text or any(f in where for f in NEW_FILES):
-                problems.append(text.splitlines()[0])
-        elif ev["method"] == "Runtime.consoleAPICalled":
-            text = " ".join(str(a.get("value", a.get("description", ""))) for a in ev["params"]["args"])
-            if ("Error:" in text or "SyntaxError" in text) and any(f in text for f in NEW_FILES):
-                problems.append(text[:200])
-    missing = [w for w in want if w not in loaded]
-    for w in want:
-        print(f"  {GREEN + '✓' if w in loaded else RED + '✗'}{END} {w} loaded by the game")
-    for p in problems:
-        print(f"  {RED}✗ {p}{END}")
-    if not problems and not missing:
-        print(f"  {GREEN}✓ no errors from the new code{END}")
-    return not problems and not missing
+PLAY_SCRIPT = """(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const press = (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true }));
+  const panel = () => document.querySelector('.witch-panel:not([hidden])');
+  const out = {};
+  document.getElementById('tp-witch-diag').click(); await wait(1500);
+  press('KeyF'); await wait(400);
+  out.chooser = !!panel()?.querySelector('[data-spread]');
+  press('Digit2'); press('KeyF'); await wait(2500);
+  out.cards = panel()?.querySelectorAll('.witch-spread .tcard').length || 0;
+  out.title = panel()?.querySelector('h2')?.textContent || null;
+  press('Escape'); await wait(300);
+  document.getElementById('tp-michigancar').click(); await wait(2500);
+  press('KeyF'); await wait(2000);
+  out.radio = document.getElementById('radio-station')?.textContent || null;
+  press('KeyF'); await wait(1500);
+  document.getElementById('tp-airport')?.click(); await wait(2000);
+  press('KeyK'); await wait(400);
+  out.pocket = panel()?.querySelector('h2')?.textContent === 'Your pocket deck';
+  press('Escape');
+  return JSON.stringify(out);
+})()"""
+
+
+def start_game_server():
+    """python3 vibe-server.py, as a player starts the game: returns the process and the address it printed."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, "-u", os.path.join(ROOT, "vibe-server.py"), str(port), "--no-open"], cwd=ROOT,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for _ in range(100):
+        line = proc.stdout.readline()
+        m = re.search(r"http://localhost:(\d+)", line or "")
+        if m:
+            return proc, f"http://127.0.0.1:{m.group(1)}"
+    proc.kill()
+    raise RuntimeError("vibe-server.py didn't say where the game is")
+
+
+def boot_test(dt, seconds=150):
+    """The game itself, started with vibe-server.py: built, drawn and running, with nothing thrown."""
+    print(f"\n{BOLD}Boot test: the game starts with python3 vibe-server.py, builds the city and runs{END} {DIM}(up to {seconds} s){END}")
+    try:
+        server, base = start_game_server()
+    except Exception as e:
+        print(f"  {RED}✗ {e}{END}")
+        return False
+    print(f"  {GREEN}✓{END} vibe-server.py serves the game at {base}")
+    ok = True
+    try:
+        dt.events.clear()
+        t0 = time.time()
+        dt.call("Page.navigate", {"url": f"{base}/index.html"})
+        built = drawn = None
+        logs, errors = [], []
+        seen = 0
+        while time.time() - t0 < seconds:
+            time.sleep(1)
+            try:
+                dt.evaluate("1")  # (DevTools' events are read while a reply is awaited: this asks, so they come in)
+            except RuntimeError:
+                pass
+            for ev in dt.events[seen:]:
+                if ev["method"] == "Runtime.exceptionThrown":
+                    d = ev["params"]["exceptionDetails"]
+                    errors.append((d.get("exception", {}).get("description") or d.get("text", "")).splitlines()[0])
+                elif ev["method"] == "Runtime.consoleAPICalled":
+                    text = " ".join(str(a.get("value", a.get("description", ""))) for a in ev["params"]["args"])
+                    logs.append(text)
+                    if "the game was built" in text and built is None:
+                        built = time.time() - t0
+                    if "frames a second" in text and built is not None and drawn is None:
+                        drawn = time.time() - t0
+                    if re.search(r"\bError:|SyntaxError|TypeError|ReferenceError", text) and "NotAllowedError" not in text:
+                        errors.append(text[:200])
+            seen = len(dt.events)
+            if drawn and time.time() - t0 > drawn + 5:
+                break
+        # then play it as a player would: Teleport to the witch, F (choose), F (shuffle), a reading; Teleport to the
+        # Michigan car, F, and its song on the radio; K far from any witch, your pocket deck
+        played = {}
+        if drawn is not None:
+            played = json.loads(dt.evaluate(PLAY_SCRIPT) or "{}")
+        on_page = dt.evaluate("JSON.stringify(['btn-pocket', 'btn-vibe', 'tp-witch-diag', 'tp-witch-kerrytown', 'tp-witch-georgetown', 'tp-michigancar']"
+                              ".filter((id) => !document.getElementById(id)))") or "[]"
+        missing = json.loads(on_page)
+        parked = any("[michigan car] parked" in l for l in logs)
+        def line(good, text):
+            print(f"  {GREEN + '✓' if good else RED + '✗'}{END} {text}")
+        line(built is not None, f"the city was built{f' in {built:.0f} s' if built else ''}")
+        line(drawn is not None, "the game is drawing frames" if drawn else "no frames drawn")
+        line(not missing, "the witches' Teleports, the music button and the cards button are on the page" if not missing else f"missing: {', '.join(missing)}")
+        line(parked, "the Michigan car parked by the Big House")
+        if drawn is not None:
+            line(played.get("chooser"), "Teleport → The Witch of the Diag, F: she asks what kind of reading")
+            line(played.get("cards") == 3 and played.get("title") == "The Witch of the Diag", f"F again: she lays {played.get('cards')} cards ({played.get('title')})")
+            line(played.get("radio") == "Hail to the Victors", f"Teleport → The Michigan Car, F: the radio plays {played.get('radio')!r}")
+            line(played.get("pocket"), "K, far from the witches: your pocket deck asks what kind of reading")
+        line(not errors, "no errors thrown" if not errors else f"{len(errors)} error(s):")
+        for e in errors[:8]:
+            print(f"      {RED}{e}{END}")
+        ok = (built is not None and drawn is not None and not missing and parked and not errors and played.get("chooser")
+              and played.get("cards") == 3 and played.get("radio") == "Hail to the Victors" and played.get("pocket"))
+    finally:
+        server.kill()
+    return ok
 
 
 def python_tests():
@@ -440,7 +512,7 @@ def main():
             ok = print_results(results) and ok
             ok = print_coverage(cov) and ok
         if "--no-boot" not in args:
-            ok = boot_test(dt, base) and ok
+            ok = boot_test(dt) and ok
     finally:
         proc.kill()
         shutil.rmtree(profile, ignore_errors=True)
