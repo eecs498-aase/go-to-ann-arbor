@@ -2958,7 +2958,7 @@ async function initApp() {
     if (event.isTrusted) pressedKeys.delete(event.code);
   }, true);
 
-  const carillon = createCarillonChallenge(document.getElementById('carillon-dialog'), (open) => {
+  const carillon = createCarillonChallenge(document.getElementById('carillon-dialog'), audioSystem, (open) => {
     if (open) {
       controllerManager.entities.person.speed = 0;
     } else {

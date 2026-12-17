@@ -5,7 +5,7 @@ const FLASH_MS = 500;
 const GAP_MS = 240;
 const CONTINUE_LABELS = { 'round-passed': 'Next round', success: 'Play again', wrong: 'Play again' };
 
-export function createCarillonChallenge(dialog, onToggle) {
+export function createCarillonChallenge(dialog, audio, onToggle) {
   const status = dialog.querySelector('#carillon-status');
   const continueButton = dialog.querySelector('#carillon-continue');
   const pads = Array.from(dialog.querySelectorAll('[data-note]'));
@@ -40,12 +40,14 @@ export function createCarillonChallenge(dialog, onToggle) {
       showPhase('answer', `Round ${roundIndex + 1} of ${ROUND_LENGTHS.length}. Repeat the ${length} notes.`);
       return;
     }
-    litPad = padsByNote.get(pattern[index]);
+    const note = pattern[index];
+    litPad = padsByNote.get(note);
     litPad.classList.add('carillon-lit');
     cueTimer = setTimeout(() => {
       clearFlash();
       cueTimer = setTimeout(() => preview(index + 1), GAP_MS);
     }, FLASH_MS);
+    audio.playCarillonNote(note);
   }
 
   function startRound() {
@@ -72,6 +74,7 @@ export function createCarillonChallenge(dialog, onToggle) {
     if (!dialog.open) return;
     clearTimeout(cueTimer);
     clearFlash();
+    audio.stopCarillonNote();
     pattern = [];
     showPhase('closed', '');
     dialog.close();
@@ -81,6 +84,7 @@ export function createCarillonChallenge(dialog, onToggle) {
   for (const pad of pads) {
     pad.addEventListener('click', () => {
       if (phase !== 'answer') return;
+      audio.playCarillonNote(pad.dataset.note);
       const expected = pattern[answerIndex];
       if (pad.dataset.note !== expected) {
         const rounds = roundIndex === 1 ? 'round' : 'rounds';
