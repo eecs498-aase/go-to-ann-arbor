@@ -160,11 +160,17 @@ class Witch {
     this.blocked = blocked || (() => false);
     this.eggs = urlEggs();
     const kept = load('witch');
-    this.state = { tarot: [], oracle: [], loteria: [], guidance: [], quest: null, wolverine: false, readings: 0, history: [], choice: { spread: 'three', guidance: 'none' }, ...(kept || {}) };
-    if (!Array.isArray(this.state.guidance)) this.state.guidance = [];
+    this.state = { tarot: [], oracle: [], loteria: [], guidance: [], quest: null, wolverine: false, readings: 0, history: [], choice: { spread: 'three', guidance: 'none' },
+      ...(kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {}) };
+    // (a save she can't read, in part, is put right rather than trusted: lists stay lists, the errand an errand)
+    for (const k of ['tarot', 'oracle', 'loteria', 'guidance', 'history']) if (!Array.isArray(this.state[k])) this.state[k] = [];
+    this.state.history = this.state.history.filter((e) => e && Array.isArray(e.cards));
+    const q = this.state.quest;
+    if (q && (typeof q !== 'object' || !ORACLE_BY_ID.has(q.oracle) || !Array.isArray(q.cards))) this.state.quest = null;
+    else if (q && !Array.isArray(q.peeks)) q.peeks = [];
+    if (!Number.isFinite(this.state.readings)) this.state.readings = 0;
     if (!SPREAD_BY_ID.has(this.state.choice?.spread)) this.state.choice = { spread: 'three', guidance: this.state.choice?.guidance || 'none' };
     this.choosing = null; // the table she'll read at while you choose (openChooser)
-    if (!Array.isArray(this.state.history)) this.state.history = [];
     this.grimoireTab = 'cards';
     this.reading = null; // the reading on the table now (its deck, for the peeks)
     this.panelOpen = false; this.grimoireOpen = false;

@@ -739,3 +739,33 @@ suite('The bigger decks', () => {
     assert(!w.panel.querySelector('.witch-today'));
   });
 });
+
+suite('Saves from earlier versions still load', () => {
+  // what each earlier version of the game kept in 'lamp.save.witch' (and the vibe and the radio)
+  const OLD = {
+    'the first version (no past readings)': { tarot: ['M0', 'Cups-2'], oracle: ['rock'], loteria: ['L27'], quest: { oracle: 'alley', place: 'graffiti', cards: ['M1', 'M2', 'M3'], peeks: [], bonus: null, stage: 'oracle', done: false }, wolverine: false, readings: 2 },
+    'past readings, before the other witches': { tarot: ['M0'], oracle: ['rock'], loteria: [], quest: { at: 1, oracle: 'bells', place: 'burton', cards: ['M4', 'M5', 'M7'], peeks: ['Cups-3'], bonus: { card: 'M7', place: 'airport' }, stage: 'bonus', done: false }, wolverine: false, readings: 3,
+      history: [{ at: 1, cards: [['M4', 0], ['M5', 1], ['M7', 0]], oracle: 'bells', loteria: null, peeks: [['Cups-3', 0, 'top']], full: false, midnight: false, outcome: 'true' }, { at: 0, cards: CELTIC_TEN(), oracle: 'rock', loteria: 'L2', peeks: [], full: true, outcome: 'aside' }] },
+    'three witches, before the chooser': { tarot: [], oracle: [], loteria: [], quest: { at: 5, oracle: 'fairy', place: 'mainst', cards: ['M1', 'M2', 'M3'], peeks: [], bonus: null, stage: 'oracle', done: false }, wolverine: false, readings: 1,
+      history: [{ at: 5, site: 'georgetown', cards: [['M1', 0], ['M2', 0], ['M3', 0]], oracle: 'fairy', loteria: null, peeks: [], outcome: 'open' }] },
+    'a broken save': { tarot: 'oops', history: 'not a list', choice: { spread: 'twelve' }, quest: null },
+    'not even an object': 'garbage'
+  };
+  function CELTIC_TEN() { return ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'].map((id) => [id, 0]); }
+  for (const [name, saved] of Object.entries(OLD)) {
+    test(name, async () => {
+      localStorage.setItem('lamp.save.witch', JSON.stringify(saved));
+      localStorage.setItem('lamp.save.vibe', JSON.stringify({ id: 'detroit', call: 'Exclusively Eminem', text: 'eminem' }));
+      localStorage.setItem('lamp.save.radio', JSON.stringify({ own: 3, phones: 14, byCar: {} }));
+      const h = makeWitch();
+      h.w.update(0.3);
+      h.w.drawQuest(true);
+      h.w.openGrimoire('cards'); h.w.openGrimoire('past'); h.w.closeGrimoire();
+      h.w.pressF();
+      assert(h.w.choosing, 'she still reads');
+      key('KeyF');
+      await waitFor(() => h.w.panelOpen, 2500, 'a reading');
+      eq(h.w.reading.cards.length, 3);
+    });
+  }
+});
