@@ -1829,3 +1829,42 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* Game Day (game-day.js): where to go next, the score, the bar to time a press by, and what people say */
+#game-day-card {
+  display: none; margin-top: 12px; width: max-content; max-width: min(340px, calc(100vw - 32px)); padding: 10px 14px; border-radius: 12px;
+  background: rgba(0, 39, 76, 0.82); border-left: 4px solid #ffcb05; color: #fff; font: 500 13px/1.35 system-ui, sans-serif; pointer-events: none;
+}
+#game-day-card.show { display: flex; flex-direction: column; gap: 2px; }
+#game-day-card small { font-size: 11px; color: #ffcb05; }
+#game-day-card b { font-size: 17px; }
+#game-day-score {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 70px); transform: translateX(-50%); z-index: 6; display: none;
+  overflow: hidden; border-radius: 10px; background: rgba(12, 16, 22, 0.85); color: #fff; font: 700 18px/1 system-ui, sans-serif; white-space: nowrap; pointer-events: none;
+}
+#game-day-score.show { display: flex; }
+#game-day-score b, #game-day-score span { padding: 10px 14px; }
+#game-day-score .m { background: #00274c; color: #ffcb05; }
+#game-day-score i { font-style: normal; margin-left: 6px; font-variant-numeric: tabular-nums; }
+#game-day-score span { font-weight: 600; font-size: 14px; align-self: center; font-variant-numeric: tabular-nums; }
+#game-day-beat {
+  position: fixed; left: 50%; bottom: 210px; transform: translateX(-50%); z-index: 7; display: none; flex-direction: column; align-items: center; gap: 8px;
+  color: #fff; font: 800 26px/1 system-ui, sans-serif; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); pointer-events: none; white-space: nowrap;
+}
+#game-day-beat.show { display: flex; }
+#game-day-beat.good b { color: #ffcb05; }
+#game-day-beat div { position: relative; width: 300px; max-width: 80vw; height: 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+#game-day-beat i { position: absolute; inset: 0; background: #fff; transform-origin: left; transform: scaleX(0); }
+#game-day-beat u { position: absolute; top: 0; bottom: 0; background: rgba(255, 203, 5, 0.75); }
+#game-day-talk {
+  position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 60; display: none; width: min(560px, calc(100vw - 32px)); box-sizing: border-box;
+  padding: 18px 20px; border-radius: 16px; background: rgba(12, 16, 22, 0.92); color: #fff; font: 500 17px/1.4 system-ui, sans-serif;
+}
+#game-day-talk.show { display: block; }
+#game-day-talk b { color: #ffcb05; }
+#game-day-talk p { margin: 4px 0 14px; }
+#game-day-talk div { display: flex; flex-wrap: wrap; gap: 8px; }
+#game-day-talk button { padding: 9px 16px; border-radius: 10px; background: rgba(255, 255, 255, 0.12); color: #fff; font: 600 15px/1.2 system-ui, sans-serif; cursor: pointer; }
+#game-day-talk button.on { background: #ffcb05; color: #00274c; }
+body.hud-minimized #game-day-score, body.hud-minimized #game-day-beat { display: none; }
+body.game-day-talking .notice { opacity: 0; }

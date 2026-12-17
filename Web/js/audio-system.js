@@ -8,6 +8,8 @@ import { TIER, XBOX } from './device-tier.js';
 import { groundHeight } from './terrain.js';
 // Lamp: Burton Tower's bells, self-contained (burton-bells.js)
 import { BELL_REACH, playBells, BurtonBells } from './burton-bells.js';
+// Game Day's marching band (game-day-band.js)
+import { BAND_REACH, playBand, warmBand, bandRecorded } from './game-day-band.js';
 
 // the Xbox, a phone and a slower computer: fewer voices, and plain stereo panning in place of HRTF convolution
 const SMALL_DEVICE = XBOX || TIER.name === 'phone' || TIER.name === 'slow';
@@ -402,7 +404,7 @@ class CityAudioSystem {
     const ref0 = crash ? 4 + severity * 8 : kind === 'trainhorn' ? 60 : kind === 'horn' ? 8 : kind === 'talk' || kind === 'shout' ? 2 : 1.8;
     const range0 = crash ? 50 + severity * 110 : kind === 'trainhorn' ? 1200 : kind === 'horn' ? 140 : kind === 'talk' ? 30 : kind === 'shout' ? 55 : kind === 'footstep' ? 22 : 35;
     // the animals (animals.js): a hawk is heard across the Arb, a goose across the pond, a squirrel only near
-    const animal = ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || OWN_REACH[kind];
+    const animal = ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || BAND_REACH[kind] || OWN_REACH[kind];
     const ref = animal ? animal[0] : ref0, range = animal ? animal[1] : range0;
     if (Math.hypot(source.x - this.listener.x, source.y - this.listener.y, source.z - this.listener.z) > range) return false;
     if (crash || options.priority) {
@@ -423,7 +425,7 @@ class CityAudioSystem {
         this.removeEvent(weakest);
       }
       if (this.events.length >= this.limits.events) {
-        let background = this.events.findIndex(event => event.kind !== 'crash' && event.kind !== 'horn' && event.kind !== 'bells');
+        let background = this.events.findIndex(event => event.kind !== 'crash' && event.kind !== 'horn' && event.kind !== 'bells' && event.kind !== 'band');
         // A struck driver's reaction must still play when the ambience or a pile-up fills the pool.
         if (background < 0 && options.priority) background = 0;
         if (background < 0) return false;
@@ -437,6 +439,7 @@ class CityAudioSystem {
     // sounding through the new emitter yet, so its spatial gain and filtering can be ready at onset without a click.
     emitter.update(source, this.listener, now, range, true, true);
     const voice = kind === 'bells' ? playBells(this.context, emitter.input, { seed: source.seed, ...options })
+      : kind === 'band' ? playBand(this.context, emitter.input, options)
       : playEvent(this.context, this.resources, kind, emitter.input, { seed: source.seed, ...options });
     this.events.push({ kind, voice, emitter, id: source.id, range, severity, position: { ...source }, follow: kind === 'talk' || kind === 'shout' || kind === 'horn' });
     return true;
@@ -542,6 +545,21 @@ class CityAudioSystem {
   }
 
   // One sound where the player is: a paddle's splash or a car door (main.js)
+  // Game Day's band (game-day.js): `source` ({ x, y, z }, moved as it marches) heard for one pass of its march, made
+  // ahead once there's sound (warm); false out of earshot or with no sound
+  band(source, options = {}) {
+    if (!this.ready || !this.enabled || !this.haveListener || this.context?.state !== 'running' || document.hidden) return false;
+    return this.emit('band', { x: source.x, y: source.y, z: source.z, id: source }, { ...options, priority: true });
+  }
+  warmBand() { if (this.context) warmBand(this.context); }
+  get bandRecorded() { return !!this.context && bandRecorded(this.context); }
+  // when what's sounding for `id` ends (0 when nothing is: never played, or dropped from the pool)
+  soundingUntil(id) { let t = 0; for (const e of this.events) if (e.id === id) t = Math.max(t, e.voice.endTime); return t; }
+  silence(id) {
+    if (!this.context) return;
+    for (let i = this.events.length - 1; i >= 0; i--) if (this.events[i].id === id) { this.events[i].voice.dispose(); this.events[i].id = { ...id }; }
+  }
+
   cue(kind, at, intensity = 1) {
     if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
     this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: true });
@@ -867,6 +885,8 @@ class CityAudioSystem {
           event.voice.dispose();
           event.follow = false; // Fade at the old position if the meeting ended or a pedestrian was recycled.
         }
+        // (Game Day's band: where it's got to on its march, game-day.js)
+        if (event.kind === 'band') { event.position.x = event.id.x; event.position.y = event.id.y; event.position.z = event.id.z; }
         const source = event.follow && (sources.motors.find(s => s.id === event.id) || sources.people.find(s => s.id === event.id));
         if (source) Object.assign(event.position, source);
         else if (event.kind === 'pop' && event.position.back && event.id?.position) {

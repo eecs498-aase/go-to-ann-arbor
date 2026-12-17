@@ -25,7 +25,10 @@ const KINDS = {
   sceneHurt: { sev: 3, stars: 'always', fine: 100, jail: 90, law: 'MCL 257.617a', what: 'Leaving the scene of a crash with an injury' },
   pedestrian: { sev: 3, stars: 'always', fine: 500, jail: 93, law: 'MCL 257.626', what: 'Reckless driving: knocking down a pedestrian' },
   cop: { sev: 3, stars: 'seen', fine: 500, jail: 93, law: 'MCL 257.626', what: 'Reckless driving: ramming a police car' },
-  flee: { sev: 2, stars: 'seen', fine: 500, jail: 730, law: 'MCL 257.602a', what: 'Failing to stop for a police officer' }
+  flee: { sev: 2, stars: 'seen', fine: 500, jail: 730, law: 'MCL 257.602a', what: 'Failing to stop for a police officer' },
+  // (Lamp: driving after drinking on Game Day, game-day.js: always seen, as the police are out in force on a football
+  // Saturday; a first offence, up to 93 days and $500, MCL 257.625(9)(a))
+  owi: { sev: 2, stars: 'always', fine: 500, jail: 93, law: 'MCL 257.625', what: 'Operating while intoxicated' }
 };
 const ORDER = Object.keys(KINDS);
 // what's knocked down, by the kind knockdowns.js gives it: one, and more than one

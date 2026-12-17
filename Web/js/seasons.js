@@ -6,6 +6,7 @@
 // To look at another season, open the page with `?season=01-15` (or `?season=2027-05-02`): that day stands in for
 // today's, and the date watch leaves it be.
 const annArborDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+let lent = null;
 let asked = null;
 try { asked = new URLSearchParams(location.search).get('season'); } catch { /* no page address */ }
 const askedYMD = /^(\d{4}-)?\d{2}-\d{2}$/.test(asked || '') ? (asked.length === 5 ? `${new Date().getFullYear()}-${asked}` : asked) : null;
@@ -15,13 +16,16 @@ function dayOfYear(ymd) {
   const [y, m, d] = ymd.split('-').map(Number);
   return (Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 864e5;
 }
-const seasonDay = () => dayOfYear(askedYMD || annArborDate());
+const seasonDay = () => dayOfYear(seasonDate());
 
 // The date itself, 'YYYY-MM-DD', and the hour there (a date asked for has none)
-const seasonDate = () => askedYMD || annArborDate();
+const seasonDate = () => askedYMD || lent || annArborDate();
 const seasonHour = () => askedYMD ? null : +new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Detroit', hour: '2-digit', hourCycle: 'h23' }).slice(0, 2);
 
 let current = seasonDay();
+// Another day's season for a while ('YYYY-MM-DD': Game Day's Saturday, game-day.js), or null for today's again. An
+// address's `?season=` wins
+function lendSeason(ymd) { lent = ymd; refreshSeason(); }
 const listeners = [];
 // `fn(day)` now and on each new day
 function onSeason(fn) {
@@ -37,4 +41,4 @@ function refreshSeason() {
   return true;
 }
 
-export { onSeason, refreshSeason, seasonDay, seasonDate, seasonHour, dayOfYear };
+export { onSeason, refreshSeason, lendSeason, seasonDay, seasonDate, seasonHour, dayOfYear };
