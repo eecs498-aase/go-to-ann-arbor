@@ -204,7 +204,7 @@ class GamepadControls {
       this.syncButtons = true;
     }
     this.connected = connected;
-    if (!pad) return;
+    if (!pad) { const b = this.controller.entities?.person?.basketball; if (b?.padHeld) b.cancelInput(); return; }
 
     const pressed = buttons(pad);
     if (this.syncButtons) {
@@ -233,6 +233,7 @@ class GamepadControls {
     // Lamp's pad is only what reached this page (its preview has no focus to lose).
     const away = this.supplied === undefined && (!this.focused || document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
     if (away || typing) {
+      this.controller.entities?.person?.basketball?.cancelInput();
       this.suppressedButtons = pressed.slice();
       this.controller.clearGamepadInput();
       // in the map's search field the pad still has B (back to the map's cursor) and Menu (close the map)
@@ -250,6 +251,7 @@ class GamepadControls {
     // in: a toolbar button clicked with the mouse keeps the focus, and the pad still drives
     if (this.enabled && !toggleMap && ((this._padFocus && inMenu(target)) || menu)) {
       this.controller.clearGamepadInput();
+      this.controller.entities?.person?.basketball?.cancelInput();
       if (menu) this.toggleMenu();
       else this.menuInput(pad, (i) => menuEdges[i], pressed);
       // what's held as the toolbar is left does nothing until it's let go
@@ -275,16 +277,19 @@ class GamepadControls {
       this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu }, dt);
       return;
     }
-    if (cycleMode) this.callbacks.onCycleMode?.(cycleMode);
+    const basketball = this.controller.entities?.person?.basketball;
+    if (basketball) basketball.gamepad({ shoot: !!held(0), crossover: !!menuEdges[1], spin: !!menuEdges[3],
+      stepback: !!menuEdges[6], recall: !!menuEdges[4], target: !!menuEdges[5] });
+    if (cycleMode && !basketball) this.callbacks.onCycleMode?.(cycleMode);
     if (revision !== this.revision) return;
     if (getInOut) this.callbacks.onGetInOut?.();
     if (revision !== this.revision) return;
-    if (cycleCamera) this.callbacks.onCycleCamera?.(1);
+    if (cycleCamera && !basketball) this.callbacks.onCycleCamera?.(1);
     if (revision !== this.revision) return;
     // the right stick's click: in a car with nitrous, held, the nitrous (controllers.js); otherwise the camera recentred
     const bottle = this.controller.activeMode === 'car' && !!this.controller.entities?.car?.nos;
     if (recenter && !bottle) this.camera.resetOrbit();
-    if (horn) this.callbacks.onHorn?.();
+    if (horn && !basketball) this.callbacks.onHorn?.();
     if (siren) this.callbacks.onSiren?.();
     if (radio) this.callbacks.onRadio?.(radio);
 
