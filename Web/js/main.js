@@ -2737,9 +2737,7 @@ async function initApp() {
     elChampion.style.visibility = behind ? 'hidden' : '';
   }
 
-  const rockPaperScissor = new RockPaperScissor(random, pedestrian =>
-    rpsCanInvite() && pedestrian.placed && pedestrian.rpsPaused && !pedestrian.seat
-    && !pedestrian.node && !pedestrian.ragdoll && rpsInRange(pedestrian));
+  const rockPaperScissor = new RockPaperScissor(random, pedestrian => rpsCanInvite() && canInteractWithPedestrian(pedestrian));
   const rpsPromptTemplate = document.getElementById('rps-start-template');
   const rpsPrompts = new Map();
   const rpsMoves = document.getElementById('rps-moves');
@@ -2749,6 +2747,17 @@ async function initApp() {
   const rpsMoveLabels = Object.fromEntries(Array.from(rpsButtons, button => [button.dataset.rpsMove, button.textContent]));
   const rpsListeners = new AbortController();
   const rpsHead = new THREE.Vector3(), rpsHeadRotation = new THREE.Quaternion();
+  const greetingPlayer = document.getElementById('greeting-player');
+  const greetingNpc = document.getElementById('greeting-npc');
+  const greetingRay = new THREE.Raycaster(), greetingPointer = new THREE.Vector2();
+  const greetingLegs = new THREE.Vector3(), greetingRayPoint = new THREE.Vector3();
+  let greeting = null;
+
+  function canInteractWithPedestrian(pedestrian) {
+    return pedestrian.placed && pedestrian.rpsPaused && !pedestrian.seat && !pedestrian.node
+      && !pedestrian.ragdoll && rpsInRange(pedestrian);
+  }
+
   function rpsInRange(pedestrian) {
     const { x, z } = controllerManager.entities.person.position;
     return (x - pedestrian.x) ** 2 + (z - pedestrian.z) ** 2 <= 1;
@@ -2763,11 +2772,72 @@ async function initApp() {
   }
 
   function clearRockPaperScissor() {
+    clearGreeting();
     rockPaperScissor.cancel();
     rpsMoves.hidden = true;
     rpsResult.hidden = true;
     for (const { button } of rpsPrompts.values()) button.remove();
     rpsPrompts.clear();
+  }
+
+  function clearGreeting() {
+    greeting = null;
+    greetingPlayer.hidden = true;
+    greetingNpc.hidden = true;
+  }
+
+  renderer.domElement.addEventListener('click', (event) => {
+    if (rockPaperScissor.round || !rpsCanInvite()) return;
+    const box = renderer.domElement.getBoundingClientRect();
+    greetingPointer.set((event.clientX - box.left) / box.width * 2 - 1, 1 - (event.clientY - box.top) / box.height * 2);
+    greetingRay.setFromCamera(greetingPointer, cameraSystem.camera);
+    const ray = greetingRay.ray;
+    let target = null;
+    let nearest = Infinity;
+    for (const pedestrian of trafficSystem.peds) {
+      if (!pedestrian.placed || !pedestrian.rig.placed) continue;
+      const rig = pedestrian.rig;
+      rig.headTransform(rpsHead, rpsHeadRotation);
+      // The crowd renders as instances. Pick against a body-sized capsule for each rig.
+      greetingLegs.set(pedestrian.x, rpsHead.y - 1.3 * rig.s, pedestrian.z);
+      const radius = 0.24 * rig.s;
+      const distanceSquared = ray.distanceSqToSegment(greetingLegs, rpsHead, greetingRayPoint);
+      if (distanceSquared > radius * radius) continue;
+      const distance = ray.origin.distanceTo(greetingRayPoint);
+      if (distance <= 0 || distance >= nearest) continue;
+      target = pedestrian;
+      nearest = distance;
+    }
+    if (target && canInteractWithPedestrian(target)) {
+      greeting = { pedestrian: target, placement: target.placement, expiresAt: performance.now() + 2000 };
+    }
+  }, { signal: rpsListeners.signal });
+
+  function positionGreetingBubble(bubble, rig, box, lift) {
+    rig.headTransform(rpsHead, rpsHeadRotation);
+    rpsHead.y += 0.3;
+    rpsHead.project(cameraSystem.camera);
+    const clipDistance = Math.max(Math.abs(rpsHead.x), Math.abs(rpsHead.y), Math.abs(rpsHead.z));
+    bubble.hidden = !Number.isFinite(clipDistance) || clipDistance > 1;
+    if (bubble.hidden) return;
+    const halfWidth = bubble.offsetWidth / 2;
+    const headX = box.left + (rpsHead.x * 0.5 + 0.5) * box.width;
+    const x = Math.max(box.left + halfWidth, Math.min(box.right - halfWidth, headX));
+    bubble.style.left = `${x}px`;
+    bubble.style.top = `${box.top + (0.5 - rpsHead.y * 0.5) * box.height - lift}px`;
+  }
+
+  function renderGreeting(now) {
+    if (!greeting) return;
+    const { pedestrian, placement, expiresAt } = greeting;
+    if (now >= expiresAt || !rpsCanInvite() || pedestrian.placement !== placement || !canInteractWithPedestrian(pedestrian)) {
+      clearGreeting();
+      return;
+    }
+    const box = renderer.domElement.getBoundingClientRect();
+    positionGreetingBubble(greetingPlayer, controllerManager.entities.person.rig, box, 0);
+    const prompt = rpsPrompts.get(pedestrian)?.button;
+    positionGreetingBubble(greetingNpc, pedestrian.rig, box, prompt ? prompt.offsetHeight + 4 : 0);
   }
 
   for (const button of rpsButtons) {
@@ -2812,7 +2882,7 @@ async function initApp() {
           const button = rpsPromptTemplate.content.firstElementChild.cloneNode(true);
           button.addEventListener('click', () => {
             if (rpsPrompts.get(pedestrian)?.button === button) {
-              rockPaperScissor.start(pedestrian, performance.now(), placement);
+              if (rockPaperScissor.start(pedestrian, performance.now(), placement)) clearGreeting();
             }
           });
           document.body.appendChild(button);
@@ -3818,6 +3888,7 @@ async function initApp() {
     if (!XBOX || radarTick || mapSystem.isFullMapOpen) mapSystem.update();
     placeChampionSign();
     renderRockPaperScissor(rockPaperScissor.validateOpponent(), rpsNow);
+    renderGreeting(rpsNow);
     // (by the clock, as the weather is: a frame of play counts at most 0.05 s, and none while the page was hidden)
     if (lightingSystem.activePresetId === 'now' && Date.now() - nowCheckedAt > 60e3) {
       nowCheckedAt = Date.now();

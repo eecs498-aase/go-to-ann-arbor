@@ -1,4 +1,4 @@
-# Rock, Paper, Scissor milestones
+# NPC interaction milestones
 
 Use the single-controller approach in [DESIGN.md](DESIGN.md). Serve `Web` with `python3 -m http.server 8000 -d Web` and verify the unchanged game in Chrome at `http://localhost:8000` before implementation. Confirm the design is committed. The suggested timeboxes reserve 10 minutes for setup and 80 minutes for milestones 1–4.
 
@@ -43,6 +43,14 @@ Use the single-controller approach in [DESIGN.md](DESIGN.md). Serve `Web` with `
 - **Verify** — Exit mid-countdown in Chrome, confirm no result appears, and start a fresh round.
 
 Optional cue text can follow Exit. Early resolution and hiding other nearby prompts are deferred.
+
+## 6. Greet a nearby NPC
+
+- **Files** — `Web/js/main.js`, `Web/index.html`, and `Web/css/style.css`.
+- **Dependencies** — Milestone 5, existing pedestrian proximity checks, and avatar head positions.
+- **Functionality** — While on foot and between rounds, click an eligible NPC within 1 m to show **Hi** over the player and **Hi, how are you?** over that NPC. Both bubbles clear after two seconds. The player can keep moving, and the **Start Game** prompt remains available.
+- **Acceptance** — With two nearby NPCs, only the clicked NPC replies. Clicking **Start Game** begins the minigame and clears both bubbles. Walking out of range, losing the NPC, resetting, or teleporting also clears them.
+- **Verify** — In Chrome, greet each of two nearby NPCs, check where both bubbles appear, wait for them to clear, and try greeting again before starting a round.
 
 ## Assignment handoff
 
