@@ -1,5 +1,7 @@
 // js/witch.js — the Witch of the Diag: a candlelit table by the block M, purple velvet, two decks, a jar of something
-// and a black cat. On foot within reach, F has your cards read: Past, Present and Future from the 78-card Rider–Waite–
+// and a black cat. Across town her older sister, the Witch of Kerrytown, keeps a table of her own at the Farmers Market
+// (green velvet, an orange cat, opinions about her sister); both read from the same decks into the same grimoire
+// (SITES below). On foot within reach, F has your cards read: Past, Present and Future from the 78-card Rider–Waite–
 // Smith deck (one in three reversed), and one card from her own Tree Town Oracle, which sends you across town. Get
 // there and the reading comes true: every card goes into your grimoire (G). T and B peek at the top and the bottom of
 // what's left of the deck.
@@ -27,8 +29,6 @@ import { drawTarot, drawOracle, drawLoteria, cardBack, cardBackURL } from './car
 // her table, a few steps east of the block M, and the M itself (diag-m.js)
 const TABLE = { x: 846.5, z: 296 };
 const DIAG_M = { x: 839.5, z: 300.5, r: 1.5 };
-// she faces the Diag's south walk, where Teleport → The Diag sets you down
-const FACING = { x: 846, z: 284 };
 const REACH = 4, ARRIVE = 30, LEAVE = 7;
 // the tiny door on The Fairy Door's errand: on Main Street's west sidewalk, between William and Liberty
 const FAIRY_DOOR = { x: -33.8, z: 118, yaw: Math.PI / 2 };
@@ -74,6 +74,32 @@ const SHUFFLES = [
   'Shh. Let the cards breathe.',
   'Three for you, one for the town. Ándale.'
 ];
+// her sister's, at the Farmers Market
+const KERRYTOWN_SHUFFLES = [
+  'My little sister reads on the Diag. I taught her everything. Sit.',
+  'Rosemary for remembering. Now let’s see what you forgot.',
+  'The market’s closing, but the cards never do.',
+  'Don’t tell my sister you came to me first.',
+  'Fresh herbs, fresh cards. Sit, corazón.'
+];
+
+// Where the witches read, each table's look, what she says as she shuffles, and the oracle cards she won't lay (an
+// errand to where you already stand). `table`: the table's middle; `facing`: the point she faces across it, the way
+// Teleport brings you there (the Diag's south walk; the Farmers Market's arrival on Detroit St).
+const SITES = [
+  { id: 'diag', name: 'The Witch of the Diag', where: 'on the Diag', table: TABLE, facing: { x: 846, z: 284 },
+    cloth: 0x3b0f57, clothTop: 0x4a1670, shawl: 0x6b1f5f, fur: 0x0b0a0e, eyes: [0.5, 2.2, 0.4], shuffles: SHUFFLES, skip: [] },
+  { id: 'kerrytown', name: 'The Witch of Kerrytown', where: 'at Kerrytown', table: { x: 196.8, z: -496 }, facing: { x: 206, z: -500 },
+    cloth: 0x123d2a, clothTop: 0x1c5a3c, shawl: 0x8a2c1a, fur: 0xc8742a, eyes: [2.0, 1.6, 0.3], shuffles: KERRYTOWN_SHUFFLES, skip: ['kerrytown'] }
+];
+const SITE_BY_ID = new Map(SITES.map((s) => [s.id, s]));
+// Teleport → each witch: on foot in front of her table, facing her (index.html's buttons)
+for (const site of SITES) {
+  const dx = site.facing.x - site.table.x, dz = site.facing.z - site.table.z, d = Math.hypot(dx, dz) || 1;
+  const x = site.table.x + (dx / d) * 2.6, z = site.table.z + (dz / d) * 2.6;
+  TELEPORT_LOCATIONS[`witch-${site.id}`] = { x, z, heading: Math.atan2(site.table.x - x, site.table.z - z), lookUp: 0.5, foot: true };
+}
+
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const shuffled = (list) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -107,11 +133,11 @@ class Witch {
     this.mStepAt = -Infinity; this.onM = false; this.mWarnedAt = -Infinity;
     this.gutter = 0; this.t = 0; this.tick = 0; this.moonCheck = 0;
     this.lastQuestText = '';
-    this.group = new THREE.Group();
-    this.group.name = 'Witch';
     this.placed = false;
-    this.build();
-    scene.add(this.group);
+    // a table for each witch (SITES), and the tiny door on Main St
+    this.tables = SITES.map((site) => this.buildTable(site));
+    for (const t of this.tables) scene.add(t.group);
+    this.buildFairy();
     this.buildDom();
     this.onKey = (e) => this.key(e);
     window.addEventListener('keydown', this.onKey, true);
@@ -122,18 +148,20 @@ class Witch {
   // ---------------------------------------------------------------------------------------------------------------
   // the table, the witch, the cat
   // ---------------------------------------------------------------------------------------------------------------
-  build() {
+  // one witch's table, dressed as her site says: returns its parts, for update() to move
+  buildTable(site) {
     const mat = (color, o = {}) => new THREE.MeshStandardNodeMaterial({ color, roughness: 0.8, ...o });
     const glow = (r, g, b, o = {}) => new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(r, g, b), ...o });
     const add = (parent, geo, m, x = 0, y = 0, z = 0) => { const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); parent.add(mesh); return mesh; };
-    const g = this.group;
-    this.materials = [];
+    const t = { site, group: new THREE.Group(), placed: false };
+    const g = t.group;
+    g.name = site.name;
 
     // the table: velvet to the ground, a gold fringe at the hem and gold trim round the top
-    const velvet = mat(0x3b0f57, { roughness: 0.95, side: THREE.DoubleSide });
+    const velvet = mat(site.cloth, { roughness: 0.95, side: THREE.DoubleSide });
     const gold = mat(0xd4ab55, { metalness: 0.7, roughness: 0.35 });
     add(g, new THREE.CylinderGeometry(0.56, 0.7, 0.74, 32, 1, true), velvet, 0, 0.37, 0).castShadow = true;
-    add(g, new THREE.CylinderGeometry(0.57, 0.57, 0.025, 32), mat(0x4a1670, { roughness: 0.9 }), 0, 0.75, 0);
+    add(g, new THREE.CylinderGeometry(0.57, 0.57, 0.025, 32), mat(site.clothTop, { roughness: 0.9 }), 0, 0.75, 0);
     const hem = add(g, new THREE.TorusGeometry(0.7, 0.012, 6, 48), gold, 0, 0.02, 0); hem.rotation.x = Math.PI / 2;
     const trim = add(g, new THREE.TorusGeometry(0.57, 0.01, 6, 48), gold, 0, 0.76, 0); trim.rotation.x = Math.PI / 2;
     const top = 0.765;
@@ -154,53 +182,53 @@ class Witch {
     // the spread, face down until she reads: three cards, and the oracle's below them
     const cardGeo = new THREE.PlaneGeometry(0.07, 0.115);
     cardGeo.rotateX(-Math.PI / 2);
-    this.spread = [-0.13, 0, 0.13].map((x) => { const c = add(g, cardGeo, backMat, x, top + 0.002, 0.1); c.visible = false; return c; });
-    this.oracleCard = add(g, cardGeo, mat(0xc9a24a, { metalness: 0.5, roughness: 0.4 }), 0, top + 0.002, 0.3);
-    this.oracleCard.visible = false;
+    t.spread = [-0.13, 0, 0.13].map((x) => { const c = add(g, cardGeo, backMat, x, top + 0.002, 0.1); c.visible = false; return c; });
+    t.oracleCard = add(g, cardGeo, mat(0xc9a24a, { metalness: 0.5, roughness: 0.4 }), 0, top + 0.002, 0.3);
+    t.oracleCard.visible = false;
 
     // three candles, black, purple and bone, their flames bright enough to bloom
-    this.flames = [];
+    t.flames = [];
     for (const [x, z, h, color] of [[-0.38, -0.3, 0.14, 0x141016], [0.02, -0.42, 0.2, 0x5a2a7a], [0.4, -0.28, 0.11, 0xefe4cc]]) {
       add(g, new THREE.CylinderGeometry(0.02, 0.022, h, 12), mat(color, { roughness: 0.6 }), x, top + h / 2, z);
       const flame = add(g, new THREE.ConeGeometry(0.011, 0.045, 8), glow(5, 2.6, 0.7), x, top + h + 0.025, z);
       const halo = add(g, new THREE.SphereGeometry(0.05, 10, 8), glow(1, 0.55, 0.15, { transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }), x, top + h + 0.03, z);
-      this.flames.push({ flame, halo, y: top + h + 0.025, seed: Math.random() * 10 });
+      t.flames.push({ flame, halo, y: top + h + 0.025, seed: Math.random() * 10 });
     }
 
     // a jar of something (green, and it glows), corked
     add(g, new THREE.CylinderGeometry(0.06, 0.06, 0.16, 16), mat(0xcfe8dc, { transparent: true, opacity: 0.28, roughness: 0.05 }), 0.34, top + 0.08, -0.05);
-    this.brew = add(g, new THREE.CylinderGeometry(0.052, 0.052, 0.09, 16), glow(0.35, 1.7, 0.6), 0.34, top + 0.05, -0.05);
+    t.brew = add(g, new THREE.CylinderGeometry(0.052, 0.052, 0.09, 16), glow(0.35, 1.7, 0.6), 0.34, top + 0.05, -0.05);
     add(g, new THREE.CylinderGeometry(0.045, 0.04, 0.03, 12), mat(0x8a6a40), 0.34, top + 0.175, -0.05);
 
     // a crystal ball on a gold stand
     add(g, new THREE.CylinderGeometry(0.035, 0.05, 0.03, 16), gold, -0.34, top + 0.015, 0.0);
-    this.ball = add(g, new THREE.SphereGeometry(0.075, 24, 16), mat(0xb48cff, { transparent: true, opacity: 0.6, roughness: 0.05, metalness: 0.1, emissive: 0x3a1a6a }), -0.34, top + 0.1, 0.0);
+    t.ball = add(g, new THREE.SphereGeometry(0.075, 24, 16), mat(0xb48cff, { transparent: true, opacity: 0.6, roughness: 0.05, metalness: 0.1, emissive: 0x3a1a6a }), -0.34, top + 0.1, 0.0);
 
     // the new moon's note, folded on the empty table
-    this.note = add(g, new THREE.BoxGeometry(0.12, 0.004, 0.08), mat(0xeadfc4, { roughness: 0.9 }), 0, top + 0.003, 0.05);
-    this.note.rotation.y = 0.3;
-    this.note.visible = false;
+    t.note = add(g, new THREE.BoxGeometry(0.12, 0.004, 0.08), mat(0xeadfc4, { roughness: 0.9 }), 0, top + 0.003, 0.05);
+    t.note.rotation.y = 0.3;
+    t.note.visible = false;
 
     // the witch, behind her table: a black robe, a rebozo round her shoulders, her hat, and eyes that catch the candles
-    const her = this.her = new THREE.Group();
+    const her = t.her = new THREE.Group();
     her.position.set(0, 0, -0.88);
     g.add(her);
     const robe = new THREE.LatheGeometry([[0.36, 0], [0.31, 0.3], [0.23, 0.8], [0.17, 1.2], [0.11, 1.38], [0.0, 1.42]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
     add(her, robe, mat(0x18101f, { roughness: 0.95 })).castShadow = true;
-    add(her, new THREE.CylinderGeometry(0.13, 0.28, 0.26, 24, 1, true), mat(0x6b1f5f, { roughness: 0.9, side: THREE.DoubleSide }), 0, 1.25, 0.01);
+    add(her, new THREE.CylinderGeometry(0.13, 0.28, 0.26, 24, 1, true), mat(site.shawl, { roughness: 0.9, side: THREE.DoubleSide }), 0, 1.25, 0.01);
     // (the rebozo's stripes)
     for (const y of [1.17, 1.23]) { const s = add(her, new THREE.TorusGeometry(0.26 - (y - 1.17) * 0.9, 0.006, 4, 32), mat(0xe2a33a), 0, y, 0.01); s.rotation.x = Math.PI / 2; }
     const skin = mat(0x8f5e40, { roughness: 0.7 });
-    this.head = new THREE.Group(); this.head.position.set(0, 1.52, 0); her.add(this.head);
-    add(this.head, new THREE.SphereGeometry(0.105, 20, 14), skin);
+    t.head = new THREE.Group(); t.head.position.set(0, 1.52, 0); her.add(t.head);
+    add(t.head, new THREE.SphereGeometry(0.105, 20, 14), skin);
     const hair = mat(0x120a0a, { roughness: 0.9 });
-    add(this.head, new THREE.SphereGeometry(0.115, 20, 14), hair, 0, 0.015, -0.025).scale.set(1, 1.05, 0.95);
+    add(t.head, new THREE.SphereGeometry(0.115, 20, 14), hair, 0, 0.015, -0.025).scale.set(1, 1.05, 0.95);
     add(her, new THREE.BoxGeometry(0.22, 0.36, 0.05), hair, 0, 1.36, -0.09);
-    for (const side of [-1, 1]) add(this.head, new THREE.SphereGeometry(0.011, 8, 6), glow(1.4, 1.1, 0.35), side * 0.035, 0.005, 0.098);
-    add(this.head, new THREE.CylinderGeometry(0.34, 0.34, 0.012, 36), mat(0x151017), 0, 0.09, 0);
-    const cone = add(this.head, new THREE.ConeGeometry(0.15, 0.5, 24), mat(0x151017), 0, 0.34, -0.01);
+    for (const side of [-1, 1]) add(t.head, new THREE.SphereGeometry(0.011, 8, 6), glow(1.4, 1.1, 0.35), side * 0.035, 0.005, 0.098);
+    add(t.head, new THREE.CylinderGeometry(0.34, 0.34, 0.012, 36), mat(0x151017), 0, 0.09, 0);
+    const cone = add(t.head, new THREE.ConeGeometry(0.15, 0.5, 24), mat(0x151017), 0, 0.34, -0.01);
     cone.rotation.set(-0.15, 0, 0.2);
-    add(this.head, new THREE.CylinderGeometry(0.153, 0.153, 0.045, 24), mat(0x6b1f5f), 0, 0.115, 0);
+    add(t.head, new THREE.CylinderGeometry(0.153, 0.153, 0.045, 24), mat(site.shawl), 0, 0.115, 0);
     // her arms, out to the table's edge
     for (const side of [-1, 1]) {
       const from = new THREE.Vector3(side * 0.2, 1.3, 0.02), to = new THREE.Vector3(side * 0.16, 0.83, 0.42);
@@ -212,23 +240,23 @@ class Witch {
     }
 
     // the cat, sat by the table, its tail curled up behind it
-    const cat = this.cat = new THREE.Group();
+    const cat = t.cat = new THREE.Group();
     cat.position.set(0.78, 0, 0.25);
     cat.rotation.y = -0.4;
     g.add(cat);
-    const fur = mat(0x0b0a0e, { roughness: 0.85 });
+    const fur = mat(site.fur, { roughness: 0.85 });
     add(cat, new THREE.SphereGeometry(0.1, 16, 12), fur, 0, 0.12, 0).scale.set(0.95, 1.25, 1.1);
     add(cat, new THREE.SphereGeometry(0.068, 16, 12), fur, 0, 0.29, 0.04);
     for (const side of [-1, 1]) {
       const ear = add(cat, new THREE.ConeGeometry(0.025, 0.06, 8), fur, side * 0.04, 0.36, 0.035);
       ear.rotation.z = -side * 0.25;
-      add(cat, new THREE.SphereGeometry(0.011, 8, 6), glow(0.5, 2.2, 0.4), side * 0.025, 0.3, 0.1);
+      add(cat, new THREE.SphereGeometry(0.011, 8, 6), glow(...site.eyes), side * 0.025, 0.3, 0.1);
     }
     const tail = new THREE.CatmullRomCurve3([[0, 0.04, -0.08], [0.02, 0.03, -0.2], [0.08, 0.12, -0.24], [0.1, 0.24, -0.2], [0.06, 0.3, -0.14]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    this.tail = add(cat, new THREE.TubeGeometry(tail, 16, 0.016, 6, false), fur);
+    t.tail = add(cat, new THREE.TubeGeometry(tail, 16, 0.016, 6, false), fur);
 
     // Día de Muertos: marigolds in a clay pot, pan de muerto, a sugar skull and a string of papel picado over the table
-    const muertos = this.muertos = new THREE.Group();
+    const muertos = t.muertos = new THREE.Group();
     g.add(muertos);
     add(muertos, new THREE.CylinderGeometry(0.05, 0.035, 0.08, 12), mat(0xb5532a), -0.4, top + 0.04, 0.24);
     const marigold = mat(0xff8a00, { roughness: 0.7, emissive: 0x401800 });
@@ -239,7 +267,7 @@ class Witch {
     add(muertos, new THREE.SphereGeometry(0.035, 14, 10), mat(0xfbf6ee, { roughness: 0.6 }), 0.2, top + 0.035, 0.36);
     const pole = mat(0x6a4a2a);
     for (const side of [-1, 1]) add(muertos, new THREE.CylinderGeometry(0.015, 0.015, 2.3, 8), pole, side * 1.05, 1.15, -0.55);
-    this.picado = [];
+    t.picado = [];
     const papers = [0xd6246e, 0xf28c28, 0x1aa6b7, 0x2a9d4b, 0xffd21f, 0x7b3fb5, 0xd6246e, 0xf28c28, 0x1aa6b7];
     papers.forEach((c, i) => {
       const x = -0.9 + (i / (papers.length - 1)) * 1.8;
@@ -248,10 +276,17 @@ class Witch {
       flag.geometry.translate(0, -0.1, 0);
       flag.position.set(x, 2.22 - sag, -0.55);
       muertos.add(flag);
-      this.picado.push({ flag, seed: i * 1.7 });
+      t.picado.push({ flag, seed: i * 1.7 });
     });
     muertos.visible = false;
+    return t;
+  }
 
+  buildFairy() {
+    const mat = (color, o = {}) => new THREE.MeshStandardNodeMaterial({ color, roughness: 0.8, ...o });
+    const glow = (r, g, b, o = {}) => new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(r, g, b), ...o });
+    const add = (parent, geo, m, x = 0, y = 0, z = 0) => { const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); parent.add(mesh); return mesh; };
+    const gold = mat(0xd4ab55, { metalness: 0.7, roughness: 0.35 });
     // the tiny door, on Main Street, while The Fairy Door's errand is on
     const fairy = this.fairy = new THREE.Group();
     add(fairy, new THREE.BoxGeometry(0.16, 0.24, 0.025), mat(0x6b3d1f, { roughness: 0.7 }), 0, 0.12, 0);
@@ -266,19 +301,41 @@ class Witch {
 
   // where everything stands: on the ground, which is only there once the city's terrain is
   place() {
-    let gy = -Infinity;
-    for (let a = 0; a < 6.28; a += 1.05) gy = Math.max(gy, groundHeight(TABLE.x + Math.cos(a) * 0.8, TABLE.z + Math.sin(a) * 0.8));
-    if (!Number.isFinite(gy)) return;
-    this.group.position.set(TABLE.x, gy + LIFT.lawn, TABLE.z);
-    this.group.rotation.y = Math.atan2(FACING.x - TABLE.x, FACING.z - TABLE.z);
-    const fy = groundHeight(FAIRY_DOOR.x, FAIRY_DOOR.z);
-    this.fairy.position.set(FAIRY_DOOR.x, (Number.isFinite(fy) ? fy : gy) + LIFT.curb, FAIRY_DOOR.z);
-    this.fairy.rotation.y = FAIRY_DOOR.yaw;
-    // the game stops three.js working out where things are once the city's built (main.js: the scene's
-    // matrixWorldAutoUpdate goes off), so what moves after that says so itself
-    this.group.updateMatrixWorld(true);
-    this.fairy.updateMatrixWorld(true);
-    this.placed = true;
+    // (the game stops three.js working out where things are once the city's built (main.js: the scene's
+    // matrixWorldAutoUpdate goes off), so what moves after that says so itself: updateMatrixWorld)
+    for (const t of this.tables) {
+      if (t.placed) continue;
+      const { table, facing } = t.site;
+      let gy = -Infinity;
+      for (let a = 0; a < 6.28; a += 1.05) gy = Math.max(gy, groundHeight(table.x + Math.cos(a) * 0.8, table.z + Math.sin(a) * 0.8));
+      if (!Number.isFinite(gy)) continue;
+      t.group.position.set(table.x, gy + LIFT.lawn, table.z);
+      t.group.rotation.y = Math.atan2(facing.x - table.x, facing.z - table.z);
+      t.group.updateMatrixWorld(true);
+      t.placed = true;
+    }
+    if (!this.fairyPlaced) {
+      const fy = groundHeight(FAIRY_DOOR.x, FAIRY_DOOR.z);
+      if (Number.isFinite(fy)) {
+        this.fairy.position.set(FAIRY_DOOR.x, fy + LIFT.curb, FAIRY_DOOR.z);
+        this.fairy.rotation.y = FAIRY_DOOR.yaw;
+        this.fairy.updateMatrixWorld(true);
+        this.fairyPlaced = true;
+      }
+    }
+    this.placed = this.tables.every((t) => t.placed);
+  }
+
+  // the witch's table within reach of `p`, or null
+  tableNear(p = this.cm.entities.person.position) {
+    return this.tables.find((t) => t.placed && distTo(p, t.site.table) < REACH) || null;
+  }
+
+  // the cards on a table put away
+  hideSpread(t) {
+    if (!t) return;
+    t.spread.forEach((m) => { m.visible = false; });
+    t.oracleCard.visible = false;
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -356,7 +413,8 @@ class Witch {
     const p = this.panel;
     p.replaceChildren();
     const head = document.createElement('header');
-    head.innerHTML = '<span class="witch-sigil" aria-hidden="true">☾ ✦ ☽</span><h2>The Witch of the Diag</h2>';
+    head.innerHTML = '<span class="witch-sigil" aria-hidden="true">☾ ✦ ☽</span><h2></h2>';
+    head.querySelector('h2').textContent = r.table.site.name;
     const x = document.createElement('button');
     x.className = 'witch-x'; x.type = 'button'; x.dataset.act = 'close'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
     head.append(x);
@@ -465,16 +523,17 @@ class Witch {
   // ---------------------------------------------------------------------------------------------------------------
   // a reading
   // ---------------------------------------------------------------------------------------------------------------
-  near(p = this.cm.entities.person.position) { return this.placed && distTo(p, TABLE) < REACH; }
+  near(p = this.cm.entities.person.position) { return !!this.tableNear(p); }
 
   // what F does here on foot ('' for nothing)
   words() {
     const cm = this.cm, p = cm.entities.person;
     if (cm.activeMode !== 'person' || p.sitting || p.onBus) return '';
     if (this.panelOpen) return 'Close the reading';
-    if (!this.near(p.position)) return '';
+    const t = this.tableNear(p.position);
+    if (!t) return '';
     if (this.newMoon) return 'Read the note';
-    return this.reading ? 'Look at your reading' : 'Have your cards read';
+    return this.reading?.table === t ? 'Look at your reading' : 'Have your cards read';
   }
 
   // F: a reading, or the reading put away. True when it was hers to handle.
@@ -482,27 +541,30 @@ class Witch {
     if (this.grimoireOpen) { this.closeGrimoire(); return true; }
     if (this.panelOpen) { this.closePanel(); return true; }
     const p = this.cm.entities.person;
-    if (this.cm.activeMode !== 'person' || !this.near(p.position)) return false;
-    // the cards still on the table: looked at again (walk off and come back for a new reading)
-    if (this.reading && !this.newMoon) { this.openPanel(); return true; }
-    this.read();
+    const t = this.cm.activeMode === 'person' ? this.tableNear(p.position) : null;
+    if (!t) return false;
+    // the cards still on this table: looked at again (walk off and come back for a new reading)
+    if (this.reading?.table === t && !this.newMoon) { this.openPanel(); return true; }
+    this.read(t);
     return true;
   }
 
-  read() {
+  read(t = this.tableNear() || this.tables[0]) {
     if (this.dealing) return;
     if (this.newMoon) { this.notice('“Gone gathering. Back when there’s a moon.” — W.', 4.5); return; }
     if (this.wantedStars() >= 3) { this.notice('“The cards don’t like sirens. Come back when it’s quiet.”', 4); this.sound('hiss'); return; }
     const again = this.state.quest && !this.state.quest.done;
-    this.notice(again ? '“Another reading? The cards sigh… but fine.”' : `“${pick(SHUFFLES)}”`, 2.2);
+    this.notice(again ? '“Another reading? The cards sigh… but fine.”' : `“${pick(t.site.shuffles)}”`, 2.2);
     this.sound('shuffle');
     this.dealing = true;
-    this.dealTimer = setTimeout(() => { this.dealing = false; this.deal(); }, 1300);
+    this.dealTimer = setTimeout(() => { this.dealing = false; this.deal({ table: t }); }, 1300);
   }
 
-  // `force` is for the tests (tests/specs/witch.test.js): `cards` ([id, reversed] each, as many as the spread
-  // takes), `oracle` and `loteria` (an id, or null for none) laid as given rather than drawn
+  // `force.table`: the table she deals at (the one within reach, or the Diag's). The rest is for the tests
+  // (tests/specs/witch.test.js): `cards` ([id, reversed] each, as many as the spread takes), `oracle` and `loteria`
+  // (an id, or null for none) laid as given rather than drawn
   deal(force = {}) {
+    const t = force.table || this.tableNear() || this.tables[0], site = t.site;
     const eggs = this.eggs;
     const full = force.cards ? force.cards.length > 3 : eggs.has('full') || (this.moonPhase > 0.47 && this.moonPhase < 0.53);
     const midnight = eggs.has('midnight') || (() => { const h = gameTime().sec / 3600; return h >= 23 || h < 1; })();
@@ -516,16 +578,18 @@ class Witch {
     const majors = new Set(this.state.tarot.filter((id) => /^M\d+$/.test(id) && id !== 'M22'));
     let wolverine = false;
     if ((majors.size >= 22 && !this.state.wolverine) || eggs.has('wolverine')) { cards[n - 1] = { id: WOLVERINE.id, rev: false }; wolverine = true; }
-    // the oracle: one not yet in the grimoire, more often than not
-    const fresh = ORACLE.filter((o) => !this.state.oracle.includes(o.id));
-    const oracle = force.oracle || (fresh.length && Math.random() < 0.75 ? pick(fresh) : pick(ORACLE)).id;
+    // the oracle: one not yet in the grimoire, more often than not (and never an errand to where you stand)
+    const deckHere = ORACLE.filter((o) => !site.skip.includes(o.id));
+    const fresh = deckHere.filter((o) => !this.state.oracle.includes(o.id));
+    const oracle = force.oracle || (fresh.length && Math.random() < 0.75 ? pick(fresh) : pick(deckHere)).id;
     // the abuela's Lotería: a card slips out one reading in ten, one in three on Día de Muertos
     const muertos = isMuertos(eggs);
     const loteria = 'loteria' in force ? force.loteria
       : eggs.has('loteria') || Math.random() < (muertos ? 1 / 3 : 1 / 10) ? pick(LOTERIA).id : null;
     const future = TAROT_BY_ID.get(cards[n - 1].id);
     const bonus = future.major && future.place && TELEPORT_LOCATIONS[future.place] ? { card: future.id, place: future.place } : null;
-    this.reading = { deck: deck.slice(n), cards, oracle, loteria, midnight, peeks: {}, bonus, said: '' };
+    if (this.reading && this.reading.table !== t) this.hideSpread(this.reading.table);
+    this.reading = { table: t, deck: deck.slice(n), cards, oracle, loteria, midnight, peeks: {}, bonus, said: '' };
     // and something to listen to on the way, from the Future card (vibe.js)
     this.reading.vibe = this.vibeOf()?.suggest(future) || null;
 
@@ -538,7 +602,9 @@ class Witch {
     if (death && midnight) lines.push('Midnight, and Death. Don’t flinch — not an ending, a change.');
     const tower = cards.some((c) => c.id === 'M16');
     if (tower) lines.push('The Tower. Listen… the tower heard.');
-    if (loteria) lines.push(muertos ? '¡Lotería! My abuela’s deck — on Día de Muertos she visits, and she brings her cards.' : '¡Lotería! Ay, that’s my abuela’s deck. It gets in with the others. It never slips out by accident.');
+    if (loteria) lines.push(muertos ? '¡Lotería! My abuela’s deck — on Día de Muertos she visits, and she brings her cards.'
+      : site.id === 'kerrytown' ? '¡Lotería! Our abuela’s deck. My sister thinks she has it. She has half.'
+        : '¡Lotería! Ay, that’s my abuela’s deck. It gets in with the others. It never slips out by accident.');
     if (!lines.length) lines.push(`${future.name} in your future. ${ORACLE_BY_ID.get(oracle).name} says go.`);
     this.reading.said = lines.join(' ');
 
@@ -546,7 +612,7 @@ class Witch {
     const old = this.state.quest;
     if (old && !old.done) { const e = this.entryOf(old.at); if (e && e.outcome === 'open') e.outcome = 'aside'; }
     const at = Date.now();
-    this.state.history = [{ at, cards: cards.map((c) => [c.id, c.rev ? 1 : 0]), oracle, loteria, peeks: [], full, midnight: death && midnight, outcome: 'open' },
+    this.state.history = [{ at, site: site.id, cards: cards.map((c) => [c.id, c.rev ? 1 : 0]), oracle, loteria, peeks: [], full, midnight: death && midnight, outcome: 'open' },
       ...this.state.history].slice(0, 60);
     this.reading.at = at;
     this.state.quest = { at, oracle, place: ORACLE_BY_ID.get(oracle).place, cards: cards.map((c) => c.id), peeks: [], bonus, stage: 'oracle', done: false };
@@ -554,12 +620,12 @@ class Witch {
     if (wolverine) { this.state.wolverine = true; this.state.tarot = [...new Set([...this.state.tarot, WOLVERINE.id])]; }
     if (loteria) this.state.loteria = [...new Set([...this.state.loteria, loteria])];
     this.persist();
-    log(`[witch] reading ${this.state.readings}: ${cards.map((c) => `${TAROT_BY_ID.get(c.id).name}${c.rev ? ' (rev)' : ''}`).join(', ')}; oracle ${oracle}${loteria ? `; lotería ${loteria}` : ''}`);
+    log(`[witch] reading ${this.state.readings} ${site.where}: ${cards.map((c) => `${TAROT_BY_ID.get(c.id).name}${c.rev ? ' (rev)' : ''}`).join(', ')}; oracle ${oracle}${loteria ? `; lotería ${loteria}` : ''}`);
 
     // on the table: the cards laid, the oracle's under them
-    this.spread.forEach((m, i) => { m.visible = i < 3; });
-    this.oracleCard.visible = true;
-    if (death && midnight) this.gutter = 6;
+    t.spread.forEach((m, i) => { m.visible = i < 3; });
+    t.oracleCard.visible = true;
+    if (death && midnight) { this.gutter = 6; this.gutterTable = t; }
     if (tower) this.ringTower();
     this.openPanel();
     this.sound(loteria ? 'loteria' : 'deal');
@@ -662,7 +728,7 @@ class Witch {
     if (haveL.size) section('La Lotería de la abuela', LOTERIA, 'loteria', (c) => haveL.has(c.id));
     const foot = document.createElement('p');
     foot.className = 'witch-foot';
-    foot.textContent = st.readings ? `${st.readings} reading${st.readings === 1 ? '' : 's'} at the Diag. Cards join the grimoire when their reading comes true.` : 'Empty. Find the witch on the Diag.';
+    foot.textContent = st.readings ? `${st.readings} reading${st.readings === 1 ? '' : 's'}. Cards join the grimoire when their reading comes true.` : 'Empty. Find a witch: on the Diag, or at the Kerrytown Farmers Market.';
     book.append(foot);
     g.append(book);
   }
@@ -673,7 +739,7 @@ class Witch {
     if (!hist.length) {
       const p = document.createElement('p');
       p.className = 'witch-foot';
-      p.textContent = 'No readings yet. Find the witch on the Diag, by the block M, and press F.';
+      p.textContent = 'No readings yet. Find a witch (on the Diag by the block M, or at the Kerrytown Farmers Market) and press F.';
       book.append(p);
       return;
     }
@@ -693,6 +759,8 @@ class Witch {
       kind.className = 'witch-past-kind';
       kind.textContent = e.cards.length > 3 ? 'Celtic Cross · full moon' : 'Past · Present · Future';
       if (e.midnight) kind.textContent += ' · at midnight';
+      const who = SITE_BY_ID.get(e.site);
+      if (who) kind.textContent += ` · ${who.where}`;
       const status = document.createElement('span');
       const state = e.outcome === 'true' ? (e.bonus ? ['true', 'Came true ✦ and the bonus stop'] : ['true', 'Came true ✓'])
         : e.outcome === 'aside' ? ['aside', 'Set aside for a new reading'] : e.at === current ? ['open', 'Still waiting… go!'] : ['aside', 'Never finished'];
@@ -794,9 +862,11 @@ class Witch {
   checkMoon() {
     this.moonPhase = this.eggs.has('full') ? 0.5 : this.eggs.has('new') ? 0 : moonAge();
     this.newMoon = this.moonPhase < 0.025 || this.moonPhase > 0.975;
-    this.her.visible = this.cat.visible = !this.newMoon;
-    this.note.visible = this.newMoon;
-    this.muertos.visible = isMuertos(this.eggs) && !this.newMoon;
+    for (const t of this.tables) {
+      t.her.visible = t.cat.visible = !this.newMoon;
+      t.note.visible = this.newMoon;
+      t.muertos.visible = isMuertos(this.eggs) && !this.newMoon;
+    }
   }
 
   update(dt) {
@@ -804,32 +874,12 @@ class Witch {
     if (!this.placed) this.place();
     const cm = this.cm, foot = cm.entities.person.position;
     const p = cm.getActiveEntity?.()?.position || foot;
-    const near = distTo(p, TABLE) < 500;
-    this.group.visible = near;
     if ((this.moonCheck -= dt) <= 0) { this.moonCheck = 60; this.checkMoon(); }
-
-    if (near) {
-      const t = this.t;
-      // candles: a flicker, and a gutter when Death comes at midnight
-      if (this.gutter > 0) this.gutter -= dt;
-      const low = this.gutter > 0 ? 0.25 + Math.abs(Math.sin(t * 23)) * 0.35 : 1;
-      for (const f of this.flames) {
-        const k = low * (0.85 + Math.sin(t * 9 + f.seed) * 0.08 + Math.sin(t * 23 + f.seed * 3) * 0.06);
-        f.flame.scale.set(1, k, 1);
-        f.flame.position.y = f.y + (k - 1) * 0.02;
-        f.halo.scale.setScalar(0.6 + k * 0.5);
-      }
-      this.brew.scale.y = 1 + Math.sin(t * 1.3) * 0.08;
-      this.ball.rotation.y = t * 0.4;
-      this.her.rotation.z = Math.sin(t * 0.7) * 0.025;
-      // she watches the player, within reason
-      const local = this.group.worldToLocal(new THREE.Vector3(foot.x, this.group.position.y + 1.5, foot.z));
-      const want = Math.max(-0.7, Math.min(0.7, Math.atan2(local.x, local.z + 0.88)));
-      this.head.rotation.y += (want - this.head.rotation.y) * Math.min(1, dt * 3);
-      this.tail.rotation.y = Math.sin(t * 1.1) * 0.25;
-      if (this.muertos.visible) for (const { flag, seed } of this.picado) flag.rotation.x = Math.sin(t * 2 + seed) * 0.25;
-      // (the candles, her head and the cat's tail moved: see place())
-      this.group.updateMatrixWorld(true);
+    if (this.gutter > 0) this.gutter -= dt;
+    for (const t of this.tables) {
+      const near = distTo(p, t.site.table) < 500;
+      t.group.visible = near;
+      if (near) this.animate(t, dt, foot);
     }
 
     // the block M: step on it and she calls out
@@ -837,7 +887,7 @@ class Witch {
       const onM = distTo(foot, DIAG_M) < DIAG_M.r;
       if (onM && !this.onM) {
         this.mStepAt = performance.now();
-        if (!this.newMoon && distTo(foot, TABLE) < 40 && performance.now() - this.mWarnedAt > 20e3) {
+        if (!this.newMoon && distTo(foot, TABLE) < 40 && performance.now() - this.mWarnedAt > 20e3) { // (the Diag's witch)
           this.mWarnedAt = performance.now();
           this.notice('“¡Ay, no! You stepped on the M. You’ll fail your first blue book.”', 4);
           log('[witch] the player stepped on the block M');
@@ -847,8 +897,9 @@ class Witch {
     }
 
     // walked off from the table: the reading put away
-    if (this.panelOpen && (cm.activeMode !== 'person' || distTo(foot, TABLE) > LEAVE)) this.closePanel();
-    if (this.reading && !this.panelOpen && distTo(foot, TABLE) > 30) { this.reading = null; this.spread.forEach((m) => { m.visible = false; }); this.oracleCard.visible = false; }
+    const at = this.reading?.table.site.table;
+    if (this.panelOpen && (cm.activeMode !== 'person' || !at || distTo(foot, at) > LEAVE)) this.closePanel();
+    if (this.reading && !this.panelOpen && distTo(foot, at) > 30) { this.hideSpread(this.reading.table); this.reading = null; }
 
     // the errand: four times a second
     if ((this.tick -= dt) <= 0) {
@@ -863,6 +914,29 @@ class Witch {
       if (fairyOn && cm.activeMode === 'person' && distTo(foot, FAIRY_DOOR) < 1.6) this.findFairy();
     }
     if (this.fairy.visible) this.fairyGlow.material.opacity = 0.08 + Math.sin(this.t * 3) * 0.05;
+  }
+
+  // one table up close: candles flickering (guttering when Death comes at midnight), the brew, the ball, her head
+  // following the player, the cat's tail, the papel picado
+  animate(t, dt, foot) {
+    const time = this.t;
+    const low = this.gutter > 0 && t === this.gutterTable ? 0.25 + Math.abs(Math.sin(time * 23)) * 0.35 : 1;
+    for (const f of t.flames) {
+      const k = low * (0.85 + Math.sin(time * 9 + f.seed) * 0.08 + Math.sin(time * 23 + f.seed * 3) * 0.06);
+      f.flame.scale.set(1, k, 1);
+      f.flame.position.y = f.y + (k - 1) * 0.02;
+      f.halo.scale.setScalar(0.6 + k * 0.5);
+    }
+    t.brew.scale.y = 1 + Math.sin(time * 1.3) * 0.08;
+    t.ball.rotation.y = time * 0.4;
+    t.her.rotation.z = Math.sin(time * 0.7) * 0.025;
+    const local = t.group.worldToLocal(new THREE.Vector3(foot.x, t.group.position.y + 1.5, foot.z));
+    const want = Math.max(-0.7, Math.min(0.7, Math.atan2(local.x, local.z + 0.88)));
+    t.head.rotation.y += (want - t.head.rotation.y) * Math.min(1, dt * 3);
+    t.tail.rotation.y = Math.sin(time * 1.1) * 0.25;
+    if (t.muertos.visible) for (const { flag, seed } of t.picado) flag.rotation.x = Math.sin(time * 2 + seed) * 0.25;
+    // (the candles, her head and the cat's tail moved: see place())
+    t.group.updateMatrixWorld(true);
   }
 
   get audio() { return this.audioOf(); }
@@ -938,12 +1012,11 @@ class Witch {
   dispose() {
     clearTimeout(this.dealTimer); clearTimeout(this.flipTimer);
     window.removeEventListener('keydown', this.onKey, true);
-    this.group.removeFromParent();
+    for (const t of this.tables) { t.group.removeFromParent(); t.group.traverse((o) => { o.geometry?.dispose(); }); }
     this.fairy.removeFromParent();
-    this.group.traverse((o) => { o.geometry?.dispose(); });
     this.fairy.traverse((o) => { o.geometry?.dispose(); });
     this.panel.remove(); this.grimoire.remove(); this.questEl.remove();
   }
 }
 
-export { Witch, TABLE as WITCH_TABLE };
+export { Witch, TABLE as WITCH_TABLE, SITES as WITCH_SITES };

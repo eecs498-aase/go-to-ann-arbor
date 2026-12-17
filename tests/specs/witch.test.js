@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { suite, test, cleanup, assert, eq, near, wait, waitFor, stubRandom, key } from '/tests/harness.js';
 import { makeWitch, fakeAudio, WITCH_TABLE } from '/tests/specs/helpers.js';
+import { WITCH_SITES } from '/js/witch.js';
 import { TAROT, ORACLE } from '/js/tarot-deck.js';
 import { TELEPORT_LOCATIONS } from '/js/city-config.js';
 import { setBellTower } from '/js/burton-bells.js';
@@ -17,7 +18,7 @@ suite('Witch: her table', () => {
     scene.matrixWorldAutoUpdate = false; // as main.js sets it once the city is built
     const { w } = makeWitch({ scene });
     assert(w.placed, 'placed on the ground');
-    const p = new THREE.Vector3().setFromMatrixPosition(w.group.matrixWorld);
+    const p = new THREE.Vector3().setFromMatrixPosition(w.tables[0].group.matrixWorld);
     near(p.x, WITCH_TABLE.x, 0.01, 'drawn at the table, not the origin (x)');
     near(p.z, WITCH_TABLE.z, 0.01, 'z');
     assert(Math.hypot(WITCH_TABLE.x - DIAG_M.x, WITCH_TABLE.z - DIAG_M.z) < 12, 'a few steps from the M');
@@ -25,15 +26,15 @@ suite('Witch: her table', () => {
   test('her candles and head move each frame (their positions updated too)', () => {
     const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;
     const { w } = makeWitch({ scene });
-    const flame = w.flames[0].flame;
+    const flame = w.tables[0].flames[0].flame;
     const before = flame.matrixWorld.elements.slice();
     w.update(0.37);
     assert(flame.matrixWorld.elements.some((v, i) => Math.abs(v - before[i]) > 1e-6), 'the flame flickered in its drawn matrix');
   });
   test('is hidden from far away and shown up close', () => {
     const { w, at } = makeWitch();
-    at(WITCH_TABLE.x + 900, WITCH_TABLE.z); assert(!w.group.visible, 'hidden 900 m off');
-    at(WITCH_TABLE.x + 50, WITCH_TABLE.z); assert(w.group.visible, 'shown 50 m off');
+    at(WITCH_TABLE.x + 900, WITCH_TABLE.z); assert(!w.tables[0].group.visible, 'hidden 900 m off');
+    at(WITCH_TABLE.x + 50, WITCH_TABLE.z); assert(w.tables[0].group.visible, 'shown 50 m off');
   });
   test('the F hint says what F does: only on foot, only within reach', () => {
     const { w, cm, at } = makeWitch();
@@ -191,7 +192,7 @@ suite('Witch: easter eggs', () => {
   test('new moon: her table is empty with a note, gone gathering', () => {
     const { w, last } = makeWitch();
     w.eggs = new Set(['new']); w.checkMoon();
-    assert(w.newMoon && !w.her.visible && w.note.visible);
+    assert(w.newMoon && w.tables.every((t) => !t.her.visible && t.note.visible), 'both tables empty');
     eq(w.words(), 'Read the note');
     w.pressF();
     assert(last().includes('Gone gathering'));
@@ -245,9 +246,8 @@ suite('Witch: easter eggs', () => {
     w.deal({ cards: [['M13', 0], ['Cups-2', 0], ['Wands-5', 0]], oracle: 'rock', loteria: null });
     eq(w.panel.querySelector('.tcard-meaning').textContent, 'Not an ending — a change.');
     assert(w.gutter > 0, 'guttering');
-    const h0 = w.flames[0].flame.scale.y;
     w.update(0.1);
-    assert(w.flames[0].flame.scale.y < 0.7, 'the flames low');
+    assert(w.tables[0].flames[0].flame.scale.y < 0.7, 'the flames low');
   });
   test('¡Lotería!: one of the abuela’s cards slips out, with its verse, and goes in the grimoire', () => {
     const { w } = makeWitch();
@@ -265,7 +265,7 @@ suite('Witch: easter eggs', () => {
     eq(w.reading.loteria, null, 'no Lotería at 0.2 on an ordinary day');
     w.eggs = new Set(['muertos']); w.checkMoon(); w.deal();
     assert(w.reading.loteria, 'a Lotería card at 0.2 on Día de Muertos');
-    assert(w.muertos.visible, 'the table dressed for Día de Muertos');
+    assert(w.tables.every((t) => t.muertos.visible), 'both tables dressed for Día de Muertos');
   });
 });
 
@@ -357,5 +357,96 @@ suite('Witch: saved between plays', () => {
     w.state.tarot = ['M0'];
     eq(key('KeyG').defaultPrevented, false, 'her keys are gone');
     makeWitch(); // (the cleanup disposes the first again: harmless)
+  });
+});
+
+suite('Witch of Kerrytown: her sister at the Farmers Market', () => {
+  const KT = WITCH_SITES.find((s) => s.id === 'kerrytown');
+  const atKerrytown = (h) => h.at(KT.table.x + 1.5, KT.table.z);
+  test('there are two witches, the Diag’s and Kerrytown’s, a long walk apart', () => {
+    eq(WITCH_SITES.map((s) => s.id), ['diag', 'kerrytown']);
+    assert(Math.hypot(KT.table.x - WITCH_TABLE.x, KT.table.z - WITCH_TABLE.z) > 500);
+  });
+  test('her table stands at Kerrytown, drawn there, in green velvet with an orange cat', () => {
+    const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;
+    const { w } = makeWitch({ scene });
+    const t = w.tables[1];
+    const p = new THREE.Vector3().setFromMatrixPosition(t.group.matrixWorld);
+    near(p.x, KT.table.x, 0.01); near(p.z, KT.table.z, 0.01);
+    assert(scene.children.includes(t.group), 'in the scene');
+    eq(KT.cloth, 0x123d2a); eq(KT.fur, 0xc8742a);
+  });
+  test('only the table near you is drawn', () => {
+    const h = makeWitch();
+    atKerrytown(h);
+    assert(h.w.tables[1].group.visible && !h.w.tables[0].group.visible);
+  });
+  test('F at her table: her own lines, her name on the reading', async () => {
+    const h = makeWitch();
+    atKerrytown(h);
+    eq(h.w.words(), 'Have your cards read');
+    h.w.pressF();
+    assert(KT.shuffles.some((l) => h.notices[0].includes(l)), `her line: ${h.notices[0]}`);
+    await waitFor(() => h.w.panelOpen, 2500, 'her reading');
+    eq(h.w.panel.querySelector('h2').textContent, 'The Witch of Kerrytown');
+    eq(h.w.reading.table, h.w.tables[1]);
+    assert(h.w.tables[1].spread.every((m) => m.visible) && !h.w.tables[0].spread[0].visible, 'the cards on her table only');
+  });
+  test('she never sends you to Kerrytown Market, where you already are', () => {
+    stubRandom(0.5);
+    const h = makeWitch();
+    atKerrytown(h);
+    h.w.state.oracle = ORACLE.filter((o) => o.id !== 'kerrytown').map((o) => o.id); // only Kerrytown left unseen
+    for (let i = 0; i < 30; i++) { h.w.deal(); assert(h.w.reading.oracle !== 'kerrytown', 'sent to Kerrytown'); }
+  });
+  test('one grimoire: a reading from her comes true into the same book, and Past readings says who read it', () => {
+    const h = makeWitch();
+    h.w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null }); // the Diag's
+    h.at(THE_ROCK.x, THE_ROCK.z);
+    atKerrytown(h);
+    h.w.deal({ cards: [['M0', 0], ['M1', 0], ['Cups-9', 0]], oracle: 'alley', loteria: null });
+    h.at(487, 12); // Graffiti Alley
+    eq(h.w.state.tarot.length, 6);
+    eq(h.w.state.history.map((e) => e.site), ['kerrytown', 'diag']);
+    h.w.openGrimoire('past');
+    const kinds = [...h.w.grimoire.querySelectorAll('.witch-past-kind')].map((k) => k.textContent);
+    assert(kinds[0].includes('at Kerrytown') && kinds[1].includes('on the Diag'), kinds.join(' | '));
+  });
+  test('a reading at one table puts away the cards on the other', () => {
+    const h = makeWitch();
+    h.w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    atKerrytown(h);
+    h.w.pressF(); // a new reading here, not the Diag's again
+    assert(h.w.dealing, 'she shuffles');
+    h.w.deal({ table: h.w.tables[1], cards: [['M0', 0], ['M1', 0], ['M2', 0]], oracle: 'rock', loteria: null });
+    assert(!h.w.tables[0].spread[0].visible, 'the Diag’s cards put away');
+  });
+  test('walking off from her table closes her reading', () => {
+    const h = makeWitch();
+    atKerrytown(h);
+    h.w.deal({ table: h.w.tables[1], cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    assert(h.w.panelOpen);
+    h.at(KT.table.x + 12, KT.table.z);
+    assert(!h.w.panelOpen);
+  });
+  test('the block M is the Diag witch’s egg: nothing from Kerrytown', () => {
+    const h = makeWitch();
+    atKerrytown(h);
+    h.at(DIAG_M.x, DIAG_M.z);
+    assert(h.last().includes('blue book'), 'the Diag witch saw it');
+  });
+  test('her Lotería line is her own', () => {
+    const h = makeWitch();
+    h.w.deal({ table: h.w.tables[1], cards: THREE_MINORS, oracle: 'rock', loteria: 'L23' });
+    assert(h.w.reading.said.includes('Our abuela’s deck'), h.w.reading.said);
+  });
+  test('Teleport → each witch stands you in front of her table, facing her', () => {
+    for (const s of WITCH_SITES) {
+      const tp = TELEPORT_LOCATIONS[`witch-${s.id}`];
+      assert(tp && tp.foot, s.id);
+      near(Math.hypot(tp.x - s.table.x, tp.z - s.table.z), 2.6, 0.01, `${s.id}: in front`);
+      near(Math.atan2(s.table.x - tp.x, s.table.z - tp.z), tp.heading, 1e-6, `${s.id}: facing her`);
+      assert(Math.hypot(tp.x - s.table.x, tp.z - s.table.z) < 4, 'within reach on arrival: F works at once');
+    }
   });
 });
