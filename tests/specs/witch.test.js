@@ -4,7 +4,7 @@ import { suite, test, cleanup, assert, eq, near, wait, waitFor, stubRandom, key 
 import { makeWitch, fakeAudio, WITCH_TABLE } from '/tests/specs/helpers.js';
 import { WITCH_SITES, WITCH_POCKET } from '/js/witch.js';
 import { GOLF_COURSES } from '/js/golf-courses.js';
-import { TAROT, ORACLE } from '/js/tarot-deck.js';
+import { TAROT, ORACLE, SPREADS, GUIDANCE_DECKS, GUIDANCE_BY_ID } from '/js/tarot-deck.js';
 import { TELEPORT_LOCATIONS } from '/js/city-config.js';
 import { setBellTower } from '/js/burton-bells.js';
 
@@ -42,14 +42,17 @@ suite('Witch: her table', () => {
     eq(w.words(), 'Have your cards read');
     at(WITCH_TABLE.x + 6, WITCH_TABLE.z); eq(w.words(), '', 'out of reach');
     at(WITCH_TABLE.x, WITCH_TABLE.z + 2); cm.activeMode = 'car'; eq(w.words(), '', 'in a car');
-    cm.activeMode = 'person'; assert(w.pressF() === false || w.dealing, 'F near her is hers');
+    cm.activeMode = 'person'; eq(w.pressF(), true, 'F near her is hers'); assert(w.choosing, 'she asks what kind of reading');
+    eq(w.words(), 'Shuffle the cards');
   });
 });
 
 suite('Witch: a reading', () => {
-  test('F shuffles (a line of her talk), then lays Past, Present, Future and an oracle card', async () => {
+  test('F, then F again: she shuffles (a line of her talk), then lays Past, Present, Future and an oracle card', async () => {
     const { w, notices } = makeWitch();
     eq(w.pressF(), true);
+    assert(w.choosing && !w.dealing, 'first, the choice');
+    key('KeyF');
     assert(notices.length === 1 && notices[0].startsWith('“'), 'she talks as she shuffles');
     assert(!w.panelOpen, 'not dealt yet');
     await waitFor(() => w.panelOpen, 2500, 'the cards to be laid');
@@ -213,7 +216,7 @@ suite('Witch: easter eggs', () => {
     const { w, last } = makeWitch({ wantedStars: () => stars });
     w.pressF();
     assert(last().includes('sirens') && !w.dealing);
-    stars = 2; w.pressF(); assert(w.dealing, 'reads again at two');
+    stars = 2; w.pressF(); assert(w.choosing, 'reads again at two');
   });
   test('the 79th card: with every Major collected she draws XXII The Wolverine, once', () => {
     const { w } = makeWitch();
@@ -389,7 +392,7 @@ suite('Witch of Kerrytown: her sister at the Farmers Market', () => {
     const h = makeWitch();
     atKerrytown(h);
     eq(h.w.words(), 'Have your cards read');
-    h.w.pressF();
+    h.w.pressF(); key('KeyF');
     assert(KT.shuffles.some((l) => h.notices[0].includes(l)), `her line: ${h.notices[0]}`);
     await waitFor(() => h.w.panelOpen, 2500, 'her reading');
     eq(h.w.panel.querySelector('h2').textContent, 'The Witch of Kerrytown');
@@ -421,7 +424,7 @@ suite('Witch of Kerrytown: her sister at the Farmers Market', () => {
     h.w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
     atKerrytown(h);
     h.w.pressF(); // a new reading here, not the Diag's again
-    assert(h.w.dealing, 'she shuffles');
+    assert(h.w.choosing === h.w.tables[1], 'she asks');
     h.w.deal({ table: h.w.tables[1], cards: [['M0', 0], ['M1', 0], ['M2', 0]], oracle: 'rock', loteria: null });
     assert(!h.w.tables[0].spread[0].visible, 'the Diag’s cards put away');
   });
@@ -509,7 +512,7 @@ suite('Witch of Georgetown: the country club, and Maui, Ada and Nova', () => {
     const h = makeWitch();
     atGeorgetown(h);
     eq(h.w.words(), 'Have your cards read');
-    h.w.pressF();
+    h.w.pressF(); key('KeyF');
     assert(GT.shuffles.some((l) => h.notices.at(-1).includes(l)), h.notices.at(-1));
     await waitFor(() => h.w.panelOpen, 2500, 'her reading');
     eq(h.w.panel.querySelector('h2').textContent, 'The Witch of Georgetown');
@@ -528,6 +531,8 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
     const h = makeWitch();
     h.at(FAR.x, FAR.z);
     eq(key('KeyK').defaultPrevented, true);
+    assert(h.w.choosing?.pocket, 'your deck: choose first');
+    key('KeyK');
     assert(WITCH_POCKET.shuffles.some((l) => h.notices.at(-1).includes(l)), h.notices.at(-1));
     await waitFor(() => h.w.panelOpen, 2500, 'the pocket reading');
     eq(h.w.panel.querySelector('h2').textContent, 'Your pocket deck');
@@ -541,6 +546,8 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
     const b = document.getElementById('btn-pocket');
     assert(b, 'the button is in the top bar');
     b.click();
+    assert(h.w.choosing?.pocket);
+    h.w.panel.querySelector('[data-act="shuffle"]').click();
     await waitFor(() => h.w.panelOpen, 2500, 'the pocket reading');
   });
   test('it works at the wheel too, and stays open as you drive', () => {
@@ -567,6 +574,8 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
   test('by a witch’s table, K is her reading, not your pocket’s', async () => {
     const h = makeWitch();
     key('KeyK');
+    eq(h.w.choosing, h.w.tables[0]);
+    key('KeyF');
     await waitFor(() => h.w.panelOpen, 2500, 'her reading');
     eq(h.w.reading.table, h.w.tables[0]);
   });
@@ -581,11 +590,118 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
     h.w.eggs = new Set(['new']); h.w.checkMoon();
     h.at(FAR.x, FAR.z);
     key('KeyK');
-    assert(h.w.dealing, 'shuffling');
+    assert(h.w.choosing?.pocket, 'your deck still reads');
   });
   test('a Lotería card in your pocket deck has its own line', () => {
     const h = makeWitch();
     h.w.deal({ table: h.w.pocket, cards: THREE_MINORS, oracle: 'rock', loteria: 'L35' });
     assert(h.w.reading.said.includes('got in with yours'), h.w.reading.said);
+  });
+});
+
+suite('Choosing a reading: the spread and a guidance deck', () => {
+  const openChooser = () => { const h = makeWitch(); h.w.pressF(); return h; };
+  test('the chooser offers five spreads and four guidance decks (or none)', () => {
+    const { w } = openChooser();
+    eq([...w.panel.querySelectorAll('[data-spread]')].map((b) => b.dataset.spread), ['one', 'three', 'five', 'horseshoe', 'celtic']);
+    eq([...w.panel.querySelectorAll('[data-guidance]')].map((b) => b.dataset.guidance), ['none', 'kitchen', 'cats', 'moon', 'loteria']);
+    eq(w.panel.querySelector('[data-spread][aria-pressed="true"]').dataset.spread, 'three', 'three cards to start');
+    eq(w.panel.querySelector('[data-guidance][aria-pressed="true"]').dataset.guidance, 'none');
+  });
+  for (const [i, sp] of SPREADS.entries()) {
+    test(`${sp.name}: ${sp.positions.length} card${sp.positions.length > 1 ? 's' : ''}, each in its place`, async () => {
+      const { w } = openChooser();
+      key(`Digit${i + 1}`);
+      eq(w.panel.querySelector('[data-spread][aria-pressed="true"]').dataset.spread, sp.id, 'chosen by its number');
+      key('KeyF');
+      await waitFor(() => w.panelOpen, 2500, 'the reading');
+      eq(w.reading.cards.length, sp.positions.length);
+      eq(new Set(w.reading.cards.map((c) => c.id)).size, sp.positions.length, 'no card twice');
+      eq([...w.panel.querySelectorAll('.witch-spread figcaption b')].map((b) => b.textContent), sp.positions);
+      eq(w.panel.querySelector('.witch-spread-name').textContent, sp.name);
+      eq(w.reading.deck.length, 78 - sp.positions.length, 'the rest left to peek at');
+    });
+  }
+  test('the spread’s last card is its Future: a Major with a place there is a second stop', () => {
+    const { w } = makeWitch();
+    w.deal({ spread: 'horseshoe', cards: [['Cups-1', 0], ['Cups-2', 0], ['Cups-3', 0], ['Cups-4', 0], ['Cups-5', 0], ['Cups-6', 0], ['M16', 0]], oracle: 'rock', loteria: null });
+    eq(w.state.quest.bonus, { card: 'M16', place: 'burton' });
+    w.deal({ spread: 'one', cards: [['M19', 0]], oracle: 'rock', loteria: null });
+    eq(w.state.quest.bonus, { card: 'M19', place: 'stadium' });
+  });
+  test('clicking chooses too; the choice is kept for next time', async () => {
+    const h = openChooser();
+    h.w.panel.querySelector('[data-spread="five"]').click();
+    h.w.panel.querySelector('[data-guidance="cats"]').click();
+    h.w.panel.querySelector('[data-act="shuffle"]').click();
+    await waitFor(() => h.w.panelOpen, 2500, 'the reading');
+    eq(h.w.state.choice, { spread: 'five', guidance: 'cats' });
+    h.w.closePanel(); h.at(WITCH_TABLE.x + 40, WITCH_TABLE.z); h.home();
+    h.w.pressF();
+    eq(h.w.panel.querySelector('[data-spread][aria-pressed="true"]').dataset.spread, 'five', 'remembered');
+    eq(h.w.panel.querySelector('[data-guidance][aria-pressed="true"]').dataset.guidance, 'cats');
+    eq(JSON.parse(localStorage.getItem('lamp.save.witch')).choice.guidance, 'cats', 'saved');
+  });
+  test('at full moon the Celtic Cross is laid out ready, and you can still choose another', async () => {
+    const h = makeWitch();
+    h.w.eggs = new Set(['full']); h.w.checkMoon();
+    h.w.pressF();
+    eq(h.w.panel.querySelector('[data-spread][aria-pressed="true"]').dataset.spread, 'celtic');
+    assert(h.w.panel.querySelector('.witch-say').textContent.includes('full'));
+    key('Digit1'); key('KeyF');
+    await waitFor(() => h.w.panelOpen, 2500, 'the reading');
+    eq(h.w.reading.cards.length, 1);
+  });
+  test('Escape, or walking off, puts the chooser away with nothing dealt', () => {
+    const h = openChooser();
+    key('Escape');
+    assert(!h.w.choosing && h.w.panel.hidden && !h.w.dealing);
+    h.w.pressF();
+    h.at(WITCH_TABLE.x + 10, WITCH_TABLE.z);
+    assert(!h.w.choosing, 'walked off');
+  });
+  test('sirens and the new moon are refused before you choose', () => {
+    const h = makeWitch({ wantedStars: () => 3 });
+    h.w.pressF();
+    assert(!h.w.choosing && h.last().includes('sirens'));
+  });
+  for (const d of GUIDANCE_DECKS) {
+    test(`guidance from ${d.name}: one more card, its advice, kept in the grimoire`, () => {
+      const { w } = makeWitch();
+      w.deal({ cards: [['Cups-2', 0], ['Wands-5', 0], ['Swords-9', 0]], oracle: 'rock', loteria: null, guidance: d.id });
+      const g = GUIDANCE_BY_ID.get(w.reading.guidance);
+      eq(g.deck, d.id);
+      const row = w.panel.querySelector('.witch-guidance');
+      assert(row, 'the guidance row');
+      assert(row.textContent.includes(d.name) && row.textContent.includes(g.name) && row.textContent.includes(g.message || g.reading), row.textContent);
+      eq(w.state.guidance, [g.id], 'kept at once');
+      if (d.id === 'loteria') eq(w.state.loteria, [g.id], 'and counts as the abuela’s');
+      w.openGrimoire('cards');
+      if (d.id !== 'loteria') assert(w.grimoire.textContent.includes(`${d.name} (guidance)`), 'its own section');
+      assert(w.grimoire.querySelector(`[data-card="${g.id}"]`), 'face up in the grimoire');
+    });
+  }
+  test('no guidance deck, no guidance card', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: [['Cups-2', 0], ['Wands-5', 0], ['Swords-9', 0]], oracle: 'rock', loteria: null, guidance: 'none' });
+    eq(w.reading.guidance, null);
+    assert(!w.panel.querySelector('.witch-guidance'));
+  });
+  test('past readings name the spread and the guidance', () => {
+    const { w } = makeWitch();
+    w.deal({ spread: 'horseshoe', oracle: 'rock', loteria: null, guidance: 'moon', guidanceCard: 'N-4' });
+    w.openGrimoire('past');
+    const item = w.grimoire.querySelector('.witch-past');
+    assert(item.querySelector('.witch-past-kind').textContent.startsWith('The Horseshoe'));
+    assert(item.textContent.includes('Guidance (The Moon Oracle): Full Moon'), item.textContent);
+    eq(item.querySelectorAll('.tcard').length, 7);
+    eq(w.state.history[0].spread, 'horseshoe');
+  });
+  test('the pocket deck asks too', () => {
+    const h = makeWitch();
+    h.at(3000, 2000);
+    key('KeyK');
+    eq(h.w.panel.querySelector('h2').textContent, 'Your pocket deck');
+    eq(h.w.panel.querySelectorAll('[data-spread]').length, 5);
   });
 });

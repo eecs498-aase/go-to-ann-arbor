@@ -418,8 +418,58 @@ function motif(ctx, name, cx, cy, s) {
       for (const u of [-0.6, -0.3, 0, 0.3, 0.6]) { ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.5); ctx.quadraticCurveTo(cx + u * s * 0.5, cy + s * 0.6, cx + u * s, cy + s * 0.85); ctx.stroke(); }
       ctx.beginPath(); ctx.moveTo(cx - s * 0.9, cy + s * 0.5); ctx.lineTo(cx + s * 0.9, cy + s * 0.5); ctx.stroke();
       break;
-    default:
+    // the guidance decks (tarot-deck.js GUIDANCE_DECKS)
+    case 'sprig':
+      ctx.beginPath(); ctx.moveTo(cx - s * 0.1, cy + s * 0.85); ctx.quadraticCurveTo(cx + s * 0.1, cy, cx, cy - s * 0.8); ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        const y = cy + s * 0.55 - i * s * 0.26, side = i % 2 ? 1 : -1;
+        ctx.beginPath(); ctx.ellipse(cx + side * s * 0.2, y, s * 0.2, s * 0.08, side * -0.6, 0, Math.PI * 2); ctx.stroke();
+      }
+      break;
+    case 'flower':
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.beginPath(); ctx.ellipse(cx + Math.cos(a) * s * 0.3, cy - s * 0.25 + Math.sin(a) * s * 0.3, s * 0.2, s * 0.1, a, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(cx, cy - s * 0.25, s * 0.12, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.15); ctx.quadraticCurveTo(cx - s * 0.1, cy + s * 0.5, cx, cy + s * 0.85); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(cx + s * 0.18, cy + s * 0.5, s * 0.16, s * 0.06, -0.5, 0, Math.PI * 2); ctx.stroke();
+      break;
+    case 'jar':
+      ctx.beginPath(); ctx.moveTo(cx - s * 0.3, cy - s * 0.45); ctx.lineTo(cx - s * 0.42, cy - s * 0.3); ctx.lineTo(cx - s * 0.42, cy + s * 0.6);
+      ctx.quadraticCurveTo(cx, cy + s * 0.75, cx + s * 0.42, cy + s * 0.6); ctx.lineTo(cx + s * 0.42, cy - s * 0.3); ctx.lineTo(cx + s * 0.3, cy - s * 0.45); ctx.stroke();
+      ctx.strokeRect(cx - s * 0.34, cy - s * 0.6, s * 0.68, s * 0.15);
+      ctx.strokeRect(cx - s * 0.25, cy, s * 0.5, s * 0.3);
+      starPath(ctx, cx, cy + s * 0.15, s * 0.08, 4, 0.4); ctx.stroke();
+      break;
+    case 'cat':
+      ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.15, s * 0.45, s * 0.38, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - s * 0.4, cy - s * 0.02); ctx.lineTo(cx - s * 0.36, cy - s * 0.5); ctx.lineTo(cx - s * 0.12, cy - s * 0.22);
+      ctx.moveTo(cx + s * 0.4, cy - s * 0.02); ctx.lineTo(cx + s * 0.36, cy - s * 0.5); ctx.lineTo(cx + s * 0.12, cy - s * 0.22); ctx.stroke();
+      for (const side of [-1, 1]) {
+        ctx.beginPath(); ctx.ellipse(cx + side * s * 0.17, cy + s * 0.08, s * 0.08, s * 0.05, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx + side * s * 0.17, cy + s * 0.04); ctx.lineTo(cx + side * s * 0.17, cy + s * 0.12); ctx.stroke();
+        for (const dy of [-0.03, 0.04]) { ctx.beginPath(); ctx.moveTo(cx + side * s * 0.12, cy + s * (0.3 + dy)); ctx.lineTo(cx + side * s * 0.6, cy + s * (0.26 + dy * 2)); ctx.stroke(); }
+      }
+      ctx.beginPath(); ctx.moveTo(cx - s * 0.05, cy + s * 0.22); ctx.lineTo(cx + s * 0.05, cy + s * 0.22); ctx.lineTo(cx, cy + s * 0.28); ctx.closePath(); ctx.stroke();
+      break;
+    default: {
+      const phase = /^phase(\d)$/.exec(name);
+      if (phase) {
+        // a moon in its phase: lit on the right while it waxes, the dark part drawn faintly
+        const k = Number(phase[1]) / 8, r = s * 0.55, lit = Math.cos(k * Math.PI * 2);
+        ctx.save();
+        ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.fillStyle = GOLD;
+        if (Number(phase[1]) !== 0) {
+          const right = k < 0.5;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2, !right);
+          ctx.ellipse(cx, cy, Math.abs(lit) * r, r, 0, Math.PI / 2, -Math.PI / 2, (lit > 0) === right);
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+        break;
+      }
       starPath(ctx, cx, cy, s * 0.5, 7, 0.4); ctx.stroke();
+    }
   }
 }
 
@@ -509,7 +559,7 @@ function drawOracle(card) {
   ctx.fillStyle = GOLD; ctx.textAlign = 'center';
   fitText(ctx, card.name.toUpperCase(), W / 2, H - 28, W - 26, 9.5);
   ctx.globalAlpha = 0.7;
-  fitText(ctx, card.secret ? '· secret ·' : 'Tree Town Oracle', W / 2, H - 16, W - 30, 7, 'Georgia, serif');
+  fitText(ctx, card.secret ? '· secret ·' : card.deckName || 'Tree Town Oracle', W / 2, H - 16, W - 30, 7, 'Georgia, serif');
   ctx.globalAlpha = 1;
   return c;
 }
@@ -676,6 +726,11 @@ function loteriaPicture(ctx, name, cx, cy) {
   }
 }
 
+// a guidance deck's card (tarot-deck.js GUIDANCE_BY_ID): the Lotería's as a Lotería card, the rest in gold on purple
+function drawGuidance(card) {
+  return card.deck === 'loteria' ? drawLoteria(card) : drawOracle(card);
+}
+
 // the back every tarot and oracle card shares: a moon in its phases over an eye, as an image URL for CSS
 let back = null, backURL = null;
 function cardBackURL() { return (backURL ??= cardBack().toDataURL()); }
@@ -705,4 +760,4 @@ function cardBack() {
   return back;
 }
 
-export { drawTarot, drawOracle, drawLoteria, cardBack, cardBackURL };
+export { drawTarot, drawOracle, drawLoteria, drawGuidance, cardBack, cardBackURL };

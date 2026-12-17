@@ -3,7 +3,9 @@
 // (green velvet, an orange cat, opinions about her sister), and out at the Georgetown Country Club, by the first tee, the
 // youngest keeps hers with three cats: Maui and Ada, Siamese (Ada after Ada Lovelace), and Nova, black. All three read
 // from the same decks into the same grimoire (SITES below). And anywhere in town, K (or the top bar's cards button)
-// pulls a reading from your own pocket deck. On foot within reach, F has your cards read: Past, Present and Future from the 78-card Rider–Waite–
+// pulls a reading from your own pocket deck. Before each reading you choose the spread (one card, three, the
+// Five-Card Cross, the Horseshoe, the Celtic Cross) and, if you like, a guidance deck for one more card of advice
+// (the Kitchen Witch, the Cat Oracle, the Moon Oracle, the Lotería); the choice is kept for next time. On foot within reach, F has your cards read: Past, Present and Future from the 78-card Rider–Waite–
 // Smith deck (one in three reversed), and one card from her own Tree Town Oracle, which sends you across town. Get
 // there and the reading comes true: every card goes into your grimoire (G). T and B peek at the top and the bottom of
 // what's left of the deck.
@@ -25,8 +27,8 @@ import { TELEPORT_LOCATIONS, LANDMARKS, isTypingInField } from './city-config.js
 import { moonAge } from './moon.js';
 import { gameTime } from './game-clock.js';
 import { BELL_TOWER } from './burton-bells.js';
-import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID } from './tarot-deck.js';
-import { drawTarot, drawOracle, drawLoteria, cardBack, cardBackURL } from './card-art.js';
+import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID, SPREADS, SPREAD_BY_ID, GUIDANCE_DECKS, GUIDANCE_BY_ID } from './tarot-deck.js';
+import { drawTarot, drawOracle, drawLoteria, drawGuidance, cardBack, cardBackURL } from './card-art.js';
 
 // her table, a few steps east of the block M, and the M itself (diag-m.js)
 const TABLE = { x: 846.5, z: 296 };
@@ -156,7 +158,10 @@ class Witch {
     this.blocked = blocked || (() => false);
     this.eggs = urlEggs();
     const kept = load('witch');
-    this.state = { tarot: [], oracle: [], loteria: [], quest: null, wolverine: false, readings: 0, history: [], ...(kept || {}) };
+    this.state = { tarot: [], oracle: [], loteria: [], guidance: [], quest: null, wolverine: false, readings: 0, history: [], choice: { spread: 'three', guidance: 'none' }, ...(kept || {}) };
+    if (!Array.isArray(this.state.guidance)) this.state.guidance = [];
+    if (!SPREAD_BY_ID.has(this.state.choice?.spread)) this.state.choice = { spread: 'three', guidance: this.state.choice?.guidance || 'none' };
+    this.choosing = null; // the table she'll read at while you choose (openChooser)
     if (!Array.isArray(this.state.history)) this.state.history = [];
     this.grimoireTab = 'cards';
     this.reading = null; // the reading on the table now (its deck, for the peeks)
@@ -405,7 +410,11 @@ class Witch {
     this.panel.hidden = true;
     document.body.appendChild(this.panel);
     this.panel.addEventListener('click', (e) => {
+      const pickBtn = e.target.closest('[data-spread], [data-guidance]');
+      if (pickBtn) { pickBtn.dataset.spread ? this.choose('spread', pickBtn.dataset.spread) : this.choose('guidance', pickBtn.dataset.guidance); return; }
       const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'shuffle') { this.confirmChoice(); return; }
+      if (act === 'cancel') { this.cancelChooser(); return; }
       if (act === 'top' || act === 'bottom') this.peek(act);
       else if (act === 'grimoire') this.openGrimoire('cards');
       else if (act === 'past') this.openGrimoire('past');
@@ -435,7 +444,7 @@ class Witch {
 
   cardFigure(kind, card, { rev = false, label = '', meaning = '', i = 0, small = false } = {}) {
     const fig = document.createElement('figure');
-    fig.className = `tcard${rev ? ' rev' : ''}${kind === 'loteria' ? ' lot' : ''}${small ? ' small' : ''}`;
+    fig.className = `tcard${rev ? ' rev' : ''}${kind === 'loteria' || card.deck === 'loteria' ? ' lot' : ''}${small ? ' small' : ''}`;
     fig.style.setProperty('--i', i);
     const flip = document.createElement('div');
     flip.className = 'tcard-flip';
@@ -443,7 +452,7 @@ class Witch {
     back.className = 'tcard-back';
     const face = document.createElement('div');
     face.className = 'tcard-face';
-    face.append(kind === 'tarot' ? drawTarot(card) : kind === 'oracle' ? drawOracle(card) : drawLoteria(card));
+    face.append(kind === 'tarot' ? drawTarot(card) : kind === 'oracle' ? drawOracle(card) : kind === 'guidance' ? drawGuidance(card) : drawLoteria(card));
     flip.append(back, face);
     fig.append(flip);
     if (label || meaning) {
@@ -479,12 +488,19 @@ class Witch {
     p.append(this.sayEl);
 
     const spread = document.createElement('div');
+    const sp = SPREAD_BY_ID.get(r.spread) || SPREADS.find((x) => x.positions.length === r.cards.length);
     spread.className = `witch-spread${r.cards.length > 3 ? ' celtic' : ''}`;
-    const labels = r.cards.length > 3 ? CELTIC : ['Past', 'Present', 'Future'];
+    spread.style.setProperty('--cols', String(Math.min(r.cards.length, r.cards.length === 7 ? 4 : 5)));
+    spread.dataset.spread = sp.id;
+    const labels = sp.positions;
     r.cards.forEach((c, i) => {
       const card = TAROT_BY_ID.get(c.id);
       spread.append(this.cardFigure('tarot', card, { rev: c.rev, label: labels[i], meaning: this.meaningOf(card, c.rev), i, small: r.cards.length > 3 }));
     });
+    const spName = document.createElement('p');
+    spName.className = 'witch-spread-name';
+    spName.textContent = sp.name;
+    p.append(spName);
     p.append(spread);
 
     const oracle = ORACLE_BY_ID.get(r.oracle);
@@ -515,6 +531,21 @@ class Witch {
       lt.append(h, v, gl, rd);
       lrow.append(lt);
       p.append(lrow);
+    }
+
+    if (r.guidance) {
+      const g = GUIDANCE_BY_ID.get(r.guidance);
+      const grow = document.createElement('div');
+      grow.className = `witch-guidance${g.deck === 'loteria' ? ' lot' : ''}`;
+      grow.append(this.cardFigure('guidance', g, { i: r.cards.length + 2 }));
+      const gt = document.createElement('div');
+      const kick = document.createElement('b'); kick.className = 'witch-kicker'; kick.textContent = `Guidance · ${g.deckName}`;
+      const h = document.createElement('h3'); h.textContent = g.n ? `${g.n} · ${g.name}` : g.name;
+      gt.append(kick, h);
+      if (g.verse) { const v = document.createElement('p'); v.className = 'witch-verse'; v.textContent = `“${g.verse}”`; gt.append(v); }
+      const m = document.createElement('p'); m.textContent = g.message || g.reading; gt.append(m);
+      grow.append(gt);
+      p.append(grow);
     }
 
     if (r.vibe) {
@@ -583,6 +614,7 @@ class Witch {
   words() {
     const cm = this.cm, p = cm.entities.person;
     if (cm.activeMode !== 'person' || p.sitting || p.onBus) return '';
+    if (this.choosing) return 'Shuffle the cards';
     if (this.panelOpen) return 'Close the reading';
     const t = this.tableNear(p.position);
     if (!t) return '';
@@ -593,16 +625,98 @@ class Witch {
   // K, or the top bar's cards button: a reading anywhere in town, from your pocket deck (by a witch's table, hers)
   pullCards() {
     if (this.dealing) return false;
+    if (this.choosing) { this.confirmChoice(); return true; }
     if (this.grimoireOpen) this.closeGrimoire();
     if (this.panelOpen) { this.closePanel(); return true; }
     const t = this.cm.activeMode === 'person' ? this.tableNear() : null;
     if (t) return this.pressF();
-    this.read(this.pocket);
+    this.openChooser(this.pocket);
     return true;
   }
 
+  // Before she shuffles: which spread, and which guidance deck (or none). Refused here, before any choosing, at new
+  // moon (her table's empty) and with sirens.
+  openChooser(t) {
+    if (this.dealing) return;
+    if (this.newMoon && !t.pocket) { this.notice('“Gone gathering. Back when there’s a moon.” — W.', 4.5); return; }
+    if (this.wantedStars() >= 3) { this.notice('“The cards don’t like sirens. Come back when it’s quiet.”', 4); this.sound('hiss'); return; }
+    this.choosing = t;
+    // at full moon the Celtic Cross is laid out ready (choose another if you like)
+    this.chosen = { ...this.state.choice };
+    if (this.fullMoon()) this.chosen.spread = 'celtic';
+    this.panelOpen = false;
+    this.panel.classList.remove('dealt');
+    this.renderChooser();
+    this.panel.hidden = false;
+  }
+
+  renderChooser() {
+    const t = this.choosing, p = this.panel;
+    p.replaceChildren();
+    const head = document.createElement('header');
+    head.innerHTML = '<span class="witch-sigil" aria-hidden="true">☾ ✦ ☽</span><h2></h2>';
+    head.querySelector('h2').textContent = t.site.name;
+    const x = document.createElement('button');
+    x.className = 'witch-x'; x.type = 'button'; x.dataset.act = 'cancel'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
+    head.append(x);
+    p.append(head);
+    const say = document.createElement('p');
+    say.className = 'witch-say';
+    say.textContent = t.pocket ? '“Your deck, your call. How many cards?”' : this.fullMoon() ? '“The moon is full: the Celtic Cross is calling. But you choose.”' : '“Sit. What kind of reading today?”';
+    p.append(say);
+    const group = (title, items, key, current, describe) => {
+      const box = document.createElement('fieldset');
+      box.className = 'witch-choose';
+      const legend = document.createElement('legend'); legend.textContent = title; box.append(legend);
+      items.forEach((it, i) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.dataset[key] = it.id;
+        b.setAttribute('aria-pressed', String(it.id === current));
+        const name = document.createElement('span'); name.className = 'witch-choose-name'; name.textContent = it.name;
+        const about = document.createElement('span'); about.className = 'witch-choose-about'; about.textContent = describe(it);
+        if (key === 'spread') { const k = document.createElement('kbd'); k.textContent = String(i + 1); b.append(k); }
+        b.append(name, about);
+        box.append(b);
+      });
+      p.append(box);
+    };
+    group('Choose your spread', SPREADS, 'spread', this.chosen.spread, (sp) => `${sp.positions.length} card${sp.positions.length === 1 ? '' : 's'} · ${sp.about}`);
+    group('Add a guidance deck', [{ id: 'none', name: 'No guidance deck', about: 'Just the tarot and the Tree Town Oracle’s errand' }, ...GUIDANCE_DECKS], 'guidance', this.chosen.guidance,
+      (d) => (d.cards ? `${d.cards.length} cards · ${d.about}` : d.about));
+    const keys = document.createElement('div');
+    keys.className = 'witch-keys';
+    keys.innerHTML = '<button type="button" data-act="shuffle" class="witch-go-btn"><kbd>F</kbd> Shuffle the cards</button>'
+      + '<button type="button" data-act="cancel"><kbd>Esc</kbd> Not now</button>';
+    p.append(keys);
+  }
+
+  choose(kind, id) {
+    if (!this.choosing) return;
+    if (kind === 'spread' && SPREAD_BY_ID.has(id)) this.chosen.spread = id;
+    if (kind === 'guidance' && (id === 'none' || GUIDANCE_DECKS.some((d) => d.id === id))) this.chosen.guidance = id;
+    this.renderChooser();
+  }
+
+  confirmChoice() {
+    const t = this.choosing;
+    if (!t) return;
+    this.state.choice = { ...this.chosen };
+    this.persist();
+    this.cancelChooser();
+    this.read(t, this.state.choice);
+  }
+
+  cancelChooser() {
+    if (!this.choosing) return;
+    this.choosing = null;
+    if (!this.panelOpen) this.panel.hidden = true;
+  }
+
+  fullMoon() { return this.eggs.has('full') || (this.moonPhase > 0.47 && this.moonPhase < 0.53); }
+
   // F: a reading, or the reading put away. True when it was hers to handle.
   pressF() {
+    if (this.choosing) { this.confirmChoice(); return true; }
     if (this.grimoireOpen) { this.closeGrimoire(); return true; }
     if (this.panelOpen) { this.closePanel(); return true; }
     const p = this.cm.entities.person;
@@ -610,11 +724,11 @@ class Witch {
     if (!t) return false;
     // the cards still on this table: looked at again (walk off and come back for a new reading)
     if (this.reading?.table === t && !this.newMoon) { this.openPanel(); return true; }
-    this.read(t);
+    this.openChooser(t);
     return true;
   }
 
-  read(t = this.tableNear() || this.tables[0]) {
+  read(t = this.tableNear() || this.tables[0], choice = null) {
     if (this.dealing) return;
     if (this.newMoon && !t.pocket) { this.notice('“Gone gathering. Back when there’s a moon.” — W.', 4.5); return; }
     if (this.wantedStars() >= 3) { this.notice('“The cards don’t like sirens. Come back when it’s quiet.”', 4); this.sound('hiss'); return; }
@@ -622,21 +736,25 @@ class Witch {
     this.notice(again ? '“Another reading? The cards sigh… but fine.”' : `“${pick(t.site.shuffles)}”`, 2.2);
     this.sound('shuffle');
     this.dealing = true;
-    this.dealTimer = setTimeout(() => { this.dealing = false; this.deal({ table: t }); }, 1300);
+    this.dealTimer = setTimeout(() => { this.dealing = false; this.deal({ table: t, ...(choice || {}) }); }, 1300);
   }
 
-  // `force.table`: the table she deals at (the one within reach, or the Diag's). The rest is for the tests
+  // `force.table`: the table she deals at (the one within reach, or the Diag's); `force.spread` and `force.guidance`,
+  // as chosen (without them: three cards, the Celtic Cross at full moon, and no guidance deck). The rest is for the tests
   // (tests/specs/witch.test.js): `cards` ([id, reversed] each, as many as the spread takes), `oracle` and `loteria`
   // (an id, or null for none) laid as given rather than drawn
   deal(force = {}) {
     const t = force.table || this.tableNear() || this.tables[0], site = t.site;
     const eggs = this.eggs;
-    const full = force.cards ? force.cards.length > 3 : eggs.has('full') || (this.moonPhase > 0.47 && this.moonPhase < 0.53);
+    const spread = SPREAD_BY_ID.get(force.spread)
+      || (force.cards ? SPREADS.find((sp) => sp.positions.length === force.cards.length) : null)
+      || SPREAD_BY_ID.get(this.fullMoon() ? 'celtic' : 'three');
+    const full = this.fullMoon();
     const midnight = eggs.has('midnight') || (() => { const h = gameTime().sec / 3600; return h >= 23 || h < 1; })();
     const mFresh = performance.now() - this.mStepAt < 90e3;
     const forced = force.cards ? new Set(force.cards.map(([id]) => id)) : null;
     const deck = forced ? [...force.cards.map(([id]) => TAROT_BY_ID.get(id)), ...shuffled(TAROT.filter((c) => !forced.has(c.id)))] : shuffled(TAROT);
-    const n = full ? 10 : 3;
+    const n = spread.positions.length;
     const cards = force.cards ? force.cards.map(([id, rev]) => ({ id, rev: !!rev }))
       : deck.slice(0, n).map((c) => ({ id: c.id, rev: mFresh || Math.random() < 1 / 3 }));
     // the 79th card: every Major in the grimoire, and she draws one that isn't in any deck
@@ -654,14 +772,17 @@ class Witch {
     const future = TAROT_BY_ID.get(cards[n - 1].id);
     const bonus = future.major && future.place && TELEPORT_LOCATIONS[future.place] ? { card: future.id, place: future.place } : null;
     if (this.reading && this.reading.table !== t) this.hideSpread(this.reading.table);
-    this.reading = { table: t, deck: deck.slice(n), cards, oracle, loteria, midnight, peeks: {}, bonus, said: '' };
+    // one more card for guidance, from the deck chosen
+    const gdeck = GUIDANCE_DECKS.find((d) => d.id === force.guidance);
+    const guidance = force.guidanceCard || (gdeck ? pick(gdeck.cards).id : null);
+    this.reading = { table: t, spread: spread.id, deck: deck.slice(n), cards, oracle, loteria, guidance, midnight, peeks: {}, bonus, said: '' };
     // and something to listen to on the way, from the Future card (vibe.js)
     this.reading.vibe = this.vibeOf()?.suggest(future) || null;
 
     // what she says over it, the eggs first
     const lines = [];
     if (mFresh) lines.push('You’ve still got the M on your shoes. Everything comes upside down. Ay.');
-    if (full) lines.push('The moon is full. Tonight you get the whole Celtic Cross.');
+    if (full && spread.id === 'celtic') lines.push('The moon is full. Tonight you get the whole Celtic Cross.');
     if (wolverine) lines.push('XXII… this one isn’t in any deck. It found you.');
     const death = cards.some((c) => c.id === 'M13');
     if (death && midnight) lines.push('Midnight, and Death. Don’t flinch — not an ending, a change.');
@@ -678,13 +799,18 @@ class Witch {
     const old = this.state.quest;
     if (old && !old.done) { const e = this.entryOf(old.at); if (e && e.outcome === 'open') e.outcome = 'aside'; }
     const at = Date.now();
-    this.state.history = [{ at, site: site.id, cards: cards.map((c) => [c.id, c.rev ? 1 : 0]), oracle, loteria, peeks: [], full, midnight: death && midnight, outcome: 'open' },
+    this.state.history = [{ at, site: site.id, spread: spread.id, guidance, cards: cards.map((c) => [c.id, c.rev ? 1 : 0]), oracle, loteria, peeks: [], full, midnight: death && midnight, outcome: 'open' },
       ...this.state.history].slice(0, 60);
     this.reading.at = at;
     this.state.quest = { at, oracle, place: ORACLE_BY_ID.get(oracle).place, cards: cards.map((c) => c.id), peeks: [], bonus, stage: 'oracle', done: false };
     this.state.readings = (this.state.readings || 0) + 1;
     if (wolverine) { this.state.wolverine = true; this.state.tarot = [...new Set([...this.state.tarot, WOLVERINE.id])]; }
     if (loteria) this.state.loteria = [...new Set([...this.state.loteria, loteria])];
+    // (a guidance card is kept at once: advice doesn't wait on an errand; a Lotería one counts as the abuela's too)
+    if (guidance) {
+      this.state.guidance = [...new Set([...this.state.guidance, guidance])];
+      if (GUIDANCE_BY_ID.get(guidance).deck === 'loteria') this.state.loteria = [...new Set([...this.state.loteria, guidance])];
+    }
     this.persist();
     log(`[witch] reading ${this.state.readings} ${site.where}: ${cards.map((c) => `${TAROT_BY_ID.get(c.id).name}${c.rev ? ' (rev)' : ''}`).join(', ')}; oracle ${oracle}${loteria ? `; lotería ${loteria}` : ''}`);
 
@@ -781,7 +907,7 @@ class Witch {
       const h = document.createElement('h3'); h.textContent = title; s.append(h);
       const grid = document.createElement('div'); grid.className = 'witch-grid';
       for (const c of cards) {
-        if (got(c)) { const fig = this.cardFigure(kind, c, { small: true }); fig.classList.add('known'); fig.title = `${c.name} — ${c.up || c.message || c.reading}`; grid.append(fig); }
+        if (got(c)) { const fig = this.cardFigure(kind, c, { small: true }); fig.classList.add('known'); fig.dataset.card = c.id; fig.title = `${c.name} — ${c.up || c.message || c.reading}`; grid.append(fig); }
         else { const d = document.createElement('div'); d.className = `tcard small unknown${kind === 'loteria' ? ' lot' : ''}`; d.title = 'Not yet drawn'; grid.append(d); }
       }
       s.append(grid);
@@ -791,6 +917,11 @@ class Witch {
     for (const suit of ['Wands', 'Cups', 'Swords', 'Pentacles']) section(suit, TAROT.filter((c) => c.suit === suit), 'tarot', (c) => have.has(c.id));
     section('The Tree Town Oracle', [...ORACLE, ...(haveO.has('fae') ? [FAE] : [])], 'oracle', (c) => haveO.has(c.id));
     if (haveL.size) section('La Lotería de la abuela', LOTERIA, 'loteria', (c) => haveL.has(c.id));
+    const haveG = new Set(st.guidance);
+    for (const d of GUIDANCE_DECKS) {
+      if (d.id === 'loteria' || !d.cards.some((c) => haveG.has(c.id))) continue;
+      section(`${d.name} (guidance)`, d.cards.map((c) => GUIDANCE_BY_ID.get(c.id)), 'guidance', (c) => haveG.has(c.id));
+    }
     const foot = document.createElement('p');
     foot.className = 'witch-foot';
     foot.textContent = st.readings ? `${st.readings} reading${st.readings === 1 ? '' : 's'}. Cards join the grimoire when their reading comes true.` : 'Empty. Find a witch (the Diag, Kerrytown, the Georgetown Country Club), or press K to pull cards anywhere.';
@@ -822,7 +953,8 @@ class Witch {
       when.textContent = fmt.format(e.at);
       const kind = document.createElement('span');
       kind.className = 'witch-past-kind';
-      kind.textContent = e.cards.length > 3 ? 'Celtic Cross · full moon' : 'Past · Present · Future';
+      const esp = SPREAD_BY_ID.get(e.spread) || SPREADS.find((x) => x.positions.length === e.cards.length) || SPREADS[1];
+      kind.textContent = esp.name + (e.full && esp.id === 'celtic' ? ' · full moon' : '');
       if (e.midnight) kind.textContent += ' · at midnight';
       const who = SITE_BY_ID.get(e.site);
       if (who) kind.textContent += ` · ${who.where}`;
@@ -836,7 +968,7 @@ class Witch {
 
       const row = document.createElement('div');
       row.className = `witch-past-cards${e.cards.length > 3 ? ' celtic' : ''}`;
-      const labels = e.cards.length > 3 ? CELTIC : ['Past', 'Present', 'Future'];
+      const labels = esp.positions;
       e.cards.forEach(([id, rev], i) => {
         const card = TAROT_BY_ID.get(id);
         if (!card) return;
@@ -854,6 +986,10 @@ class Witch {
         const pk = document.createElement('p');
         pk.textContent = 'Peeked: ' + e.peeks.map(([id, rev, which]) => `${TAROT_BY_ID.get(id)?.name}${rev ? ' (reversed)' : ''} ${which === 'top' ? 'on top' : 'at the bottom'}`).join(', ');
         lines.append(pk);
+      }
+      if (e.guidance) {
+        const g = GUIDANCE_BY_ID.get(e.guidance);
+        if (g) { const gp = document.createElement('p'); gp.className = 'witch-past-guide'; gp.textContent = `Guidance (${g.deckName}): ${g.name}, “${g.message || g.reading}”`; lines.append(gp); }
       }
       if (e.loteria) {
         const lot = LOTERIA_BY_ID.get(e.loteria);
@@ -967,6 +1103,7 @@ class Witch {
     }
 
     // walked off from the table: the reading put away
+    if (this.choosing && !this.choosing.pocket && (cm.activeMode !== 'person' || distTo(foot, this.choosing.site.table) > LEAVE)) this.cancelChooser();
     // (a pocket reading has no table to walk away from: it stays until it's closed, or the next)
     const rt = this.reading?.table, at = rt?.site.table;
     if (this.panelOpen && !rt?.pocket && (cm.activeMode !== 'person' || !at || distTo(foot, at) > LEAVE)) this.closePanel();
@@ -1056,6 +1193,13 @@ class Witch {
   key(e) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTypingInField(e) || this.blocked()) return;
     const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (this.choosing) {
+      const n = /^Digit([1-9])$/.exec(e.code)?.[1];
+      if (n && SPREADS[n - 1]) { take(); this.choose('spread', SPREADS[n - 1].id); }
+      else if (e.code === 'KeyF' || e.code === 'Enter' || e.code === 'KeyK') { take(); this.confirmChoice(); }
+      else if (e.code === 'Escape') { take(); this.cancelChooser(); }
+      return;
+    }
     if (this.grimoireOpen) {
       if (e.code === 'Escape' || e.code === 'KeyG' || e.code === 'KeyF') { take(); this.closeGrimoire(); }
       else if (e.code === 'KeyP') { take(); this.grimoireTab = this.grimoireTab === 'past' ? 'cards' : 'past'; this.renderGrimoire(); }
@@ -1078,8 +1222,8 @@ class Witch {
   }
 
   persist() {
-    const { tarot, oracle, loteria, quest, wolverine, readings, history } = this.state;
-    save('witch', { tarot, oracle, loteria, quest, wolverine, readings, history });
+    const { tarot, oracle, loteria, guidance, quest, wolverine, readings, history, choice } = this.state;
+    save('witch', { tarot, oracle, loteria, guidance, quest, wolverine, readings, history, choice });
   }
 
   dispose() {

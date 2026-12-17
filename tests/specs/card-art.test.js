@@ -1,7 +1,7 @@
 // The cards' faces (card-art.js): every card draws, the 1909 scans are all there and are used
 import { suite, test, assert, eq, waitFor } from '/tests/harness.js';
-import { drawTarot, drawOracle, drawLoteria, cardBack, cardBackURL } from '/js/card-art.js';
-import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA } from '/js/tarot-deck.js';
+import { drawTarot, drawOracle, drawLoteria, drawGuidance, cardBack, cardBackURL } from '/js/card-art.js';
+import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, GUIDANCE_BY_ID } from '/js/tarot-deck.js';
 
 const k = Math.min(2, Math.max(1, devicePixelRatio || 1));
 function painted(canvas) {
@@ -40,4 +40,17 @@ suite('Card art (card-art.js)', () => {
     const [r, g, b] = wv.getContext('2d').getImageData(2, wv.height / 2, 1, 1).data;
     assert(b > r && b > g, 'the Wolverine keeps the purple ground');
   });
+  test('every guidance card draws, with its deck’s name on it (the Lotería’s as Lotería cards)', () => {
+    for (const c of GUIDANCE_BY_ID.values()) {
+      const cv = drawGuidance(c);
+      eq([cv.width, cv.height], [Math.round(120 * k), Math.round(200 * k)], c.id);
+      assert(painted(cv) > 50, `${c.id} not blank`);
+    }
+  });
+  test('the Moon Oracle’s eight phases are eight different moons', () => {
+    const sig = (cv) => { const d = cv.getContext('2d').getImageData(0, cv.height * 0.3, cv.width, cv.height * 0.35).data; let h = 0; for (let i = 0; i < d.length; i += 16) h = (h * 31 + d[i]) >>> 0; return h; };
+    const moons = [...Array(8).keys()].map((i) => sig(drawGuidance(GUIDANCE_BY_ID.get(`N-${i}`))));
+    eq(new Set(moons).size, 8);
+  });
 });
+

@@ -7,6 +7,8 @@
 // 2. The Tree Town Oracle, her own 13 cards: each a message, a place to go and the line she says when you get there,
 //    plus a secret one (The Fae) behind a door half a foot high.
 // 3. XXII The Wolverine, in no deck at all.
+// 5. The spreads she lays (chosen before she shuffles), and the guidance decks: one more card for advice from the
+//    Kitchen Witch Oracle (herbs), the Cat Oracle (Maui, Ada, Nova and what cats know), the Moon Oracle, or the Lotería.
 // 4. La Lotería de la abuela: her grandmother's Lotería cards, which sometimes slip out of the tarot deck on their own,
 //    each with its number, the caller's verse (the gritón's traditional call) and what she reads in it.
 
@@ -233,8 +235,68 @@ const LOTERIA = [
 // the Celtic Cross's ten places, laid at full moon
 const CELTIC = ['Present', 'Crossing', 'Foundation', 'Past', 'Crown', 'Near future', 'Self', 'Surroundings', 'Hopes & fears', 'Outcome'];
 
+// The spreads: each position's name, in the order the cards are laid. The last is the one that looks ahead (its card
+// is the reading's Future: a Major with a place there is a second stop, and the witch's music pick comes from it).
+const SPREADS = [
+  { id: 'one', name: 'One card', about: 'A card for today', positions: ['Today'] },
+  { id: 'three', name: 'Past · Present · Future', about: 'Three cards, the classic', positions: ['Past', 'Present', 'Future'] },
+  { id: 'five', name: 'The Five-Card Cross', about: 'What is, what was, what’s coming, what’s under it, what could be', positions: ['Present', 'Past', 'Future', 'Root', 'Potential'] },
+  { id: 'horseshoe', name: 'The Horseshoe', about: 'Seven cards for a decision', positions: ['Past', 'Present', 'Hidden influences', 'Obstacles', 'Those around you', 'Advice', 'Outcome'] },
+  { id: 'celtic', name: 'The Celtic Cross', about: 'Ten cards, the whole story', positions: CELTIC }
+];
+
+// The guidance decks. Each card: its name, a picture (card-art.js motif), and what it advises.
+const kitchen = (id, name, motif, message) => ({ id: `K-${id}`, name, motif, message });
+const cats = (id, name, motif, message) => ({ id: `C-${id}`, name, motif, message });
+const PHASE_NAMES = ['New Moon', 'Waxing Crescent', 'First Quarter', 'Waxing Gibbous', 'Full Moon', 'Waning Gibbous', 'Last Quarter', 'Waning Crescent'];
+const PHASE_WORDS = [
+  'Begin quietly. Nobody needs to see the seed yet.',
+  'Say what you want out loud, once. Then do one small thing toward it.',
+  'Decide. Half a moon is enough light to choose by.',
+  'Refine it. Almost-done is where the details matter.',
+  'Let it be seen. Whatever you’ve been growing is ready.',
+  'Share what you learned. Teach someone one thing.',
+  'Let go of one thing that isn’t yours to carry.',
+  'Rest. The dark before the new moon is for sleeping in.'
+];
+const GUIDANCE_DECKS = [
+  { id: 'kitchen', name: 'The Kitchen Witch Oracle', about: 'Herbs and what they’re good for. The Kerrytown witch’s deck', cards: [
+    kitchen('rosemary', 'Rosemary', 'sprig', 'For remembering. Call the person you keep meaning to call.'),
+    kitchen('sage', 'Sage', 'sprig', 'Clear the air. Open a window, literally and otherwise.'),
+    kitchen('cempasuchil', 'Cempasúchil', 'flower', 'Marigolds light the way home for those who came before. Honor one of them today.'),
+    kitchen('cinnamon', 'Cinnamon', 'sprig', 'Warmth draws good things in. Be the warm one in the room.'),
+    kitchen('chamomile', 'Chamomile', 'flower', 'Rest isn’t earned. Take it.'),
+    kitchen('lavender', 'Lavender', 'flower', 'Calm is a skill. Breathe in for four, out for six.'),
+    kitchen('basil', 'Basil', 'sprig', 'Abundance grows where it’s used. Cook for someone.'),
+    kitchen('mint', 'Mint', 'sprig', 'Something fresh is spreading through your life. Let it.'),
+    kitchen('garlic', 'Garlic', 'jar', 'Protect your peace. Not everyone gets a key.'),
+    kitchen('bay', 'Bay Leaf', 'sprig', 'Write a wish on it. Burn it, or keep it in your wallet.'),
+    kitchen('salt', 'Salt', 'jar', 'A line on the threshold: boundaries are a kind of care.'),
+    kitchen('honey', 'Honey', 'jar', 'Sweeten your words today. You’ll get further.')
+  ] },
+  { id: 'cats', name: 'The Cat Oracle', about: 'Maui, Ada, Nova and what cats know. The Georgetown witch’s deck', cards: [
+    cats('slowblink', 'The Slow Blink', 'cat', 'Trust offered slowly is trust that lasts. Blink back.'),
+    cats('loaf', 'The Loaf', 'cat', 'Tuck your paws in. You don’t have to be doing anything right now.'),
+    cats('sunbeam', 'The Sunbeam', 'sun', 'Move with the warmth. It moves; so can you.'),
+    cats('zoomies', 'The 3 a.m. Zoomies', 'cat', 'Sudden energy is information. Run with it (quietly).'),
+    cats('glass', 'The Knocked-Over Glass', 'cat', 'Test the boundary. Then find out what happens.'),
+    cats('box', 'The Box', 'cat', 'Small and safe is allowed. Fit yourself somewhere cozy.'),
+    cats('gift', 'The Gift at the Door', 'cat', 'Love comes in strange shapes. Say thank you anyway.'),
+    cats('purr', 'The Purr', 'cat', 'Some healing happens just by staying close.'),
+    cats('maui', 'Maui Waits', 'cat', 'Maui sits by the door for hours. What you’re waiting for is coming.'),
+    cats('ada', 'Ada Counts', 'cat', 'Ada (named for Ada Lovelace) counts everything. Do the math before you leap.'),
+    cats('nova', 'Nova at Midnight', 'cat', 'Nova sees in the dark. You can too. Trust your night vision.'),
+    cats('toy', 'The Ignored Toy', 'cat', 'What you chased so hard might not be what you wanted. Let it lie.')
+  ] },
+  { id: 'moon', name: 'The Moon Oracle', about: 'Eight phases, eight kinds of advice', cards: PHASE_NAMES.map((name, i) => ({ id: `N-${i}`, name, motif: `phase${i}`, message: PHASE_WORDS[i] })) },
+  { id: 'loteria', name: 'La Lotería de la abuela', about: 'Her grandmother’s cards, drawn on purpose this time', cards: LOTERIA }
+];
+for (const d of GUIDANCE_DECKS) for (const c of d.cards) c.deck ??= d.id;
+const GUIDANCE_BY_ID = new Map(GUIDANCE_DECKS.flatMap((d) => d.cards.map((c) => [c.id, { ...c, deck: d.id, deckName: d.name }])));
+const SPREAD_BY_ID = new Map(SPREADS.map((s) => [s.id, s]));
+
 const TAROT_BY_ID = new Map([...TAROT, WOLVERINE].map((c) => [c.id, c]));
 const ORACLE_BY_ID = new Map([...ORACLE, FAE].map((c) => [c.id, c]));
 const LOTERIA_BY_ID = new Map(LOTERIA.map((c) => [c.id, c]));
 
-export { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID };
+export { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID, SPREADS, SPREAD_BY_ID, GUIDANCE_DECKS, GUIDANCE_BY_ID };
