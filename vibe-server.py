@@ -119,6 +119,16 @@ class Handler(SimpleHTTPRequestHandler):
         self.log_message("vibe: %r -> %s (%s)", text, pick["vibe"], pick["pick"])
         self.answer(200, pick)
 
+    # Quiet while it works: only a request that failed is printed (not the optional lamp-build.js the page tries), so
+    # the line saying where the game is stays in view
+    def log_request(self, code="-", size="-"):
+        if str(code).isdigit() and int(code) >= 400 and not self.path.startswith("/lamp-build.js"):
+            super().log_request(code, size)
+
+    def log_error(self, fmt, *args):
+        if not self.path.startswith("/lamp-build.js"):
+            super().log_error(fmt, *args)
+
     # Every file is checked with the server before it's used (a 304 when it hasn't changed), so a browser never runs
     # an old copy of one module beside a new copy of another after the game's been updated
     def end_headers(self):
