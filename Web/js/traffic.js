@@ -4673,6 +4673,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     cars,
     buses,
     peds: pedestrianSystem.peds,
+    sparringFall: pedestrianSystem.sparringFall,
     setCrowdBusy: pedestrianSystem.setBusy,
     setTrafficShare,
     setNotice(fn) { onNotice = fn; },
@@ -4700,8 +4701,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     policeHeli,
     // Lamp: all of it let go at once, the game put back to its start (main.js resetGame): the pursuit over, the record
     // wiped and the helicopter gone, nothing said about it
-    resetPolice() {
-      endPursuit('the game reset');
+    resetPolice(reason = 'the game reset') {
+      endPursuit(reason);
       wanted.clear(clock);
       policeHeli.reset();
       scene0 = null; rammedCop = null; takeoff = null; wasUp = false;

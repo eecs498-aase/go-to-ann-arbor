@@ -164,6 +164,10 @@ class CameraSystem {
 
   applyGamepadInput(lookX, lookY, zoom, dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    if (this.combatAim) {
+      this.moveCombatAim(lookX * dt * 330, lookY * dt * 260);
+      return;
+    }
     if (this.activePresetId !== 'chase' && this.activePresetId !== 'pov') return;
     // POV uses the orbit angles, but only chase renders a zoomed camera distance.
     if (this.activePresetId !== 'chase') zoom = 0;
@@ -172,6 +176,12 @@ class CameraSystem {
     this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset + lookY * 1.25 * dt));
     this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + zoom * 0.9 * dt));
     this.userOrbitTimer = 4.0;
+  }
+
+  moveCombatAim(x, y) {
+    this.orbitYawOffset -= x * 0.0065;
+    this.orbitPitchOffset = Math.max(-0.48, Math.min(0.68, this.orbitPitchOffset + y * 0.005));
+    this.userOrbitTimer = 4;
   }
 
   resetOrbit() {
@@ -686,7 +696,21 @@ class CameraSystem {
     if (this.updateFlyover(dt)) return;
     if (this.updateSwingCam(entity, dt)) return;
 
-    switch (this.activePresetId) {
+    const aim = this.combatAim && entity.type === 'person';
+    this.viewInside = !aim && this.viewInside;
+    if (aim) {
+      const dx = Math.sin(totalYaw), dz = Math.cos(totalYaw);
+      const pitch = this.orbitPitchOffset;
+      desiredPos.set(
+        entity.position.x - dx * 2.55 - dz * 0.68,
+        entity.position.y + 1.67 + Math.sin(pitch) * 1.25,
+        entity.position.z - dz * 2.55 + dx * 0.68
+      );
+      desiredLook.copy(desiredPos);
+      desiredLook.x += dx * 25;
+      desiredLook.y -= Math.tan(pitch) * 25;
+      desiredLook.z += dz * 25;
+    } else switch (this.activePresetId) {
       case 'chase': {
         // Lamp: a semi or a pickup towing (trailers.js): the view is of the whole rig, from behind its trailer, and
         // backing up it rises and pulls back over the trailer's end to show where it's going (rigChase)
@@ -832,18 +856,18 @@ class CameraSystem {
     }
 
     // Lamp: the street-level views stand on the ground where they are (terrain.js)
-    if (STREET_VIEWS.has(this.activePresetId)) {
+    if (!aim && STREET_VIEWS.has(this.activePresetId)) {
       const ground = groundHeight(desiredPos.x, desiredPos.z);
       desiredPos.y += ground;
       desiredLook.y += ground;
     }
 
-    if (!this.initialized || this.activePresetId === 'pov') {
+    if (!this.initialized || (!aim && this.activePresetId === 'pov')) {
       this.currentPos.copy(desiredPos);
       this.currentLookAt.copy(desiredLook);
       this.initialized = true;
       this.followEntity = null; // the follow cameras re-anchor from here
-    } else if (this.activePresetId === 'chase' || this.activePresetId === 'action') {
+    } else if (aim || this.activePresetId === 'chase' || this.activePresetId === 'action') {
       // Smoothed in the followed entity's frame rather than in world space. A world-space follower trails a moving
       // target by a distance that depends on the frame time (about speed x dt), so with uneven frame times the camera
       // surged back and forth behind an accelerating or fast car. Relative to the entity a steady drive keeps the

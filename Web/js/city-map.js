@@ -477,6 +477,38 @@ function drawDot(ctx, x, y, color, r = 2.6) {
   ctx.fill();
 }
 
+function drawQuestPins(ctx, view, pins, labels = false) {
+  if (!pins?.length) return;
+  ctx.save();
+  for (const pin of pins) {
+    const x = view.toX(pin.x), y = view.toY(pin.z);
+    if (Math.abs(x) > view.w / 2 - 5 || Math.abs(y) > view.h / 2 - 5) continue;
+    const r = labels ? 6.5 : 4.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.closePath();
+    ctx.fillStyle = '#ff8199';
+    ctx.strokeStyle = '#182630';
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+    if (!labels) continue;
+    const right = x < view.w / 2 - 150;
+    const tx = x + (right ? 10 : -10);
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = right ? 'left' : 'right';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeText(pin.name, tx, y + 1);
+    ctx.fillStyle = '#fff1f4';
+    ctx.fillText(pin.name, tx, y + 1);
+  }
+  ctx.restore();
+}
+
 function drawWorkSign(ctx, x, y, r) {
   ctx.beginPath();
   ctx.moveTo(x, y - r - 1.5); ctx.lineTo(x + r + 1.5, y); ctx.lineTo(x, y + r + 1.5); ctx.lineTo(x - r - 1.5, y); ctx.closePath();
@@ -1721,6 +1753,8 @@ class CityMapSystem {
       }
     }
 
+    drawQuestPins(ctx, v, this.questPins?.());
+
     // Road work: an orange diamond at each closed block (road-work.js; set by main.js)
     for (const site of this.workSites || []) {
       const sx = toX(site.x), sy = toY(site.z);
@@ -1852,6 +1886,8 @@ class CityMapSystem {
       drawWaypoint(ctx, wx, wy, 7);
     }
 
+
+    drawQuestPins(ctx, v, this.questPins?.(), true);
 
     // Road work: an orange diamond at each closed block
     for (const site of this.workSites || []) {

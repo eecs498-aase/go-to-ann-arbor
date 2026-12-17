@@ -176,6 +176,7 @@ class GamepadControls {
   reset() {
     this.revision++;
     this.controller.clearGamepadInput();
+    this.callbacks.onCombat?.(null);
     const pad = this.readPad();
     if (pad && pad.index === this.padIndex && pad.id === this.padId) {
       this.previousButtons = buttons(pad);
@@ -204,7 +205,7 @@ class GamepadControls {
       this.syncButtons = true;
     }
     this.connected = connected;
-    if (!pad) return;
+    if (!pad) { this.callbacks.onCombat?.(null); return; }
 
     const pressed = buttons(pad);
     if (this.syncButtons) {
@@ -232,7 +233,18 @@ class GamepadControls {
     const typing = isTypingInField({ target }) || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
     // Lamp's pad is only what reached this page (its preview has no focus to lose).
     const away = this.supplied === undefined && (!this.focused || document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+    if (!away && this.enabled && this.callbacks.onCheats?.({
+      open: !typing && toggleMap && held(11),
+      step: Number(Boolean(menuEdges[13] || menuEdges[15])) - Number(Boolean(menuEdges[12] || menuEdges[14])),
+      accept: go, back: closeMap || toggleMap
+    })) {
+      this.callbacks.onCombat?.(null);
+      this.controller.clearGamepadInput();
+      this.suppressedButtons = pressed.slice();
+      return;
+    }
     if (away || typing) {
+      this.callbacks.onCombat?.(null);
       this.suppressedButtons = pressed.slice();
       this.controller.clearGamepadInput();
       // in the map's search field the pad still has B (back to the map's cursor) and Menu (close the map)
@@ -249,6 +261,7 @@ class GamepadControls {
     // in the toolbar or one of its lists (View): the pad works the toolbar until it's left. Only by the pad's own way
     // in: a toolbar button clicked with the mouse keeps the focus, and the pad still drives
     if (this.enabled && !toggleMap && ((this._padFocus && inMenu(target)) || menu)) {
+      this.callbacks.onCombat?.(null);
       this.controller.clearGamepadInput();
       if (menu) this.toggleMenu();
       else this.menuInput(pad, (i) => menuEdges[i], pressed);
@@ -257,12 +270,14 @@ class GamepadControls {
       return;
     }
     if (toggleMap) {
+      this.callbacks.onCombat?.(null);
       if (this._padFocus) this.leaveMenu();
       this.controller.clearGamepadInput();
       this.callbacks.onToggleMap?.();
       return;
     }
     if (!this.enabled) {
+      this.callbacks.onCombat?.(null);
       this.controller.clearGamepadInput();
       // the map's cursor: the left stick moves it, the right pans, the triggers or the pad's up and down zoom, A goes there, X routes there, Y clears the route,
       // View types in the search field
@@ -273,6 +288,14 @@ class GamepadControls {
       }
       const zoom = buttonValue(pad, 7) - buttonValue(pad, 6) + Number(pressed[12]) - Number(pressed[13]);
       this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu }, dt);
+      return;
+    }
+    const rt = buttonValue(pad, 7), lt = buttonValue(pad, 6);
+    const look = stick(pad, 2);
+    const combat = this.callbacks.onCombat?.({ ...look, wheel: Boolean(held(13)), aim: Boolean(held(6)) && lt > 0.5,
+      fire: Boolean(held(7)) && rt > 0.5, color: mark, finish: clear, stow: horn, dodge: horn });
+    if (combat) {
+      this.controller.clearGamepadInput();
       return;
     }
     if (cycleMode) this.callbacks.onCycleMode?.(cycleMode);
@@ -291,7 +314,6 @@ class GamepadControls {
     const mode = this.controller.activeMode;
     const driving = mode === 'car' || mode === 'cyclist';
     const movement = driving ? { x: steeringAxis(pad, pad.axes?.[0]), y: 0 } : stick(pad, 0);
-    const look = stick(pad, 2);
     let drive = -movement.y;
     let vertical = 0;
     if (driving) {
@@ -300,7 +322,6 @@ class GamepadControls {
       vertical = buttonValue(pad, 7) - buttonValue(pad, 6);
     }
     // (both triggers in a car stopped or near it: the throttle and the brake both held, for a burnout, controllers.js)
-    const rt = buttonValue(pad, 7), lt = buttonValue(pad, 6);
     const own = this.controller.entities?.car;
     const burnout = mode === 'car' && own && !own.bike && rt > 0.5 && lt > 0.3 && Math.abs(own.speed || 0) < 2.5;
     this.controller.setGamepadInput('forward', burnout ? rt : Math.max(0, drive));

@@ -114,6 +114,8 @@ function mealHour(h) {
 const SIT_POSE = (hipY) => ({ hip: [0, hipY, -0.04], shoulder: [0, hipY + 0.52, -0.1], hand: [0.16, hipY + 0.13, 0.3],
   foot: [0.13, 0.07, Math.min(0.5, 0.2 + hipY * 0.62)], standing: false });
 
+const LOWERED_MARKER = { marker: true };
+
 function createPedestrianSystem(network, { player, player2 = null, nearEdges, nearSignals, mayCross, mayJaywalk, walkOn, walkPhase, jayCrossingAt, visible, nearView }) {
   let clock = 0;
   let focusX = 0, focusZ = 140;
@@ -156,6 +158,7 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
     const hairRoll = hash(i, 2);
     peds.push({
       placed: false,
+      carriesPaintball: i % 7 < 2,
       crossesStreets: i % 6 === 0, // some start near crossings; everyone can use them along their route
       // Lamp: how they take a crossing: crossing against the hand when nothing's coming (and mid-block on a quiet
       // street), going with someone who does, stepping off on the flashing hand while the count has time on it
@@ -402,6 +405,11 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
   }
   // gone home (out of range, or too many out): their seat and their dog are free at once, for whoever's placed next
   function goHome(p) {
+    p.paintballGeneration = (p.paintballGeneration || 0) + 1;
+    p.paintballPose = null;
+    p.paintballVisible = false;
+    p.sparringPose = null;
+    p.rig.combatStagger = 0;
     if (p.seat) { releaseSeat(p); sitting--; }
     if (p.dog) { dogs.release(p.dog); p.dog = null; }
   }
@@ -515,6 +523,7 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
       p.steerRoom = p.steerCap = Infinity;
       p.returning = false;
       p.diveStart = -Infinity;
+      p.combatRecovering = false;
       p.ragdoll = false;
       p.rig.ragdolling = false;
       p.avoidCheck = clock + Math.random() * PED_AVOID_INTERVAL;
@@ -1400,6 +1409,17 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
   // bike in split screen too (`player` is then player2)
   const HIT_SPEED = 2.5;
   let onHit = null;
+  function sparringFall(p, dx, dz) {
+    if (!p.placed || p.ragdoll || clock - p.hitAt < 0.35) return false;
+    if (p.seat) releaseSeat(p);
+    if (p.conversation) endConversation(p.conversation);
+    p.hitAt = clock;
+    p.rig.startRagdoll(dx * 1.8, 0.38, dz * 1.8, 0.42, 1.2);
+    p.ragdoll = true;
+    p.shout = -1;
+    return true;
+  }
+
   function strike(p, player) {
     if (clock - p.hitAt < 0.35) return;
     const speed2 = player.vx * player.vx + player.vz * player.vz;
@@ -1527,11 +1547,14 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
   // the next leg of their route over its last metre so the body rounds corners instead of swinging about on the spot.
   function renderPed(p, dt) {
     const draw = !hasView || visible(p.x, p.z, 7);
+    p.paintballVisible = draw;
     const diveTime = clock - p.diveStart;
     const diving = diveTime < PEDESTRIAN_DIVE_DURATION;
+    p.combatRecovering = diving;
+    const play = !diving && (p.paintballPose || p.sparringPose);
     const dx = p.x - focusX, dz = p.z - focusZ;
     const distSq = dx * dx + dz * dz;
-    if (!draw && !diving && distSq > 2500) {
+    if (!draw && !diving && !play && distSq > 2500) {
       p.rig.placed = false;
       return;
     }
@@ -1554,14 +1577,17 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
       fx += p.uz * lateral;
       fz -= p.ux * lateral;
     }
-    const heading = diving ? p.diveHeading : partner ? Math.atan2(partner.x - p.x, partner.z - p.z)
+    const heading = diving ? p.diveHeading : play?.raised || play?.guard ? play.yaw : partner ? Math.atan2(partner.x - p.x, partner.z - p.z)
       : Math.abs(sideStep) > 0.01 ? Math.atan2(p.uz * Math.sign(sideStep), -p.ux * Math.sign(sideStep))
       : Math.atan2(fx, fz);
     // Lamp: an umbrella up in the rain (not running), near the camera only
-    const hold = LIFE.rain && p.umbrella && p.speed < 2.4 && !diving && distSq < UMBRELLA_RANGE * UMBRELLA_RANGE ? 1 : 0;
+    const marker = !diving && !p.dog && !p.node && p.carriesPaintball
+      && (play || distSq < 42 ** 2 || (draw && nearView(p.x, p.z, 1, 42)));
+    p.rig.combatPose = play?.out || play?.guard ? play : marker ? play || LOWERED_MARKER : null;
+    const hold = LIFE.rain && p.umbrella && !marker && p.speed < 2.4 && !diving && distSq < UMBRELLA_RANGE * UMBRELLA_RANGE ? 1 : 0;
     p.hold = clamp(p.hold + clamp(hold - p.hold, -dt * 2, dt * 2), 0, 1);
     p.rig.hold = p.hold;
-    p.rig.update(dt, p.x, p.z, heading, pedGround, p, 0, draw, diving ? diveTime : -1);
+    p.rig.update(dt, p.x, p.z, heading, pedGround, p, 0, draw || !!play, diving ? diveTime : -1);
     if (p.dog) {
       dogOwner = p;
       const near = draw && distSq < DOG_RANGE * DOG_RANGE;
@@ -1710,7 +1736,10 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
         }
         standUp(p);
       } else if (p.homeless && hasView && !visible(p.x, p.z, 7) && !p.ragdoll) { p.placed = false; continue; }
-      walk(p, dt);
+      if (p.paintballPose?.raised || p.paintballPose?.out || p.sparringPose) {
+        if (p.conversation) endConversation(p.conversation);
+        p.v = 0;
+      } else walk(p, dt);
       renderPed(p, dt);
     }
     pedCrowd.end();
@@ -1792,7 +1821,7 @@ function createPedestrianSystem(network, { player, player2 = null, nearEdges, ne
 
   function setRailCrossings(list) { rails = list || []; }
 
-  return { peds, meshes: [...pedCrowd.meshes, umbrellas.mesh, ...(dogs ? dogs.meshes : [])], update, setBusy, stats, setRailCrossings, setHitListener(fn) { onHit = fn; }, knockBy, onRiderHit: (x, z, speed) => onHit?.(x, z, speed) };
+  return { peds, meshes: [...pedCrowd.meshes, umbrellas.mesh, ...(dogs ? dogs.meshes : [])], update, setBusy, stats, setRailCrossings, setHitListener(fn) { onHit = fn; }, knockBy, sparringFall, onRiderHit: (x, z, speed) => onHit?.(x, z, speed) };
 }
 
 export { createPedestrianSystem, setSitSpots };

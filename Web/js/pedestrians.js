@@ -1421,6 +1421,7 @@ class PersonRig {
       if (diveTime < 0) return;
     }
     dt = Math.min(Math.max(dt, 1e-4), 0.1);
+    if (this.combatStagger) this.combatStagger = Math.max(0, this.combatStagger - dt);
     this.time += dt;
 
     if (diveTime >= 0) {
@@ -2429,6 +2430,8 @@ class PersonRig {
   // Bones of the whole body from the feet, pelvis and gait state (world space)
   solve() {
     const s = this.s;
+    const combat = this.combatPose;
+    const stagger = this.combatStagger || 0;
     const g = this.gait;
     const run = this.run;
     const sprint = this.sprint;
@@ -2492,8 +2495,8 @@ class PersonRig {
       + 0.2 * prepSquat * (1 - 0.5 * run) - 0.07 * airB * clamp01(vyNorm) + 1.15 * landNorm;
     _qChest.copy(_qPelvis)
       .multiply(qY(_q, -1.75 * this.pelvisYaw))
-      .multiply(qX(_q, chestLean + breathe))
-      .multiply(qZ(_q, -0.8 * this.pelvisRoll));
+      .multiply(qX(_q, chestLean + breathe + (combat?.dodge ? 0.28 : 0) - stagger * 1.1))
+      .multiply(qZ(_q, -0.8 * this.pelvisRoll + (combat?.strike || 0) * 0.21));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     const look = Math.sin(this.time * 0.37 + this.seed) * 0.22 * idle * idle;
     const headPitch = 0.015 * idle - 0.02 * run * (1 - this.back) - 0.16 * prepSquat - 0.04 * airB * clamp01(vyNorm) - 0.38 * landNorm;
@@ -2509,6 +2512,19 @@ class PersonRig {
     const backScale = 1 - 0.42 * this.back;
     for (let i = 0; i < 2; i++) {
       const side = SIDES[i];
+      if (combat?.guard || combat?.out || (combat?.marker && (combat.raised || i === 1))) {
+        const strike = i === 1 ? (combat.strike || 0) : 0;
+        const forward = combat.out ? 0.08 : combat.guard ? 0.29 + strike * 0.42 : combat.raised ? (i === 1 ? 0.29 : 0.51) : 0.22;
+        const lateral = combat.marker && combat.raised ? -0.13 : side * (combat.out ? 0.32 : 0.20);
+        const height = combat.out ? 0.40 : combat.guard ? 0.04 : combat.raised ? -0.03 - Math.sin(combat.pitch || 0) * forward : -0.26;
+        this.jointFrom(BONE.CHEST, LIMB.upperArm[i], _qChest, _chest, _shoulder);
+        _target.set(_chest.x + (sinY * forward + cosY * lateral) * s,
+          _chest.y + height * s, _chest.z + (cosY * forward - sinY * lateral) * s);
+        _pole.set(cosY * side * 0.35, -1, -sinY * side * 0.35);
+        _front.set(sinY, 0, cosY);
+        this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, _front, side * ARM_BIND_ABDUCTION);
+        continue;
+      }
       const drive = -side * armSignal * armScale;
       const posD = 0.5 * (drive + Math.sqrt(drive * drive + 0.015));
       const negD = posD - drive;

@@ -175,6 +175,9 @@
       <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
+      <button id="btn-cheats" class="tool-btn icon-only" type="button" title="Cheat codes" aria-label="Cheat codes" aria-haspopup="dialog" aria-expanded="false">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/></svg>
+      </button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
         <svg class="icon" aria-hidden="true"><use href="#i-record"/></svg><span class="rec-time" hidden></span>
@@ -195,6 +198,24 @@
   </div>
 
   <!-- Reset: everything back where a first play starts -->
+  <div id="cheat-overlay" hidden>
+    <section class="cheat-panel" role="dialog" aria-modal="true" aria-labelledby="cheat-title">
+      <header class="cheat-header">
+        <h2 id="cheat-title">Cheat codes</h2>
+        <button class="icon-btn" id="cheat-close" type="button" aria-label="Close cheat codes">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </header>
+      <form id="cheat-form" class="cheat-form">
+        <label class="sr-only" for="cheat-code">Enter a cheat code</label>
+        <input id="cheat-code" type="text" placeholder="Enter a code" maxlength="32"
+               autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button type="submit">Apply</button>
+      </form>
+      <div id="cheat-list" class="cheat-list"></div>
+      <p id="cheat-status" class="cheat-status" role="status"></p>
+    </section>
+  </div>
   <div id="reset-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Reset game">
     <div class="pop-title">Start over?</div>
     <button id="reset-confirm" class="pop-item" type="button"><span class="pop-name">Reset game</span><span class="pop-sub">Your car, bike, kayak and helicopter go back to the start</span></button>

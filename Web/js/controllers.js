@@ -769,7 +769,7 @@ class ThirdPersonControllerManager {
     return this.entities[this.activeMode];
   }
 
-  teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
+  teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null, { stadiumField = false } = {}) {
     if (this.entities.person.onBus) { this.traffic?.leaveBus(); this.getOffBus(null); }
     const ent = this.getActiveEntity();
     // (somewhere else from a train's cab: the train is left standing on its line, and the player is there in their
@@ -801,7 +801,7 @@ class ThirdPersonControllerManager {
     // on the deck of a parking structure, the bleachers' row or the bridge it was saved on (the height a step from
     // where it was); without one, on the ground floor
     const atY = heli || savedAltitude == null ? -Infinity : savedAltitude;
-    const destination = this.findTeleportPosition(x, z, heading, altitude, atY);
+    const destination = this.findTeleportPosition(x, z, heading, altitude, atY, stadiumField);
     if (destination) {
       ent.position.x = destination.x;
       ent.position.z = destination.z;
@@ -860,7 +860,7 @@ class ThirdPersonControllerManager {
 
   // Find a fully clear arrival before moving the player. Sequential collision pushes can leave a player trapped
   // between overlapping buildings, so test whole candidate footprints instead; retain the old position if none fits.
-  findTeleportPosition(x, z, heading, altitude, atY) {
+  findTeleportPosition(x, z, heading, altitude, atY, stadiumField = false) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
     const heli = this.activeMode === 'helicopter';
     const radius = heli ? 4.5 : this.activeMode === 'person' ? 0.48 : 0.65;
@@ -902,7 +902,10 @@ class ThirdPersonControllerManager {
         const back = Math.max(0, Math.min(cameraBack, -dx * sinH - dz * cosH));
         if (Math.hypot(dx + sinH * back, dz + cosH * back) < other.radius + Math.max(body[entity.type][0], 0.5) + 0.1) return false;
       }
+      // An organized field arrival uses the same bowl exception as getting out of a vehicle inside it.
+      const inBowl = stadiumField && this.activeMode === 'person' && carSurface(p.x, p.z) !== null;
       for (const c of this.nearColliders(p.x, p.z, reach)) {
+        if (inBowl && isStadium(c)) continue;
         if (buildingContact(c, p.x, baseY, p.z, shape)) return false;
       }
       return true;
@@ -917,6 +920,27 @@ class ThirdPersonControllerManager {
         const angle = i * Math.PI / 16;
         const p = clampPoint(cx + Math.cos(angle) * distance, cz + Math.sin(angle) * distance);
         if (clear(p)) return p;
+      }
+    }
+    return null;
+  }
+
+  nearbySportsCarSpace(occupied) {
+    const { position, heading } = this.getActiveEntity();
+    const spec = BODY_SPECS.sports;
+    const body = collisionBody('car', 0.65, heading, 0.22,
+      { boxW: Math.max(0.95, ...spec.halfWidth.map(([, w]) => w)), boxL: Math.max(-spec.zRear, spec.zFront) });
+    const reach = Math.max(body.extX, body.extZ) + 1;
+    for (const distance of [5.5, 8, 12]) {
+      for (const angle of [0, 0.8, -0.8, 1.6, -1.6, Math.PI]) {
+        const x = position.x + Math.sin(heading + angle) * distance;
+        const z = position.z + Math.cos(heading + angle) * distance;
+        if ((!inTown(x, z) && !onAirfield(x, z)) || riverDepth(x, z) > 0.2) continue;
+        const y = this.getGroundHeight(x, z, 'car', position.y);
+        if (Math.abs(y - position.y) > 1.6 || occupied(x, y, z)) continue;
+        const inBowl = carSurface(x, z) !== null;
+        if (this.nearColliders(x, z, reach).some((c) => !(inBowl && isStadium(c)) && buildingContact(c, x, y, z, body))) continue;
+        return { x, z, yaw: heading, y: y - groundHeight(x, z) };
       }
     }
     return null;
@@ -4012,7 +4036,7 @@ class ThirdPersonControllerManager {
     }
     // in water over their head they swim: slower, turning slower, held at the surface; out where it's shallow again
     const swimming = !!p.swimming;
-    const maxSpeed = swimming ? 2.6 : 8.2;
+    const maxSpeed = swimming ? 2.6 : p.rig.combatPose?.raised ? 3.1 : p.rig.combatPose?.guard ? 4.5 : 8.2;
     const turnRate = swimming ? 1.7 : 2.6;
 
     let targetSpeed = 0;
@@ -4034,8 +4058,8 @@ class ThirdPersonControllerManager {
     p.prevZ = prevZ;
     const sinH = Math.sin(p.heading);
     const cosH = Math.cos(p.heading);
-    const nextX = prevX + sinH * p.speed * dt;
-    const nextZ = prevZ + cosH * p.speed * dt;
+    const nextX = prevX + (p.combatStep?.x ?? sinH * p.speed) * dt;
+    const nextZ = prevZ + (p.combatStep?.z ?? cosH * p.speed) * dt;
     p.position.x = nextX;
     p.position.z = nextZ;
     this.resolveHorizontalCollision(p.position, 0.48, null, p);
@@ -4076,7 +4100,7 @@ class ThirdPersonControllerManager {
       p.position.y += (groundY - p.position.y) * (1 - Math.exp(-dt * 18));
       if (Math.abs(groundY - p.position.y) < 1e-3) p.position.y = groundY;
       if (p.jumpPrep === 0) {
-        p.verticalVel = 5.2;
+        p.verticalVel = this.superJump ? 13 : 5.2;
         p.jumping = true;
       }
     }
@@ -4142,11 +4166,12 @@ class ThirdPersonControllerManager {
     const nos = c.nos;
     let P = D;
     if (nos) {
-      const want = !!this.keys.boost && throttle > 0.3 && c.speed > 2 && nos.left > 0 && !c.airborne && !c.tumble;
+      const unlimited = this.unlimitedNitrous;
+      const want = !!this.keys.boost && throttle > 0.3 && c.speed > 2 && (unlimited || nos.left > 0) && !c.airborne && !c.tumble;
       // under a gas station's canopy, stopped or creeping (main.js sets `pump`): filled in about a second, the gas
       // hissing in (audio-system.js nitrous), and a puff of vapour as it's full (`vented`, counted: skid-effects.js)
-      const filling = !want && nos.pump && nos.left < 1 && Math.abs(c.speed) < 9;
-      nos.left = want ? Math.max(0, nos.left - dt / NOS.seconds) : Math.min(1, nos.left + dt / (filling ? NOS.pump : NOS.refill));
+      const filling = !unlimited && !want && nos.pump && nos.left < 1 && Math.abs(c.speed) < 9;
+      if (!unlimited) nos.left = want ? Math.max(0, nos.left - dt / NOS.seconds) : Math.min(1, nos.left + dt / (filling ? NOS.pump : NOS.refill));
       if (filling && nos.left >= 1) nos.vented = (nos.vented || 0) + 1;
       nos.filling = filling && nos.left < 1;
       nos.on += ((want ? 1 : 0) - nos.on) * (1 - Math.exp(-dt * (want ? 7 : 5)));

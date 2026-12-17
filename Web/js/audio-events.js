@@ -332,6 +332,18 @@ function splash(ctx, seed) {
   }, 0.5);
 }
 
+function paintballSample(ctx, impact) {
+  const random = randomSource(impact ? 194 : 331);
+  let low = 0;
+  return makeBuffer(ctx, impact ? 0.095 : 0.075, (t) => {
+    const hiss = random() * 2 - 1;
+    low += (hiss - low) * 0.24;
+    const tick = Math.sin(TAU * (impact ? 245 : 410) * t);
+    return (low * 0.8 + tick * 0.38) * Math.exp(-t * 100)
+      + (hiss - low) * Math.exp(-t * (impact ? 82 : 145)) * 0.42;
+  }, impact ? 0.42 : 0.58);
+}
+
 // A paddle stroke: the blade's catch (a soft wet "thup" as it goes in), the swish of water past it as it's pulled
 // back, and its exit: a light spill off the blade and a few drips falling back. Nothing tonal but the drips, and
 // those small and quiet, so it reads as water rather than bubbles
@@ -809,6 +821,8 @@ export function createEventResources(ctx, resources) {
   lazy(out.crashes, 'metal', () => Array.from({ length: 3 }, (_, i) => crashMetal(ctx, i + 401)));
   lazy(out.crashes, 'debris', () => Array.from({ length: 3 }, (_, i) => crashDebris(ctx, i + 501)));
   lazy(out, 'splashes', () => Array.from({ length: 4 }, (_, i) => splash(ctx, i + 701)));
+  lazy(out, 'paintball', () => paintballSample(ctx, false));
+  lazy(out, 'painttag', () => paintballSample(ctx, true));
   lazy(out, 'paddles', () => Array.from({ length: 5 }, (_, i) => paddleStroke(ctx, i + 751)));
   lazy(out, 'door', () => door(ctx));
   lazy(out, 'busChime', () => busChime(ctx));
@@ -943,6 +957,8 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     if (severity > 0.6) {
       play(resources.crashes.debris[variant], start + 0.012, rate, (severity - 0.6) / 0.4 * 0.24);
     }
+  } else if (kind === 'paintball' || kind === 'painttag') {
+    play(resources[kind], start, 0.92 + random() * 0.16, kind === 'paintball' ? 0.48 : 0.22);
   } else if (kind === 'splash') {
     play(resources.splashes[Math.floor(random() * resources.splashes.length)], start, 0.9 + random() * 0.2);
   } else if (kind === 'paddle') {

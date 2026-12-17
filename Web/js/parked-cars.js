@@ -824,32 +824,63 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   // bike or scooter they rode, standing there, as solid and as takeable again as a car). Says
   // what the taken car looks like, and the box of the one left, for the player's colliders.
   const history = [];
+  function leaveCar(set, drop) {
+    const car = record(drop, drop.kind, drop.hex, drop.style ?? 0);
+    if (drop.lit) car.lit = true;
+    set.cars.push(car);
+    set.left.push(car);
+    colliders.push(car.collider);
+    lastX = Infinity;
+    return car;
+  }
+
+  function discardSessionCar(car) {
+    if (!car?.sessionOnly) return;
+    const set = sets.find((s) => s.left.includes(car));
+    if (!set) return;
+    forget(car);
+    set.left.splice(set.left.indexOf(car), 1);
+    const slot = set.cars.indexOf(car);
+    if (slot >= 0) set.cars.splice(slot, 1);
+    const index = colliders.indexOf(car.collider);
+    if (index >= 0) colliders.splice(index, 1);
+    onColliders?.([], [car.collider]);
+  }
+
+  function spawnSessionCar(drop, previous) {
+    let set = sets.find((s) => s.kind === drop.kind);
+    if (!set) sets.push(set = setFor(drop.kind));
+    if (set.cars.length >= set.capacity && !set.left.includes(previous)) return null;
+    discardSessionCar(previous);
+    const car = leaveCar(set, drop);
+    car.sessionOnly = true;
+    car.nos = !!drop.nos;
+    onColliders?.([car.collider], []);
+    return car;
+  }
+
   // (car null: only `drop` is left, when the player took a car out of traffic instead)
   function take(car, drop) {
     if (car?.gone || (!car && !drop)) return null;
     if (car) {
       car.gone = true;
       car.collider.maxY = -Infinity;
-      goneAt.add(spotKey(car.home[0], car.home[1], car.home[2]));
+      if (!car.sessionOnly) goneAt.add(spotKey(car.home[0], car.home[1], car.home[2]));
     }
     let left = null;
     if (drop && specOf(drop.kind)) {
       let set = sets.find((s) => s.kind === drop.kind);
       if (!set) sets.push(set = setFor(drop.kind));
-      if (set.cars.length < set.capacity) {
-        left = record(drop, drop.kind, drop.hex, drop.style ?? 0);
-        if (drop.lit) left.lit = true;
-        set.cars.push(left);
-        set.left.push(left);
-        colliders.push(left.collider);
-      }
+      if (set.cars.length < set.capacity) left = leaveCar(set, drop);
     }
     lastX = Infinity;
-    history.push({ take: car ? [...car.home] : null, drop: drop ? { kind: drop.kind, hex: drop.hex, style: drop.style ?? 0, deco: drop.deco || 0, ...(drop.rack ? { rack: drop.rack, bikeHex: drop.bikeHex, bike: drop.bike !== false } : {}), ...(drop.cargo ? { cargo: drop.cargo, cargoHex: drop.cargoHex, cargoOn: drop.cargoOn !== false } : {}), x: drop.x, z: drop.z, yaw: drop.yaw, y: drop.y || 0 } : null });
+    if (!car?.sessionOnly || drop) {
+      history.push({ take: car && !car.sessionOnly ? [...car.home] : null, drop: drop ? { kind: drop.kind, hex: drop.hex, style: drop.style ?? 0, deco: drop.deco || 0, ...(drop.rack ? { rack: drop.rack, bikeHex: drop.bikeHex, bike: drop.bike !== false } : {}), ...(drop.cargo ? { cargo: drop.cargo, cargoHex: drop.cargoHex, cargoOn: drop.cargoOn !== false } : {}), x: drop.x, z: drop.z, yaw: drop.yaw, y: drop.y || 0 } : null });
+    }
     if (history.length > 40) history.shift();
     // (what's on its roof or bed goes with it, as drawn: car-cargo.js)
     const cargo = car && car.cargo && car.cargoOn && !car.rack && !car.deco ? { cargo: car.cargo, cargoHex: car.cargoHex } : {};
-    return { look: car ? { kind: car.kind, hex: car.hex, style: car.style, deco: car.deco || 0, ...(car.rack ? { rack: car.rack, bikeHex: car.bikeHex, bike: car.bike } : {}), ...cargo } : null, collider: left?.collider ?? null };
+    return { look: car ? { kind: car.kind, hex: car.hex, style: car.style, deco: car.deco || 0, ...(car.nos ? { nos: true } : {}), ...(car.rack ? { rack: car.rack, bikeHex: car.bikeHex, bike: car.bike } : {}), ...cargo } : null, collider: left?.collider ?? null };
   }
 
   // The cars taken and left in an earlier play, again
@@ -929,6 +960,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
 
   console.info(`[parked] ${spots.length} parked cars, ${spots.filter((s) => s.street).length} on the streets`);
   return { group, colliders, update, step, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
+    spawnSessionCar, discardSessionCar,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set near(fn) { near = fn; } };
 }
 

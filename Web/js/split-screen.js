@@ -16,7 +16,7 @@ const P2_CAR = { kind: 'sports', hex: 0x00274c, style: 0, nos: true };
 
 // The second player, built when split screen first starts: each of their ways of getting around beside the first
 // player's, or where a kept split screen had them. `share` is what the city gives a player's controls to run into.
-function createSecondPlayer({ scene, colliders, share, beside, map = null, kept = null }) {
+function createSecondPlayer({ scene, colliders, share, beside, map = null, kept = null, onCombat, prepareCombat, onQuestInteract }) {
   const cm = new ThirdPersonControllerManager(scene, colliders);
   Object.assign(cm, share);
   // the keyboard and the touch screen are the first player's: this one hears only its own controller
@@ -84,6 +84,7 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
     cs.resetForTeleport();
   }
   function getInOrOut() {
+    if (onQuestInteract?.()) return;
     const p = cm.entities.person;
     if (cm.activeMode === 'person' && p.sitting) { cm.standUp(); return; }
     if (cm.activeMode === 'person' && p.swing) { cm.leaveSwing(); return; }
@@ -98,6 +99,7 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
     cs.setCameraPreset(FOLLOW[(FOLLOW.indexOf(cs.activePresetId) + step + FOLLOW.length) % FOLLOW.length]);
   }
   pad = new GamepadControls(cm, cs, {
+    onCombat,
     onCycleMode: (step) => travelBy(MODES[(MODES.indexOf(cm.activeMode) + step + MODES.length) % MODES.length]),
     onCycleCamera: () => stepCamera(1),
     onGetInOut: getInOrOut
@@ -193,6 +195,7 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
       pad.setEnabled(enabled);
       pad.supply(input);
       pad.update(dt);
+      prepareCombat?.(dt, enabled);
       cm.update(dt, elapsed, cs.initialized ? cs.currentPos : null);
       cs.update(dt, elapsed);
     },
