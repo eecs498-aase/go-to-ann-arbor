@@ -1,6 +1,7 @@
 // js/chaos-beat.js — the chase's own beat (vibe.js). With three wanted stars or more (wanted.js), a beat made on the
 // game's Web Audio rides over whatever's playing, in the player's vibe's style: a cumbia's güiro and bass, reggaeton's
-// dembow, a boom-bap kick and snare, a slow R&B groove, a throwback's disco, a Detroit techno four-on-the-floor. Each
+// dembow, a boom-bap kick and snare, a slow R&B groove, a throwback's disco, a Detroit techno four-on-the-floor, a
+// marching band's drumline in the Michigan car (car-songs.js). Each
 // star past three makes it faster and louder; lose the police and it fades back out. It plays through the game's mix,
 // so muting the game mutes it.
 
@@ -11,6 +12,9 @@ const STYLES = {
   boombap: { bpm: 90, kick: [0, 7, 10], snare: [4, 12], clap: [], hat: [0, 2, 4, 6, 8, 10, 12, 14], open: [14], guiro: [], bell: [], bass: [[0, 0], [7, 0], [10, 3]], root: 36 },
   rnb: { bpm: 76, kick: [0, 3, 10], snare: [4, 12], clap: [12], hat: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], open: [], guiro: [], bell: [], bass: [[0, 0], [6, 3], [10, 5]], root: 39 },
   disco: { bpm: 118, kick: [0, 4, 8, 12], snare: [], clap: [4, 12], hat: [0, 4, 8, 12], open: [2, 6, 10, 14], guiro: [], bell: [], bass: [[0, 0], [2, 12], [4, 0], [6, 12], [8, 5], [10, 17], [12, 7], [14, 19]], root: 40 },
+  // a marching band's drumline, for the Michigan car's "The Victors": bass drum on the beat, the snares' cadence with
+  // their rolls into each bar, a crash at its top
+  march: { bpm: 120, kick: [0, 4, 8, 12], snare: [0, 2, 3, 4, 6, 8, 10, 11, 12, 13, 14, 15], clap: [], hat: [], open: [0], guiro: [], bell: [], bass: [], root: 36 },
   techno: { bpm: 128, kick: [0, 4, 8, 12], snare: [], clap: [4, 12], hat: [1, 3, 5, 7, 9, 11, 13, 15], open: [2, 6, 10, 14], guiro: [], bell: [], bass: [[2, 0], [6, 0], [10, 0], [14, 3]], root: 33 }
 };
 const AHEAD = 0.18; // seconds of notes scheduled ahead of the clock

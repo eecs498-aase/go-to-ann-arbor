@@ -28,6 +28,8 @@ const STATIONS = [
   { call: 'Radio Motown', dial: 'Motown', about: 'Detroit: Motown and soul', vibe: 'detroit', url: 'https://broadcast.miami/proxy/motown?mp=/stream/;' }
 ];
 const OFF = -1;
+// Lamp: a car's own song playing in place of a station (car-songs.js: the Michigan car's "The Victors")
+const SONG = -2;
 const VOLUME = 0.6;
 
 class CarRadio {
@@ -49,6 +51,7 @@ class CarRadio {
     this.native?.call('radioStop').catch(() => {});
     if (window.__radioAudio) { window.__radioAudio.pause(); window.__radioAudio.removeAttribute('src'); window.__radioAudio.load(); }
     this.audio = null;
+    this.song = null;
     this.boost = 0;
     this.retry = 0;
     this.lost = false;
@@ -102,8 +105,12 @@ class CarRadio {
     return this.byCar.get(key);
   }
 
+  // what plays for `want`: a station's stream, or the car's song (a file beside the page, as a whole address for the app)
+  urlOf(want) { return want === SONG ? new URL(this.song.url, location.href).href : STATIONS[want].url; }
+  nameOf(want) { return want === SONG ? this.song?.title : STATIONS[want]?.call; }
+
   tune(dir) {
-    if (!this.carKey) return;
+    if (!this.carKey || this.song) return; // (a car with a song of its own has no dial to turn)
     const n = STATIONS.length + 1;
     this.station = ((this.station + 1 + dir) % n + n) % n - 1;
     if (this.carKey === 'own') this.own = this.station;
@@ -116,14 +123,18 @@ class CarRadio {
 
   // each frame: in a car with sound on, its station plays; out of one, the earbuds' (in the helicopter, nothing).
   // The app is asked only on a change.
-  update(dt, { inCar, carKey, own, phones, soundOn }) {
+  // `song`: the car's own song (car-songs.js songFor), played on repeat in place of the dial
+  update(dt, { inCar, carKey, own, phones, soundOn, song = null }) {
     const key = inCar ? (own ? 'own' : carKey) : phones ? 'phones' : null;
-    if (key !== this.carKey) {
+    const songNow = inCar ? song : null;
+    if (key !== this.carKey || songNow !== this.song) {
       this.carKey = key;
+      this.song = songNow;
       if (key) this.station = this.stationFor(key, own);
+      if (songNow) log(`[radio] this car plays only ${songNow.title}`);
       this.draw();
     }
-    const want = key && soundOn ? this.station : OFF;
+    const want = key && soundOn ? (this.song ? SONG : this.station) : OFF;
     if (want !== this.playing) {
       this.playing = want;
       this.title = '';
@@ -132,8 +143,8 @@ class CarRadio {
       const native = this.native;
       if (native) {
         if (want === OFF) native.call('radioStop').catch(() => {});
-        else native.call('radioPlay', { url: STATIONS[want].url, volume: VOLUME })
-          .catch((e) => log(`[radio] ${STATIONS[want].call} would not play: ${e?.message || e}`));
+        else native.call('radioPlay', { url: this.urlOf(want), volume: VOLUME })
+          .catch((e) => log(`[radio] ${this.nameOf(want)} would not play: ${e?.message || e}`));
       } else this.webPlay(want);
       this.draw();
     }
@@ -153,12 +164,13 @@ class CarRadio {
         if (asked !== this.playing) return;
         const lost = state === 'failed';
         if (lost !== this.lost) { this.lost = lost; this.draw(); }
-        if (lost) this.native?.call('radioPlay', { url: STATIONS[asked].url, volume: VOLUME }).catch(() => {});
+        // (a car's song is played again from the top when it ends: on repeat)
+        if (lost || (asked === SONG && state !== 'playing' && state !== 'waiting')) this.native?.call('radioPlay', { url: this.urlOf(asked), volume: VOLUME }).catch(() => {});
       }).catch(() => {});
     }
     // the song on now, asked every few seconds while a station plays
     this.titleAt -= dt;
-    if (this.playing !== OFF && this.titleAt <= 0 && this.native) {
+    if (this.playing >= 0 && this.titleAt <= 0 && this.native) {
       this.titleAt = 5;
       this.native.call('radioNow').then((t) => {
         const text = typeof t === 'string' ? t.replace(/^\s*-\s*$/, '') : '';
@@ -176,13 +188,14 @@ class CarRadio {
       a.addEventListener('playing', () => { this.failed = false; if (this.lost) { this.lost = false; this.draw(); } });
     }
     if (want === OFF) { a.pause(); a.removeAttribute('src'); a.load(); this.failed = false; return; }
-    a.src = STATIONS[want].url;
+    a.src = this.urlOf(want);
+    a.loop = want === SONG;
     a.volume = this.volume();
     this.failed = false;
     a.play().catch((e) => {
       // a browser that wants a click on the page first, or a station that's down: tried again shortly
       this.failed = true;
-      log(`[radio] ${STATIONS[want].call} would not play in the browser: ${e?.name || e}`);
+      log(`[radio] ${this.nameOf(want)} would not play in the browser: ${e?.name || e}`);
     });
   }
 
@@ -192,6 +205,13 @@ class CarRadio {
     const cb = document.getElementById('cb-radio');
     if (cb) cb.hidden = !this.carKey;
     if (!this.carKey) return;
+    if (this.song) {
+      if (cb) { cb.querySelector('#cb-radio-name').textContent = this.song.short || '♫'; cb.classList.remove('is-off'); }
+      this.nameEl.textContent = this.song.title;
+      this.subEl.textContent = this.lost ? 'No signal' : this.song.about;
+      this.el.classList.remove('is-phones', 'is-off');
+      return;
+    }
     if (cb) {
       const st = STATIONS[this.station];
       cb.querySelector('use')?.setAttribute('href', this.carKey === 'phones' ? '#i-earbuds' : '#i-radio');

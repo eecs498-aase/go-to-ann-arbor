@@ -47,6 +47,7 @@ import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
 import { Witch } from './witch.js';
 import { Vibe } from './vibe.js';
+import { songFor, getMichiganSpot } from './car-songs.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -1614,6 +1615,7 @@ async function initApp() {
     }
   });
   const carRadio = new CarRadio();
+  let michiganHinted = false;
   // your vibe: J or the music button picks a genre or asks for one, and the chase turns it up (vibe.js)
   const vibe = new Vibe({ radio: carRadio, notice: (t, secs) => showNotice(t, secs), audio: () => audioSystem,
     wantedStars: () => trafficSystem.wantedStars?.() ?? 0 });
@@ -3532,8 +3534,19 @@ async function initApp() {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
       carRadio.update(dt, { inCar, carKey: look && `${look.kind}:${look.hex}:${look.style ?? 0}`,
-        own: Boolean(look && isOwnLook(look)), phones: !inCar && mode !== 'helicopter', soundOn: audioSystem.enabled });
+        own: Boolean(look && isOwnLook(look)), phones: !inCar && mode !== 'helicopter', soundOn: audioSystem.enabled,
+        song: inCar ? songFor(look) : null }); // (a car with a song of its own plays only that: car-songs.js)
       cm.earbuds = carRadio.earbuds; // white earbuds on the player while one plays (controllers.js)
+      // the Michigan car, still in its stall by the Big House: walk up to it and it says what it is
+      const mc = getMichiganSpot();
+      if (mc && mode === 'person') {
+        const p = cm.entities.person.position, d = Math.hypot(p.x - mc.x, p.z - mc.z);
+        if (d < 9 && !michiganHinted) {
+          michiganHinted = true;
+          const there = parkedCars.nearest?.(mc.x, mc.z, 1.5);
+          if (there && songFor(there)) showNotice('The Michigan car. F to get in — it only plays Hail to the Victors. Go Blue!', 4.5);
+        } else if (d > 30) michiganHinted = false;
+      }
     }
     // a dump truck, an excavator or the airstairs truck backing up: its backup alarm, a beep a second
     {

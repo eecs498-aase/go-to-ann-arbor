@@ -242,7 +242,8 @@ class Vibe {
   update(dt) {
     const stars = this.wantedStars();
     this.radio.setBoost?.(Math.min(1, stars / 5));
-    this.beat.update(dt, stars, this.state.beat || this.vibe?.beat || 'boombap');
+    // (in a car with a song of its own, its beat: the Michigan car's drumline)
+    this.beat.update(dt, stars, this.radio.song?.beat || this.state.beat || this.vibe?.beat || 'boombap');
   }
 
   dispose() {
