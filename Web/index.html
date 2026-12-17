@@ -81,7 +81,7 @@
     })();
   </script>
   <script type="module" src="./js/main.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=20261031-titlebar" />
+  <link rel="stylesheet" href="./css/style.css?v=20261217-greeting" />
 </head>
 <body>
   <!-- Icon sprite (24 × 24 stroke icons, drawn in currentColor) -->
@@ -269,8 +269,22 @@
     </aside>
   </div>
 
+  <template id="rps-start-template">
+    <button class="rps-start tool-btn panel" type="button">Start Game</button>
+  </template>
+  <div id="greeting-player" class="greeting-bubble panel" hidden>Hi</div>
+  <div id="greeting-npc" class="greeting-bubble panel" hidden>Hi, how are you?</div>
+
   <!-- Bottom-Center: Third-Person Mode Switcher & Controls Guide -->
   <footer class="hud hud-bottom-center">
+    <div id="rps-moves" class="rps-moves panel" role="group" aria-label="Rock, Paper, Scissor" hidden>
+      <span id="rps-countdown" class="rps-countdown" aria-label="Seconds remaining"></span>
+      <button class="tool-btn" type="button" data-rps-move="rock">Rock</button>
+      <button class="tool-btn" type="button" data-rps-move="paper">Paper</button>
+      <button class="tool-btn" type="button" data-rps-move="scissor">Scissor</button>
+      <button id="rps-exit" class="tool-btn" type="button">Exit</button>
+    </div>
+    <p id="rps-result" class="rps-result panel" role="status" hidden></p>
     <div id="hud-controls-hint" class="controls-hint"></div>
     <nav id="mode-switch" class="panel mode-switch" aria-label="Third-Person Navigation Mode">
       <span class="mode-indicator" aria-hidden="true"></span>
