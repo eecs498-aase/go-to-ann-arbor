@@ -769,9 +769,10 @@ class ThirdPersonControllerManager {
     return this.entities[this.activeMode];
   }
 
-  teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
+  teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null, { exact = false } = {}) {
     if (this.entities.person.onBus) { this.traffic?.leaveBus(); this.getOffBus(null); }
     const ent = this.getActiveEntity();
+    if (exact) ent.coasting = false;
     // (somewhere else from a train's cab: the train is left standing on its line, and the player is there in their
     // own car, as a new game starts them; a train can't go anywhere but along its line)
     if (this.activeMode === 'car' && ent.train) this.restyleCar({ ...OWN_CAR });
@@ -779,10 +780,10 @@ class ThirdPersonControllerManager {
     if (!Number.isFinite(heading)) heading = ent.heading;
     if (this.activeMode === 'kayak') {
       // in the Argo Cascades' channel, shallower than the river, it stays where it was put and faces as it was asked
-      const inChannel = Number.isFinite(x) && Number.isFinite(z) && inCascades(x, z);
+      const inChannel = exact || (Number.isFinite(x) && Number.isFinite(z) && inCascades(x, z));
       const water = inChannel ? null : Number.isFinite(x) && Number.isFinite(z) ? nearestWater(x, z, 2500) : null;
       if (inChannel) {
-        ent.position.set(x, waterLevel(x, z) ?? ent.position.y, z);
+        ent.position.set(x, waterLevel(x, z) ?? (exact ? groundHeight(x, z) + 0.1 : ent.position.y), z);
         ent.heading = heading;
       } else if (water) {
         ent.position.set(water.x, waterLevel(water.x, water.z) ?? ent.position.y, water.z);
@@ -797,11 +798,11 @@ class ThirdPersonControllerManager {
       return { x: ent.position.x, z: ent.position.z };
     }
     const heli = this.activeMode === 'helicopter';
-    const altitude = heli ? Math.max(groundHeight(x, z) + (onAirfield(x, z) ? PAVE : 0) + 0.25, Math.min(HELI_CEILING, savedAltitude ?? Math.max(92, ent.position.y))) : 0;
+    const altitude = heli ? Math.max(groundHeight(x, z) + (onAirfield(x, z) ? PAVE : 0) + 0.25, Math.min(HELI_CEILING, exact ? groundHeight(x, z) + 0.25 : savedAltitude ?? Math.max(92, ent.position.y))) : 0;
     // on the deck of a parking structure, the bleachers' row or the bridge it was saved on (the height a step from
     // where it was); without one, on the ground floor
     const atY = heli || savedAltitude == null ? -Infinity : savedAltitude;
-    const destination = this.findTeleportPosition(x, z, heading, altitude, atY);
+    const destination = exact ? { x, z } : this.findTeleportPosition(x, z, heading, altitude, atY);
     if (destination) {
       ent.position.x = destination.x;
       ent.position.z = destination.z;
