@@ -1240,7 +1240,7 @@ async function initApp() {
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // Delivery Rush: stop the car on Main Street to pick up an order and drive it to its drop-off (delivery-rush.js)
   const delivery = new DeliveryRush({ cm: controllerManager, notice: (t, secs) => showNotice(t, secs),
-    setRoute: (to) => { mapSystem.waypoint = to; } });
+    setRoute: (to) => { mapSystem.waypoint = to; }, getRoute: () => mapSystem.waypoint });
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
@@ -1899,6 +1899,7 @@ async function initApp() {
     // with it)
     if (golf.active) golf.quit();
     if (fishing.active) fishing.quit();
+    const lostOrder = delivery.cancel();
     p.fallen = null;
     // (and the computer judged afresh: see watchWork)
     save('slowWork', null);
@@ -1948,7 +1949,7 @@ async function initApp() {
     selectCamera('chase', true);
     savePlayerState();
     log('[reset] game reset to its start');
-    showNotice('Back to the start');
+    showNotice(lostOrder ? 'Back to the start · Order cancelled' : 'Back to the start');
   }
   document.getElementById('reset-confirm')?.addEventListener('click', () => {
     closePopovers();
@@ -1986,6 +1987,8 @@ async function initApp() {
     const s = SCENIC_STARTS[mode];
     if (!s) return;
     endChampionFlyover();
+    // (the car sent back to its start is a teleport too)
+    if (mode === 'car') delivery.cancel();
     // (the kayak's own start is in the cascades, where the motorboat can't go: it's left floating where it was)
     if (mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat') { stowBoat(); controllerManager.dressBoat('kayak'); }
     if (s.atAirport != null) startInHelicopter(s); else controllerManager.teleportActiveTo(s.x, s.z, s.heading, s.above ? groundHeight(s.x, s.z) + s.above : null);
@@ -2907,6 +2910,7 @@ async function initApp() {
   function teleportTo(x, z, heading = Math.PI, lookUp) {
     arrival = null;
     endChampionFlyover();
+    delivery.cancel();
     const destination = controllerManager.teleportActiveTo(x, z, heading);
     log(`[teleport] asked ${x.toFixed(1)}, ${z.toFixed(1)} → landed ${destination.x.toFixed(1)}, ${destination.z.toFixed(1)} as ${controllerManager.activeMode}`);
     touchControls.reset();

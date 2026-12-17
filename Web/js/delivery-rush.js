@@ -26,10 +26,12 @@ function routeLength(from, to) {
 }
 
 export class DeliveryRush {
-  constructor({ cm, notice, setRoute }) {
+  constructor({ cm, notice, setRoute, getRoute }) {
     this.cm = cm;
     this.notice = notice;
     this.setRoute = setRoute; // puts the GPS route on the maps
+    this.getRoute = getRoute; // and says where the one on them goes
+    this.route = null; // the order's own
     this.dropoff = null; // where the order in the car is going
     this.waited = 0;
     this.timeLeft = 0; // seconds to deliver it in
@@ -46,6 +48,8 @@ export class DeliveryRush {
     if (this.dropoff) {
       this.deliver(car);
       if (this.dropoff) this.countDown(dt);
+      // cleared or replaced on the map, or taken off by it on arriving without the car: put back
+      if (this.dropoff && this.getRoute() !== this.route) this.setRoute(this.route);
       return;
     }
     const atPickup = Math.hypot(car.position.x - PICKUP.x, car.position.z - PICKUP.z) < PICKUP_RADIUS;
@@ -59,7 +63,8 @@ export class DeliveryRush {
   pickUp() {
     this.waited = 0;
     this.dropoff = DROPOFFS[Math.floor(random() * DROPOFFS.length)];
-    this.setRoute({ ...this.dropoff });
+    this.route = { ...this.dropoff };
+    this.setRoute(this.route);
     this.ready = false;
     this.timeLeft = BASE_TIME + routeLength(this.cm.entities.car.position, this.dropoff) / METRES_PER_SECOND;
     this.showTime();
@@ -93,6 +98,15 @@ export class DeliveryRush {
     const text = `${this.dropoff.name} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     if (this.timer.textContent !== text) this.timer.textContent = text;
     this.timer.classList.toggle('low', s <= 10);
+  }
+
+  // a teleport or Reset game loses the order: true if there was one
+  cancel() {
+    if (!this.dropoff) return false;
+    this.notice('Order cancelled', 3);
+    log(`[delivery] order for ${this.dropoff.name} cancelled`);
+    this.end();
+    return true;
   }
 
   // the order is over, delivered or not
