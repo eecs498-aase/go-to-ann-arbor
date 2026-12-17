@@ -66,6 +66,8 @@ class GamepadControls {
     this.suppressedButtons = [];
     this.syncButtons = true;
     this.revision = 0;
+    this.inventoryWasOpen = false;
+    this.suppressUntilNeutral = false;
     this.focused = typeof document.hasFocus !== 'function' || document.hasFocus();
 
     window.addEventListener('blur', () => {
@@ -244,6 +246,29 @@ class GamepadControls {
     }
 
     const revision = this.revision;
+    const inventoryOpen = Boolean(this.callbacks.isInventoryOpen?.());
+    if (this.inventoryWasOpen && !inventoryOpen) this.suppressUntilNeutral = true;
+    this.inventoryWasOpen = inventoryOpen;
+    if (inventoryOpen || edge(10)) {
+      this.controller.clearGamepadInput();
+      if (inventoryOpen) {
+        const step = Number(Boolean(edge(15)) || Boolean(edge(13))) - Number(Boolean(edge(14)) || Boolean(edge(12)));
+        this.callbacks.onInventoryInput?.({
+          close: edge(1), toggle: edge(10), step, hold: edge(0), drop: edge(2)
+        });
+      } else this.callbacks.onToggleInventory?.();
+      this.suppressedButtons = pressed.slice();
+      return;
+    }
+    if (this.suppressUntilNeutral) {
+      this.controller.clearGamepadInput();
+      const neutralSticks = (pad.axes || []).every((value) => Math.abs(value || 0) < 0.18);
+      const neutralButtons = !pressed.some(Boolean);
+      const neutralTriggers = buttonValue(pad, 6) < 0.12 && buttonValue(pad, 7) < 0.12;
+      if (neutralSticks && neutralButtons && neutralTriggers) this.suppressUntilNeutral = false;
+      this.suppressedButtons = pressed.slice();
+      return;
+    }
     // (the mouse took the focus out of the toolbar: no longer the pad's)
     if (this._padFocus && !inMenu(target)) { this._padFocus.classList.remove('pad-focus'); this._padFocus = null; }
     // in the toolbar or one of its lists (View): the pad works the toolbar until it's left. Only by the pad's own way
