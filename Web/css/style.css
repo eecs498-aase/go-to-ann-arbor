@@ -1781,6 +1781,16 @@ body.split .split-divider {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.75), 0 0 18px rgba(0, 0, 0, 0.5);
 }
 .golf-line.show { display: flex; }
+/* Delivery Rush's countdown (delivery-rush.js), under the toolbar */
+.delivery-timer {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 76px); transform: translateX(-50%); z-index: 6;
+  pointer-events: none; display: none; padding: 8px 18px; border-radius: 12px; background: rgba(12, 16, 22, 0.78);
+  color: #fff; font: 700 22px/1.2 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.delivery-timer.show { display: block; }
+.delivery-timer.low { color: #ff6b6b; }
+/* (narrow: under the two-row toolbar and the street signs) */
+@media (max-width: 700px) { .delivery-timer { top: calc(env(safe-area-inset-top, 0px) + 176px); font-size: 17px; padding: 6px 12px; } }
 /* (over the words, clear of the key hints just under them) */
 .golf-meter { order: -1; width: 260px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.25); overflow: hidden; opacity: 0; transition: opacity 0.15s; }
 .golf-meter i { display: block; height: 100%; background: #fff; transform-origin: left; transform: scaleX(0); }

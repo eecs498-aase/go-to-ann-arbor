@@ -672,7 +672,7 @@ function shortestPath(G, from, to, oneWays) {
   pts.push({ x: G.nodes[from * 2], z: G.nodes[from * 2 + 1] });
   return pts.reverse();
 }
-function findRoute(fx, fz, tx, tz) {
+export function findRoute(fx, fz, tx, tz) {
   const G = routeGraph();
   const a = nearestJunction(G, fx, fz), b = nearestJunction(G, tx, tz);
   const mid = a >= 0 && b >= 0 ? (a === b ? [] : shortestPath(G, a, b, true) || shortestPath(G, a, b, false)) : null;
