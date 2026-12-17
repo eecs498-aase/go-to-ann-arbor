@@ -2,9 +2,10 @@
 import * as THREE from 'three/webgpu';
 import { suite, test, cleanup, assert, eq, near, wait, waitFor, stubRandom, key } from '/tests/harness.js';
 import { makeWitch, fakeAudio, WITCH_TABLE } from '/tests/specs/helpers.js';
-import { WITCH_SITES, WITCH_POCKET } from '/js/witch.js';
+import { WITCH_SITES, WITCH_POCKET, witchPlaceAt, WITCH_EXTRA_PLACES } from '/js/witch.js';
+import { LANDMARKS } from '/js/city-config.js';
 import { GOLF_COURSES } from '/js/golf-courses.js';
-import { TAROT, ORACLE, SPREADS, GUIDANCE_DECKS, GUIDANCE_BY_ID } from '/js/tarot-deck.js';
+import { TAROT, ORACLE, SPREADS, GUIDANCE_DECKS, GUIDANCE_BY_ID, dayNumber } from '/js/tarot-deck.js';
 import { TELEPORT_LOCATIONS } from '/js/city-config.js';
 import { setBellTower } from '/js/burton-bells.js';
 
@@ -91,9 +92,9 @@ suite('Witch: a reading', () => {
   test('the oracle prefers a card not yet in the grimoire', () => {
     stubRandom(0.5);
     const { w } = makeWitch();
-    w.state.oracle = ORACLE.slice(0, 12).map((o) => o.id);
+    w.state.oracle = ORACLE.slice(0, -1).map((o) => o.id);
     w.deal();
-    eq(w.reading.oracle, ORACLE[12].id);
+    eq(w.reading.oracle, ORACLE.at(-1).id);
   });
   test('closing and coming back shows the same reading again; walking off puts it away', () => {
     const { w, at, home } = makeWitch();
@@ -308,9 +309,9 @@ suite('Witch: keys, music, grimoire and past readings', () => {
     w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: 'L2' });
     at(THE_ROCK.x, THE_ROCK.z);
     w.openGrimoire('cards');
-    eq(w.grimoire.querySelector('.witch-count').textContent, '3 / 78 · 1 / 13 oracle · 1 / 16 lotería');
+    eq(w.grimoire.querySelector('.witch-count').textContent, `3 / 78 · 1 / ${ORACLE.length} oracle · 1 / 16 lotería`);
     eq(w.grimoire.querySelectorAll('.witch-grid .tcard.known').length, 3 + 1 + 1);
-    eq(w.grimoire.querySelectorAll('.witch-grid .tcard.unknown').length, 75 + 12 + 15);
+    eq(w.grimoire.querySelectorAll('.witch-grid .tcard.unknown').length, 75 + (ORACLE.length - 1) + 15);
   });
   test('past readings: each kept with its cards, peeks, Lotería and what came of it', () => {
     const { w, at, home } = makeWitch();
@@ -399,12 +400,12 @@ suite('Witch of Kerrytown: her sister at the Farmers Market', () => {
     eq(h.w.reading.table, h.w.tables[1]);
     assert(h.w.tables[1].spread.every((m) => m.visible) && !h.w.tables[0].spread[0].visible, 'the cards on her table only');
   });
-  test('she never sends you to Kerrytown Market, where you already are', () => {
+  test('she never sends you to Kerrytown Market or the Farmers Market, where you already are', () => {
     stubRandom(0.5);
     const h = makeWitch();
     atKerrytown(h);
-    h.w.state.oracle = ORACLE.filter((o) => o.id !== 'kerrytown').map((o) => o.id); // only Kerrytown left unseen
-    for (let i = 0; i < 30; i++) { h.w.deal(); assert(h.w.reading.oracle !== 'kerrytown', 'sent to Kerrytown'); }
+    h.w.state.oracle = ORACLE.filter((o) => o.id !== 'kerrytown' && o.id !== 'market').map((o) => o.id); // only those left unseen
+    for (let i = 0; i < 30; i++) { h.w.deal(); assert(!['kerrytown', 'market'].includes(h.w.reading.oracle), `sent to ${h.w.reading.oracle}`); }
   });
   test('one grimoire: a reading from her comes true into the same book, and Past readings says who read it', () => {
     const h = makeWitch();
@@ -601,10 +602,10 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
 
 suite('Choosing a reading: the spread and a guidance deck', () => {
   const openChooser = () => { const h = makeWitch(); h.w.pressF(); return h; };
-  test('the chooser offers five spreads and four guidance decks (or none)', () => {
+  test('the chooser offers five spreads and five guidance decks (or none)', () => {
     const { w } = openChooser();
     eq([...w.panel.querySelectorAll('[data-spread]')].map((b) => b.dataset.spread), ['one', 'three', 'five', 'horseshoe', 'celtic']);
-    eq([...w.panel.querySelectorAll('[data-guidance]')].map((b) => b.dataset.guidance), ['none', 'kitchen', 'cats', 'moon', 'loteria']);
+    eq([...w.panel.querySelectorAll('[data-guidance]')].map((b) => b.dataset.guidance), ['none', 'kitchen', 'cats', 'moon', 'numerology', 'loteria']);
     eq(w.panel.querySelector('[data-spread][aria-pressed="true"]').dataset.spread, 'three', 'three cards to start');
     eq(w.panel.querySelector('[data-guidance][aria-pressed="true"]').dataset.guidance, 'none');
   });
@@ -703,5 +704,38 @@ suite('Choosing a reading: the spread and a guidance deck', () => {
     key('KeyK');
     eq(h.w.panel.querySelector('h2').textContent, 'Your pocket deck');
     eq(h.w.panel.querySelectorAll('[data-spread]').length, 5);
+  });
+});
+
+suite('The bigger decks', () => {
+  test('every one of the 38 errands goes to a real place in the game (none falls back to the witch’s own table)', () => {
+    const real = new Set([...Object.keys(TELEPORT_LOCATIONS), ...LANDMARKS.map((l) => l.id), ...Object.keys(WITCH_EXTRA_PLACES), 'oldtree']);
+    for (const o of ORACLE) {
+      assert(real.has(o.place), `${o.name}: ${o.place} is not a place in the game`);
+      const p = witchPlaceAt(o.place);
+      assert(Number.isFinite(p.x) && Number.isFinite(p.z) && p.r > 0, o.name);
+      assert(!(p.x === WITCH_TABLE.x && p.z === WITCH_TABLE.z), `${o.name} fell back to the Diag`);
+    }
+  });
+  test('an errand to a new place comes true there', () => {
+    const { w, at } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'skatepark', loteria: null });
+    const p = witchPlaceAt('skatepark');
+    at(p.x, p.z);
+    assert(w.state.quest.done && w.state.oracle.includes('skatepark'));
+  });
+  test('the Numerology Deck also reads today’s number', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null, guidance: 'numerology', guidanceCard: 'U-734' });
+    const row = w.panel.querySelector('.witch-guidance');
+    assert(row.textContent.includes('Seven Three Four') && row.textContent.includes('area code'), row.textContent);
+    const today = row.querySelector('.witch-today');
+    assert(today && /^Today adds up to (\d+)/.test(today.textContent), today?.textContent);
+    eq(w.reading.today, dayNumber());
+  });
+  test('no today’s number with the other decks', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null, guidance: 'cats' });
+    assert(!w.panel.querySelector('.witch-today'));
   });
 });

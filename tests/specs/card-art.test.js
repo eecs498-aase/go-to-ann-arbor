@@ -12,9 +12,9 @@ function painted(canvas) {
 }
 
 suite('Card art (card-art.js)', () => {
-  test('every tarot card, The Wolverine, every oracle card and every Lotería card draws a 120 × 200 face', () => {
+  test('every tarot card, The Wolverine, all 38 oracle cards and every Lotería card draws a 120 × 200 face', () => {
     const all = [...TAROT.map((c) => drawTarot(c)), drawTarot(WOLVERINE), ...[...ORACLE, FAE].map((c) => drawOracle(c)), ...LOTERIA.map((c) => drawLoteria(c))];
-    eq(all.length, 78 + 1 + 14 + 16);
+    eq(all.length, 78 + 1 + ORACLE.length + 1 + 16);
     for (const c of all) { eq([c.width, c.height], [Math.round(120 * k), Math.round(200 * k)]); assert(painted(c) > 50, 'not blank'); }
   });
   test('the card back is drawn once and shared as an image', () => {
@@ -51,6 +51,12 @@ suite('Card art (card-art.js)', () => {
     const sig = (cv) => { const d = cv.getContext('2d').getImageData(0, cv.height * 0.3, cv.width, cv.height * 0.35).data; let h = 0; for (let i = 0; i < d.length; i += 16) h = (h * 31 + d[i]) >>> 0; return h; };
     const moons = [...Array(8).keys()].map((i) => sig(drawGuidance(GUIDANCE_BY_ID.get(`N-${i}`))));
     eq(new Set(moons).size, 8);
+  });
+  test('each numerology card shows its own number: 36 cards, 36 different faces', () => {
+    const sig = (cv) => { const d = cv.getContext('2d').getImageData(cv.width * 0.15, cv.height * 0.35, cv.width * 0.7, cv.height * 0.3).data; let h = 0; for (let i = 0; i < d.length; i += 8) h = (h * 31 + d[i]) >>> 0; return h; };
+    const cards = [...GUIDANCE_BY_ID.values()].filter((c) => c.deck === 'numerology');
+    eq(cards.length, 36);
+    eq(new Set(cards.map((c) => sig(drawGuidance(c)))).size, 36);
   });
 });
 

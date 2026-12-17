@@ -450,7 +450,55 @@ function motif(ctx, name, cx, cy, s) {
       }
       ctx.beginPath(); ctx.moveTo(cx - s * 0.05, cy + s * 0.22); ctx.lineTo(cx + s * 0.05, cy + s * 0.22); ctx.lineTo(cx, cy + s * 0.28); ctx.closePath(); ctx.stroke();
       break;
+    case 'root':
+      ctx.beginPath(); ctx.moveTo(cx, cy - s * 0.2); ctx.bezierCurveTo(cx - s * 0.55, cy - s * 0.1, cx - s * 0.45, cy + s * 0.55, cx, cy + s * 0.6);
+      ctx.bezierCurveTo(cx + s * 0.45, cy + s * 0.55, cx + s * 0.55, cy - s * 0.1, cx, cy - s * 0.2); ctx.stroke();
+      for (const u of [-0.15, 0, 0.15]) { ctx.beginPath(); ctx.moveTo(cx + u * s, cy - s * 0.15); ctx.quadraticCurveTo(cx + u * s * 2, cy - s * 0.55, cx + u * s * 1.5, cy - s * 0.85); ctx.stroke(); }
+      for (const u of [-0.2, 0, 0.2]) { ctx.beginPath(); ctx.moveTo(cx + u * s, cy + s * 0.58); ctx.lineTo(cx + u * s * 1.4, cy + s * 0.85); ctx.stroke(); }
+      break;
+    case 'citrus':
+      ctx.beginPath(); ctx.arc(cx, cy, s * 0.6, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, s * 0.5, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * s * 0.5, cy + Math.sin(a) * s * 0.5); ctx.stroke(); }
+      break;
+    case 'pod':
+      ctx.beginPath(); ctx.ellipse(cx, cy, s * 0.22, s * 0.75, 0.35, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - s * 0.2, cy - s * 0.6); ctx.quadraticCurveTo(cx, cy, cx + s * 0.2, cy + s * 0.6); ctx.stroke();
+      for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.arc(cx + i * s * 0.05 + s * 0.02, cy + i * s * 0.16, s * 0.035, 0, Math.PI * 2); ctx.stroke(); }
+      break;
+    case 'fruit':
+      ctx.beginPath(); ctx.moveTo(cx, cy - s * 0.35);
+      ctx.bezierCurveTo(cx - s * 0.35, cy - s * 0.6, cx - s * 0.8, cy - s * 0.2, cx - s * 0.55, cy + s * 0.35);
+      ctx.bezierCurveTo(cx - s * 0.4, cy + s * 0.7, cx - s * 0.1, cy + s * 0.7, cx, cy + s * 0.6);
+      ctx.bezierCurveTo(cx + s * 0.1, cy + s * 0.7, cx + s * 0.4, cy + s * 0.7, cx + s * 0.55, cy + s * 0.35);
+      ctx.bezierCurveTo(cx + s * 0.8, cy - s * 0.2, cx + s * 0.35, cy - s * 0.6, cx, cy - s * 0.35); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy - s * 0.35); ctx.lineTo(cx + s * 0.05, cy - s * 0.6); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(cx + s * 0.22, cy - s * 0.58, s * 0.16, s * 0.07, -0.4, 0, Math.PI * 2); ctx.stroke();
+      starPath(ctx, cx, cy + s * 0.12, s * 0.16, 5, 0.45); ctx.stroke();
+      break;
+    case 'smoke':
+      ctx.beginPath(); ctx.arc(cx, cy + s * 0.45, s * 0.4, 0, Math.PI); ctx.closePath(); ctx.stroke();
+      for (const u of [-0.15, 0.1]) {
+        ctx.beginPath(); ctx.moveTo(cx + u * s, cy + s * 0.4);
+        for (let k = 1; k <= 6; k++) ctx.quadraticCurveTo(cx + u * s + (k % 2 ? 0.25 : -0.25) * s, cy + s * (0.4 - k * 0.2 + 0.1), cx + u * s, cy + s * (0.4 - k * 0.2));
+        ctx.stroke();
+      }
+      break;
     default: {
+      const numeral = /^num:(.+)$/.exec(name);
+      if (numeral) {
+        // a numerology card: its number, large, inside a ring of small stars
+        const text = Number(numeral[1]) >= 10000 ? Number(numeral[1]).toLocaleString('en-US') : numeral[1];
+        ctx.save();
+        ctx.fillStyle = GOLD; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        let px = s * 1.1;
+        ctx.font = `${px}px Palatino, "Palatino Linotype", Georgia, serif`;
+        while (ctx.measureText(text).width > s * 1.8 && px > 8) { px -= 1; ctx.font = `${px}px Palatino, "Palatino Linotype", Georgia, serif`; }
+        ctx.fillText(text, cx, cy + s * 0.04);
+        ctx.restore();
+        for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; starPath(ctx, cx + Math.cos(a) * s * 0.95, cy + Math.sin(a) * s * 0.95, s * 0.06, 4, 0.4); ctx.stroke(); }
+        break;
+      }
       const phase = /^phase(\d)$/.exec(name);
       if (phase) {
         // a moon in its phase: lit on the right while it waxes, the dark part drawn faintly

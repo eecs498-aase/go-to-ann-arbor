@@ -27,7 +27,7 @@ import { TELEPORT_LOCATIONS, LANDMARKS, isTypingInField } from './city-config.js
 import { moonAge } from './moon.js';
 import { gameTime } from './game-clock.js';
 import { BELL_TOWER } from './burton-bells.js';
-import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID, SPREADS, SPREAD_BY_ID, GUIDANCE_DECKS, GUIDANCE_BY_ID } from './tarot-deck.js';
+import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID, SPREADS, SPREAD_BY_ID, GUIDANCE_DECKS, GUIDANCE_BY_ID, dayNumber } from './tarot-deck.js';
 import { drawTarot, drawOracle, drawLoteria, drawGuidance, cardBack, cardBackURL } from './card-art.js';
 
 // her table, a few steps east of the block M, and the M itself (diag-m.js)
@@ -46,7 +46,9 @@ const EXTRA_PLACES = {
   mainst: { x: -19.2, z: 112, r: 35, name: 'Main Street' }
 };
 const RADIUS = { stadium: 170, airport: 150, arb: 150, yost: 60, crisler: 70, cascades: 60, gallup: 60, umma: 45, union: 45,
-  library: 40, burton: 40, hill: 50, market: 50, kerrytown: 50, amtrak: 40, graffiti: 30, nickels: 30 };
+  library: 40, burton: 40, hill: 50, market: 50, kerrytown: 50, amtrak: 40, graffiti: 30, nickels: 30, gandy: 35, league: 40,
+  rackham: 40, towerplaza: 30, skatepark: 45, bandshell: 40, westparkdiamond: 45, briarwood: 150, pioneer: 110, huron: 90,
+  skyline: 120, arborhills: 80, buhr: 110, countyfarm: 130, leslie: 160, vets: 110 };
 
 function placeAt(key) {
   if (EXTRA_PLACES[key]) return EXTRA_PLACES[key];
@@ -117,7 +119,7 @@ const SITES = [
   { id: 'diag', name: 'The Witch of the Diag', where: 'on the Diag', table: TABLE, facing: { x: 846, z: 284 },
     cloth: 0x3b0f57, clothTop: 0x4a1670, shawl: 0x6b1f5f, cats: [BLACK_CAT], shuffles: SHUFFLES, skip: [] },
   { id: 'kerrytown', name: 'The Witch of Kerrytown', where: 'at Kerrytown', table: { x: 196.8, z: -496 }, facing: { x: 206, z: -500 },
-    cloth: 0x123d2a, clothTop: 0x1c5a3c, shawl: 0x8a2c1a, cats: [{ ...BLACK_CAT, fur: 0xc8742a, eyes: [2.0, 1.6, 0.3] }], shuffles: KERRYTOWN_SHUFFLES, skip: ['kerrytown'] },
+    cloth: 0x123d2a, clothTop: 0x1c5a3c, shawl: 0x8a2c1a, cats: [{ ...BLACK_CAT, fur: 0xc8742a, eyes: [2.0, 1.6, 0.3] }], shuffles: KERRYTOWN_SHUFFLES, skip: ['kerrytown', 'market'] },
   // seven metres off the Georgetown Country Club's first tee (golf-courses.js), facing where Teleport → its tee lands
   { id: 'georgetown', name: 'The Witch of Georgetown', where: 'at the Georgetown Country Club', table: { x: 1879.0, z: 3968.9 }, facing: { x: 1873.1, z: 3963.4 },
     cloth: 0x14204a, clothTop: 0x1d2d66, shawl: 0x2f8f83, cats: GEORGETOWN_CATS, shuffles: GEORGETOWN_SHUFFLES, skip: [],
@@ -544,6 +546,12 @@ class Witch {
       gt.append(kick, h);
       if (g.verse) { const v = document.createElement('p'); v.className = 'witch-verse'; v.textContent = `“${g.verse}”`; gt.append(v); }
       const m = document.createElement('p'); m.textContent = g.message || g.reading; gt.append(m);
+      if (r.today != null) {
+        const tc = GUIDANCE_BY_ID.get(`U-${r.today}`);
+        const td = document.createElement('p'); td.className = 'witch-today';
+        td.textContent = `Today adds up to ${r.today}${tc ? `: ${tc.message}` : '.'}`;
+        gt.append(td);
+      }
       grow.append(gt);
       p.append(grow);
     }
@@ -776,6 +784,8 @@ class Witch {
     const gdeck = GUIDANCE_DECKS.find((d) => d.id === force.guidance);
     const guidance = force.guidanceCard || (gdeck ? pick(gdeck.cards).id : null);
     this.reading = { table: t, spread: spread.id, deck: deck.slice(n), cards, oracle, loteria, guidance, midnight, peeks: {}, bonus, said: '' };
+    // the Numerology Deck also reads the day: its date added up to one number
+    if (gdeck?.id === 'numerology') this.reading.today = dayNumber();
     // and something to listen to on the way, from the Future card (vibe.js)
     this.reading.vibe = this.vibeOf()?.suggest(future) || null;
 
@@ -881,7 +891,7 @@ class Witch {
     head.innerHTML = '<span class="witch-sigil" aria-hidden="true">☾ ✦ ☽</span><h2>Grimoire</h2>';
     const count = document.createElement('p');
     count.className = 'witch-count';
-    count.textContent = `${tarotN} / 78 · ${oracleN} / 13 oracle${haveL.size ? ` · ${haveL.size} / ${LOTERIA.length} lotería` : ''}`;
+    count.textContent = `${tarotN} / 78 · ${oracleN} / ${ORACLE.length} oracle${haveL.size ? ` · ${haveL.size} / ${LOTERIA.length} lotería` : ''}`;
     const x = document.createElement('button');
     x.className = 'witch-x'; x.type = 'button'; x.dataset.act = 'close'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
     head.append(count, x);
@@ -1236,4 +1246,4 @@ class Witch {
   }
 }
 
-export { Witch, TABLE as WITCH_TABLE, SITES as WITCH_SITES, POCKET as WITCH_POCKET };
+export { Witch, TABLE as WITCH_TABLE, SITES as WITCH_SITES, POCKET as WITCH_POCKET, placeAt as witchPlaceAt, EXTRA_PLACES as WITCH_EXTRA_PLACES };

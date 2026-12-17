@@ -2164,3 +2164,4 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 .witch-guidance.lot h3 { color: #ffb347; }
 .witch-past-lines .witch-past-guide { color: #cfe3ff; }
 @media (max-width: 700px) { .witch-guidance { gap: 12px; padding: 10px; } .witch-guidance .tcard { --w: 70px; } .witch-choose { grid-template-columns: 1fr; } }
+.witch-guidance .witch-today { color: var(--witch-gold); font-style: italic; }

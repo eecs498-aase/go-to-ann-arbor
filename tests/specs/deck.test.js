@@ -1,6 +1,6 @@
 // The decks (tarot-deck.js): all 78 tarot cards, the oracle, the Lotería, and everything they point at exists
 import { suite, test, assert, eq } from '/tests/harness.js';
-import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID, SPREADS, SPREAD_BY_ID, GUIDANCE_DECKS, GUIDANCE_BY_ID } from '/js/tarot-deck.js';
+import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID, SPREADS, SPREAD_BY_ID, GUIDANCE_DECKS, GUIDANCE_BY_ID, dayNumber } from '/js/tarot-deck.js';
 import { TELEPORT_LOCATIONS } from '/js/city-config.js';
 
 suite('Decks (tarot-deck.js)', () => {
@@ -36,10 +36,10 @@ suite('Decks (tarot-deck.js)', () => {
       assert(MAJOR_STOPS[c.place], `${c.name} has no stop line`);
     }
   });
-  test('the Tree Town Oracle: 13 cards with a message, a place and a closing line, plus The Fae', () => {
-    eq(ORACLE.length, 13);
+  test('the Tree Town Oracle: 38 cards, each with a message, a place and a closing line, plus The Fae', () => {
+    eq(ORACLE.length, 38);
     for (const o of ORACLE) assert(o.message && o.closing && o.place && o.where && o.name, o.id);
-    eq(new Set(ORACLE.map((o) => o.id)).size, 13);
+    eq(new Set(ORACLE.map((o) => o.id)).size, ORACLE.length);
     assert(FAE.secret && FAE.message, 'The Fae');
     eq(ORACLE_BY_ID.get('fae'), FAE);
   });
@@ -63,8 +63,8 @@ suite('Decks (tarot-deck.js)', () => {
     for (const sp of SPREADS) { assert(sp.name && sp.about); eq(new Set(sp.positions).size, sp.positions.length, `${sp.id} positions`); }
     eq(SPREAD_BY_ID.get('celtic').positions, CELTIC);
   });
-  test('four guidance decks: the Kitchen Witch (12 herbs), the Cat Oracle (12), the Moon Oracle (8 phases), the Lotería (16)', () => {
-    eq(GUIDANCE_DECKS.map((d) => [d.id, d.cards.length]), [['kitchen', 12], ['cats', 12], ['moon', 8], ['loteria', 16]]);
+  test('five guidance decks: the Kitchen Witch (36), the Cat Oracle (36), the Moon Oracle (30), the Numerology Deck (36), the Lotería (16)', () => {
+    eq(GUIDANCE_DECKS.map((d) => [d.id, d.cards.length]), [['kitchen', 36], ['cats', 36], ['moon', 30], ['numerology', 36], ['loteria', 16]]);
     const ids = GUIDANCE_DECKS.flatMap((d) => d.cards.map((c) => c.id));
     eq(new Set(ids).size, ids.length, 'unique ids');
     for (const id of ids) { const c = GUIDANCE_BY_ID.get(id); assert(c.name && (c.message || c.reading) && c.motif && c.deckName, id); }
@@ -73,6 +73,23 @@ suite('Decks (tarot-deck.js)', () => {
     const cats = GUIDANCE_DECKS.find((d) => d.id === 'cats').cards.map((c) => c.message).join(' ');
     for (const w of ['Maui', 'Ada Lovelace', 'Nova']) assert(cats.includes(w), w);
     assert(GUIDANCE_DECKS.find((d) => d.id === 'kitchen').cards.some((c) => c.name === 'Cempasúchil'));
+  });
+  test('the Moon Oracle: the eight phases, the twelve full moons by name, and the rarer moons', () => {
+    const names = GUIDANCE_DECKS.find((d) => d.id === 'moon').cards.map((c) => c.name);
+    for (const n of ['New Moon', 'Full Moon', 'Wolf Moon', 'Snow Moon', 'Worm Moon', 'Pink Moon', 'Flower Moon', 'Strawberry Moon', 'Buck Moon',
+      'Sturgeon Moon', 'Harvest Moon', 'Hunter’s Moon', 'Beaver Moon', 'Cold Moon', 'Blue Moon', 'Blood Moon', 'Supermoon']) assert(names.includes(n), n);
+  });
+  test('the Numerology Deck: 0 to 9, the master numbers, repeating numbers and Ann Arbor’s own', () => {
+    const ids = new Set(GUIDANCE_DECKS.find((d) => d.id === 'numerology').cards.map((c) => c.id.slice(2)));
+    for (const n of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '11', '22', '33', '111', '444', '1111', '734', '1817', '1824', '1898', '48104', '107601'])
+      assert(ids.has(n), n);
+    assert(GUIDANCE_BY_ID.get('U-107601').message.includes('107,601'), 'the Big House');
+  });
+  test('today’s number: the date’s digits added down to one, the master numbers kept', () => {
+    eq(dayNumber(new Date(2026, 11, 17)), 3, '12/17/2026: 1+2+1+7+2+0+2+6 = 21, 2+1 = 3');
+    eq(dayNumber(new Date(2007, 0, 1)), 11, '1/1/2007 adds to 11, a master number');
+    eq(dayNumber(new Date(2026, 0, 1)), 3, '1/1/2026: 1+1+2+0+2+6 = 12, 1+2 = 3');
+    for (let d = 0; d < 400; d++) { const n = dayNumber(new Date(2026, 0, 1 + d)); assert((n >= 1 && n <= 9) || [11, 22, 33].includes(n), String(n)); assert(GUIDANCE_BY_ID.get(`U-${n}`), `a card for ${n}`); }
   });
 });
 
