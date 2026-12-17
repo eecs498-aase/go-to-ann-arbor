@@ -3,20 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Inventory world matrix regression</title>
+  <title>Inventory feature test suite</title>
   <script type="importmap">
     { "imports": { "three/webgpu": "../three-fork/three.webgpu.js" } }
   </script>
   <style>
     body { margin: 2rem; background: #111820; color: #eef3f7; font: 16px system-ui, sans-serif; }
+    li { margin: .35rem 0; }
     [data-result="pass"] { color: #8ee6a1; }
     [data-result="fail"] { color: #ff938e; }
   </style>
 </head>
 <body>
-  <h1>Inventory world matrix regression</h1>
+  <h1>Inventory feature test suite</h1>
+  <p>Serve the Web directory over HTTP and open this page. The checks run automatically in the browser.</p>
   <p id="status" data-result="running">Running…</p>
   <ol id="results"></ol>
-  <script type="module" src="./inventory-matrix-world.test.js"></script>
+  <script type="module" src="./inventory-suite.test.js"></script>
 </body>
 </html>
