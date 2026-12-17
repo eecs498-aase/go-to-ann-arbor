@@ -2251,7 +2251,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
 
   const _rb = { x: 0, z: 0, yaw: 0, y: 0 }, _rbList = [_rb], rollbacksOut = [];
   function collideWithPlayer(v, player) {
-    if (v.curb && raceExcluded(v.x, v.z) && raceExcluded(player.x, player.z)) return;
+    if (raceExcluded(v.x, v.z) && raceExcluded(player.x, player.z)) return;
     const pe = player.entity;
     const reach = v.half + player.halfL + player.halfW;
     const prevX = pe.prevX ?? pe.position.x, prevZ = pe.prevZ ?? pe.position.z;
@@ -2885,7 +2885,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // Lamp: whether a vehicle is in view, and where it stands on the ground (kept for its lights and sound: the height
   // the view test just read); the slope under it (terrain.js) only for one that's drawn
   function seen(v, r) {
-    const shown = (!hasView || visible(v.x, v.z, r)) && !(v.curb && raceExcluded(v.x, v.z));
+    const shown = (!hasView || visible(v.x, v.z, r)) && !raceExcluded(v.x, v.z);
     let gy = hasView ? lastGround : groundHeight(v.x, v.z);
     // over a road its street's bridge crosses, the deck isn't the ground (terrain.js): one already up on the bridge
     // stays on its deck, one on the road under it drives on under

@@ -507,6 +507,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
 
   // `camera2`: the second player's in split screen, whose half shows the cars near them too
   let lastX = Infinity, lastZ = Infinity, last2X = Infinity, last2Z = Infinity;
+  let raceExcluded = () => false;
   // Lamp: made all at once (not streamed), the cars are made before the buildings are solid to ask: the first time
   // they can be asked, the ones standing in a house's garage or under a building (a lot's outline running under the
   // garages beside it) are taken away, as the streamed cells leave them out when they're made
@@ -549,6 +550,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
         // (the box stays on the wall when the car's taken)
         if (c.charge && Math.min((c.charge.x - px) ** 2 + (c.charge.z - pz) ** 2, (c.charge.x - qx) ** 2 + (c.charge.z - qz) ** 2) < CHARGE_FAR * CHARGE_FAR) drawCharge(c);
         if (c.gone) continue;
+        if (raceExcluded(c.x, c.z)) continue;
         const d2 = camera2 ? Math.min((c.x - px) ** 2 + (c.z - pz) ** 2, (c.x - qx) ** 2 + (c.z - qz) ** 2) : (c.x - px) ** 2 + (c.z - pz) ** 2;
         if (d2 > far2) continue;
         put(d2 < near2 ? set.near : set.far, 0, set, k);
@@ -929,6 +931,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
 
   console.info(`[parked] ${spots.length} parked cars, ${spots.filter((s) => s.street).length} on the streets`);
   return { group, colliders, update, step, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
+    setRaceExclusion(fn) { raceExcluded = typeof fn === 'function' ? fn : () => false; lastX = last2X = Infinity; },
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set near(fn) { near = fn; } };
 }
 
