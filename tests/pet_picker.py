@@ -9,7 +9,7 @@ from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
 
-PETS = ['dog', 'cat', 'rabbit', 'ferret', 'parrot']
+PETS = ['dog', 'cat', 'ferret']
 BOOT = """
 import { bindPetPicker } from './pet-picker.js';
 import { load, save } from '../lamp-game.js';
@@ -40,6 +40,10 @@ def check(page, pet=None, error=False):
     expect(menu.get_by_role('status')).to_have_text(
         'Could not save your pet choice' if error else status)
     expect(menu.locator('[data-pet]')).to_have_count(5)
+    for name in ['rabbit', 'parrot']:
+        button = menu.locator(f'[data-pet="{name}"]')
+        expect(button).to_be_disabled()
+        expect(button.get_by_text('Coming soon', exact=True)).to_be_in_viewport()
     for name in PETS:
         button = menu.get_by_role('button', name=name.title(), exact=True)
         expect(button).to_be_in_viewport()
@@ -62,35 +66,35 @@ def regression(context):
     page = open_game(context)
     page.click('#btn-pets')
     check(page)
-    for pet in ['dog', 'cat', 'cat', None, None, *PETS, 'rabbit']:
+    for pet in ['dog', 'cat', 'cat', None, None, *PETS, 'dog']:
         choose(page, pet)
 
-    # T09. Toggle the menu with the mouse and verify Rabbit stays selected.
+    # T09. Toggle the menu with the mouse and verify Dog stays selected.
     page.click('#btn-pets')
     expect(page.locator('#pets-popover')).to_be_hidden()
     page.click('#btn-pets')
-    check(page, 'rabbit')
+    check(page, 'dog')
 
     # T10. Dispatch all clicks in one browser task so Playwright cannot
     # add delays between selections. Only the last choice should remain.
     page.evaluate("""() => {
-        for (const name of ['cat','parrot','rabbit','dog'])
+        for (const name of ['cat','ferret','dog'])
             document.querySelector('[data-pet=' + name + ']').click()
     }""")
     check(page, 'dog')
     print('T01–T10 passed')
 
-    # T11–T13. Reload after equipping and unequipping. For Parrot, replace
+    # T11–T13. Reload after equipping and unequipping. For Cat, replace
     # the tab while retaining the browser context and its local storage.
     choose(page, 'ferret')
     page.reload(wait_until='domcontentloaded')
     page.click('#btn-pets')
     check(page, 'ferret')
-    choose(page, 'parrot')
+    choose(page, 'cat')
     page.close()
     page = open_game(context)
     page.click('#btn-pets')
-    check(page, 'parrot')
+    check(page, 'cat')
     choose(page)
     page.reload(wait_until='domcontentloaded')
     page.click('#btn-pets')

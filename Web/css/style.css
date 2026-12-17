@@ -620,6 +620,13 @@ body.hud-minimized .icon-show {
   transition: background-color 0.15s ease;
 }
 
+#pets-popover .pop-item:disabled {
+  color: var(--text-2);
+  cursor: not-allowed;
+  background: transparent;
+  transform: none;
+}
+
 .pop-item:hover {
   background: var(--hover);
 }

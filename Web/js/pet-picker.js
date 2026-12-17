@@ -1,7 +1,7 @@
 const SAVE_KEY = 'equippedPet';
 
 function bindPetPicker(popover, { load, save }) {
-  const choices = [...popover.querySelectorAll('[data-pet]')];
+  const choices = [...popover.querySelectorAll('[data-pet]:enabled')];
   const status = popover.querySelector('[data-pet-status]');
   const unequip = popover.querySelector('[data-unequip-pet]');
   const saved = load(SAVE_KEY);

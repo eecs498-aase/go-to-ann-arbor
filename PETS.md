@@ -2,7 +2,7 @@
 
 ## Player experience
 
-Open **Pets** in the HUD to choose a **Dog**, **Cat**, **Rabbit**, **Ferret**, or **Parrot**. The primary player can equip one pet at a time, switch pets, or choose **Unequip**. The choice is saved locally in the current browser or Lamp profile.
+Open **Pets** in the HUD to choose a **Dog**, **Cat**, or **Ferret**. The primary player can equip one pet at a time, switch pets, or choose **Unequip**. The choice is saved locally in the current browser or Lamp profile.
 
 The pet rides in the passenger seat while you drive and is visible from the first-person view. On foot, it appears beside you, follows as you walk or run, and settles when you stop. It catches up after you teleport and rides with you when you change cars.
 
@@ -12,7 +12,7 @@ The pet waits offscreen while you bike, fly, boat, swim, or ride in a vehicle wi
 
 ```mermaid
 flowchart TD
-    A[Open Pets from the HUD] --> B[See all five pets and the current choice]
+    A[Open Pets from the HUD] --> B[See all three pets and the current choice]
     B --> C[Choose a pet]
     B --> D[Choose Unequip]
     C --> E[Save the choice and mark it Equipped]
@@ -24,7 +24,7 @@ flowchart TD
 
 ## Increment 1 · Choose and save a pet
 
-- Use the existing HUD, compact controls, and popover navigation. Show all five choices and an **Unequip** action. Keep the menu open after a selection so the player can see which row is marked **Equipped**.
+- Use the existing HUD, compact controls, and popover navigation. Show all three choices and an **Unequip** action. Keep the menu open after a selection so the player can see which row is marked **Equipped**.
 - Use the Lamp save helpers with the `equippedPet` key. Store a species ID or `null`. Missing or unrecognized data starts with no pet equipped. If saving fails, show a message and keep the previous choice.
 - Verify selection and switching, unequipping, and persistence after reload. Check the menu with mouse, keyboard, touch, and controller.
 
