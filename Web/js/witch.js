@@ -500,24 +500,29 @@ class Witch {
     this.dealTimer = setTimeout(() => { this.dealing = false; this.deal(); }, 1300);
   }
 
-  deal() {
+  // `force` is for the tests (tests/specs/witch.test.js): `cards` ([id, reversed] each, as many as the spread
+  // takes), `oracle` and `loteria` (an id, or null for none) laid as given rather than drawn
+  deal(force = {}) {
     const eggs = this.eggs;
-    const full = eggs.has('full') || (this.moonPhase > 0.47 && this.moonPhase < 0.53);
+    const full = force.cards ? force.cards.length > 3 : eggs.has('full') || (this.moonPhase > 0.47 && this.moonPhase < 0.53);
     const midnight = eggs.has('midnight') || (() => { const h = gameTime().sec / 3600; return h >= 23 || h < 1; })();
     const mFresh = performance.now() - this.mStepAt < 90e3;
-    const deck = shuffled(TAROT);
+    const forced = force.cards ? new Set(force.cards.map(([id]) => id)) : null;
+    const deck = forced ? [...force.cards.map(([id]) => TAROT_BY_ID.get(id)), ...shuffled(TAROT.filter((c) => !forced.has(c.id)))] : shuffled(TAROT);
     const n = full ? 10 : 3;
-    const cards = deck.slice(0, n).map((c) => ({ id: c.id, rev: mFresh || Math.random() < 1 / 3 }));
+    const cards = force.cards ? force.cards.map(([id, rev]) => ({ id, rev: !!rev }))
+      : deck.slice(0, n).map((c) => ({ id: c.id, rev: mFresh || Math.random() < 1 / 3 }));
     // the 79th card: every Major in the grimoire, and she draws one that isn't in any deck
     const majors = new Set(this.state.tarot.filter((id) => /^M\d+$/.test(id) && id !== 'M22'));
     let wolverine = false;
     if ((majors.size >= 22 && !this.state.wolverine) || eggs.has('wolverine')) { cards[n - 1] = { id: WOLVERINE.id, rev: false }; wolverine = true; }
     // the oracle: one not yet in the grimoire, more often than not
     const fresh = ORACLE.filter((o) => !this.state.oracle.includes(o.id));
-    const oracle = (fresh.length && Math.random() < 0.75 ? pick(fresh) : pick(ORACLE)).id;
+    const oracle = force.oracle || (fresh.length && Math.random() < 0.75 ? pick(fresh) : pick(ORACLE)).id;
     // the abuela's Lotería: a card slips out one reading in ten, one in three on Día de Muertos
     const muertos = isMuertos(eggs);
-    const loteria = eggs.has('loteria') || Math.random() < (muertos ? 1 / 3 : 1 / 10) ? pick(LOTERIA).id : null;
+    const loteria = 'loteria' in force ? force.loteria
+      : eggs.has('loteria') || Math.random() < (muertos ? 1 / 3 : 1 / 10) ? pick(LOTERIA).id : null;
     const future = TAROT_BY_ID.get(cards[n - 1].id);
     const bonus = future.major && future.place && TELEPORT_LOCATIONS[future.place] ? { card: future.id, place: future.place } : null;
     this.reading = { deck: deck.slice(n), cards, oracle, loteria, midnight, peeks: {}, bonus, said: '' };
@@ -851,7 +856,9 @@ class Witch {
       const q = this.state.quest, place = this.questPlace();
       if (place && arrivedAt(p, place)) this.arrive();
       this.drawQuest();
-      const fairyOn = q && !q.done && q.oracle === 'fairy' && !this.state.oracle.includes('fae');
+      // (the door stays out after the errand's done too: it stands inside Main St's arrival, so walking up to it
+      // finishes the errand first)
+      const fairyOn = q && q.oracle === 'fairy' && !this.state.oracle.includes('fae');
       this.fairy.visible = !!fairyOn;
       if (fairyOn && cm.activeMode === 'person' && distTo(foot, FAIRY_DOOR) < 1.6) this.findFairy();
     }

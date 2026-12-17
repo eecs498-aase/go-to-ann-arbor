@@ -14,6 +14,17 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+## Testing
+
+The Witch of the Diag, your vibe, the chase beat and the Michigan car have tests: with Google Chrome installed, run
+
+    python3 run-tests.py
+
+It runs the browser tests (tests/specs/) in headless Chrome with Chrome's own JavaScript coverage on, prints each test
+and each new module's line coverage (each must reach 80%), opens the game to check it loads with the new files, and runs
+the vibe server's Python tests. `python3 run-tests.py --show` opens the browser tests in Chrome to watch them pass;
+`--streams` also checks each radio stream is live.
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)

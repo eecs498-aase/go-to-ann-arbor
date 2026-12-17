@@ -1,0 +1,43 @@
+// The cards' faces (card-art.js): every card draws, the 1909 scans are all there and are used
+import { suite, test, assert, eq, waitFor } from '/tests/harness.js';
+import { drawTarot, drawOracle, drawLoteria, cardBack, cardBackURL } from '/js/card-art.js';
+import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA } from '/js/tarot-deck.js';
+
+const k = Math.min(2, Math.max(1, devicePixelRatio || 1));
+function painted(canvas) {
+  const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  let n = 0;
+  for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 0) n++;
+  return n;
+}
+
+suite('Card art (card-art.js)', () => {
+  test('every tarot card, The Wolverine, every oracle card and every Lotería card draws a 120 × 200 face', () => {
+    const all = [...TAROT.map((c) => drawTarot(c)), drawTarot(WOLVERINE), ...[...ORACLE, FAE].map((c) => drawOracle(c)), ...LOTERIA.map((c) => drawLoteria(c))];
+    eq(all.length, 78 + 1 + 14 + 16);
+    for (const c of all) { eq([c.width, c.height], [Math.round(120 * k), Math.round(200 * k)]); assert(painted(c) > 50, 'not blank'); }
+  });
+  test('the card back is drawn once and shared as an image', () => {
+    eq(cardBack(), cardBack(), 'cached');
+    assert(cardBackURL().startsWith('data:image/png'), 'a PNG data URL');
+  });
+  test('all 78 scans of the 1909 deck are in assets/tarot/, as JPEGs', async () => {
+    const missing = [];
+    for (let i = 0; i < TAROT.length; i += 8) {
+      await Promise.all(TAROT.slice(i, i + 8).map(async (c) => {
+        const r = await fetch(`assets/tarot/${c.id}.jpg`, { method: 'HEAD' });
+        if (!r.ok || !/jpeg/.test(r.headers.get('content-type') || '')) missing.push(c.id);
+      }));
+    }
+    eq(missing, [], 'missing scans');
+  });
+  test('a tarot face shows its 1909 scan once it has loaded; The Wolverine stays drawn in code', async () => {
+    const im = new Image(); im.src = 'assets/tarot/M16.jpg'; await im.decode();
+    // the scan is cached by now: drawn at once. The Tower's middle is its pale stone, not the purple ground
+    const c = drawTarot(TAROT.find((t) => t.id === 'M16'));
+    await waitFor(() => { const [r] = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data; return r > 120; }, 3000, 'the scan to be laid on the card');
+    const wv = drawTarot(WOLVERINE);
+    const [r, g, b] = wv.getContext('2d').getImageData(2, wv.height / 2, 1, 1).data;
+    assert(b > r && b > g, 'the Wolverine keeps the purple ground');
+  });
+});

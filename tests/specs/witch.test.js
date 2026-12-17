@@ -1,0 +1,361 @@
+// The Witch of the Diag (witch.js): the reading, the errand, the grimoire, past readings and every easter egg
+import * as THREE from 'three/webgpu';
+import { suite, test, cleanup, assert, eq, near, wait, waitFor, stubRandom, key } from '/tests/harness.js';
+import { makeWitch, fakeAudio, WITCH_TABLE } from '/tests/specs/helpers.js';
+import { TAROT, ORACLE } from '/js/tarot-deck.js';
+import { TELEPORT_LOCATIONS } from '/js/city-config.js';
+import { setBellTower } from '/js/burton-bells.js';
+
+const DIAG_M = { x: 839.5, z: 300.5 };
+const THE_ROCK = { x: 1638, z: 783 };
+const THREE_MINORS = [['Cups-2', 0], ['Wands-5', 1], ['Swords-9', 0]];
+const spreadCards = (w) => [...w.panel.querySelectorAll('.witch-spread .tcard')];
+
+suite('Witch: her table', () => {
+  test('stands on the Diag by the block M, drawn there though the game stops updating positions (the invisible-witch bug)', () => {
+    const scene = new THREE.Scene();
+    scene.matrixWorldAutoUpdate = false; // as main.js sets it once the city is built
+    const { w } = makeWitch({ scene });
+    assert(w.placed, 'placed on the ground');
+    const p = new THREE.Vector3().setFromMatrixPosition(w.group.matrixWorld);
+    near(p.x, WITCH_TABLE.x, 0.01, 'drawn at the table, not the origin (x)');
+    near(p.z, WITCH_TABLE.z, 0.01, 'z');
+    assert(Math.hypot(WITCH_TABLE.x - DIAG_M.x, WITCH_TABLE.z - DIAG_M.z) < 12, 'a few steps from the M');
+  });
+  test('her candles and head move each frame (their positions updated too)', () => {
+    const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;
+    const { w } = makeWitch({ scene });
+    const flame = w.flames[0].flame;
+    const before = flame.matrixWorld.elements.slice();
+    w.update(0.37);
+    assert(flame.matrixWorld.elements.some((v, i) => Math.abs(v - before[i]) > 1e-6), 'the flame flickered in its drawn matrix');
+  });
+  test('is hidden from far away and shown up close', () => {
+    const { w, at } = makeWitch();
+    at(WITCH_TABLE.x + 900, WITCH_TABLE.z); assert(!w.group.visible, 'hidden 900 m off');
+    at(WITCH_TABLE.x + 50, WITCH_TABLE.z); assert(w.group.visible, 'shown 50 m off');
+  });
+  test('the F hint says what F does: only on foot, only within reach', () => {
+    const { w, cm, at } = makeWitch();
+    eq(w.words(), 'Have your cards read');
+    at(WITCH_TABLE.x + 6, WITCH_TABLE.z); eq(w.words(), '', 'out of reach');
+    at(WITCH_TABLE.x, WITCH_TABLE.z + 2); cm.activeMode = 'car'; eq(w.words(), '', 'in a car');
+    cm.activeMode = 'person'; assert(w.pressF() === false || w.dealing, 'F near her is hers');
+  });
+});
+
+suite('Witch: a reading', () => {
+  test('F shuffles (a line of her talk), then lays Past, Present, Future and an oracle card', async () => {
+    const { w, notices } = makeWitch();
+    eq(w.pressF(), true);
+    assert(notices.length === 1 && notices[0].startsWith('“'), 'she talks as she shuffles');
+    assert(!w.panelOpen, 'not dealt yet');
+    await waitFor(() => w.panelOpen, 2500, 'the cards to be laid');
+    eq(spreadCards(w).length, 3);
+    eq([...w.panel.querySelectorAll('.witch-spread figcaption b')].map((b) => b.textContent), ['Past', 'Present', 'Future']);
+    assert(w.panel.querySelector('.witch-oracle h3').textContent.length > 0, 'an oracle card');
+    eq(w.reading.cards.length, 3);
+    eq(w.state.readings, 1);
+  });
+  test('the cards turn face up (the panel is marked dealt)', async () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    await waitFor(() => w.panel.classList.contains('dealt'), 1000, 'the flip');
+  });
+  test('about one card in three comes reversed, shown upside down with its reversed meaning', () => {
+    stubRandom(0.2); // under 1/3: reversed
+    const { w } = makeWitch();
+    w.deal();
+    assert(w.reading.cards.every((c) => c.rev), 'all reversed at 0.2');
+    assert(spreadCards(w).every((f) => f.classList.contains('rev')), 'drawn reversed');
+    const c0 = TAROT.find((t) => t.id === w.reading.cards[0].id);
+    eq(w.panel.querySelector('.tcard-meaning').textContent, c0.rev);
+  });
+  test('upright cards read their upright meaning', () => {
+    stubRandom(0.9);
+    const { w } = makeWitch();
+    w.deal();
+    assert(w.reading.cards.every((c) => !c.rev));
+    const c0 = TAROT.find((t) => t.id === w.reading.cards[0].id);
+    eq(w.panel.querySelector('.tcard-meaning').textContent, c0.up);
+  });
+  test('no card twice in one spread', () => {
+    const { w } = makeWitch();
+    for (let i = 0; i < 20; i++) { w.deal(); eq(new Set(w.reading.cards.map((c) => c.id)).size, 3); }
+  });
+  test('the oracle prefers a card not yet in the grimoire', () => {
+    stubRandom(0.5);
+    const { w } = makeWitch();
+    w.state.oracle = ORACLE.slice(0, 12).map((o) => o.id);
+    w.deal();
+    eq(w.reading.oracle, ORACLE[12].id);
+  });
+  test('closing and coming back shows the same reading again; walking off puts it away', () => {
+    const { w, at, home } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    w.closePanel();
+    eq(w.words(), 'Look at your reading');
+    w.pressF();
+    assert(w.panelOpen); eq(w.reading.cards.map((c) => c.id), THREE_MINORS.map(([id]) => id));
+    at(WITCH_TABLE.x + 10, WITCH_TABLE.z); assert(!w.panelOpen, 'closed 10 m off');
+    at(WITCH_TABLE.x + 40, WITCH_TABLE.z); eq(w.reading, null, 'put away 40 m off');
+    home(); eq(w.words(), 'Have your cards read');
+  });
+});
+
+suite('Witch: peeks', () => {
+  test('T turns the top of what is left of the deck, B the bottom; each once', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    const top = w.reading.deck[0].id, bottom = w.reading.deck[w.reading.deck.length - 1].id;
+    assert(!w.reading.deck.some((c) => THREE_MINORS.some(([id]) => id === c.id)), 'the spread is out of the deck');
+    eq(key('KeyT').defaultPrevented, true, 'T is hers while the panel is up');
+    eq(w.reading.peeks.top.id, top);
+    key('KeyB');
+    eq(w.reading.peeks.bottom.id, bottom);
+    eq(w.panel.querySelectorAll('.witch-peeks .tcard').length, 2);
+    key('KeyT');
+    eq(w.state.quest.peeks, [top, bottom], 'peeked once each');
+    assert(w.panel.querySelector('[data-act="top"]').disabled && w.panel.querySelector('[data-act="bottom"]').disabled, 'buttons spent');
+  });
+});
+
+suite('Witch: the errand', () => {
+  test('the quest line names the place and counts down the distance', () => {
+    const { w, at } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    w.drawQuest(true);
+    assert(!w.questEl.hidden);
+    assert(/^🜁 The Rock · \d+ m$/.test(w.questEl.textContent), w.questEl.textContent);
+    at(THE_ROCK.x - 3000, THE_ROCK.z);
+    assert(/^🜁 The Rock · \d+\.\d km$/.test(w.questEl.textContent), w.questEl.textContent);
+    const far = w.questEl.textContent;
+    at(THE_ROCK.x - 1500, THE_ROCK.z);
+    assert(w.questEl.textContent !== far, 'counts down as you go');
+  });
+  test('getting there: her closing line, and the spread and the peeks join the grimoire', () => {
+    const { w, at, last } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    w.peek('top');
+    const peeked = w.reading.peeks.top.id;
+    assert(w.state.tarot.length === 0, 'not before the reading comes true');
+    at(THE_ROCK.x + 5, THE_ROCK.z);
+    assert(last().includes(ORACLE.find((o) => o.id === 'rock').closing), last());
+    eq(new Set(w.state.tarot), new Set([...THREE_MINORS.map(([id]) => id), peeked]));
+    eq(w.state.oracle, ['rock']);
+    assert(w.state.quest.done && w.questEl.hidden, 'errand done, line gone');
+  });
+  test('by any way of getting around: arriving in a car counts too', () => {
+    const { w, cm, person } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    const car = { position: new THREE.Vector3(THE_ROCK.x, 0, THE_ROCK.z) };
+    cm.activeMode = 'car'; cm.getActiveEntity = () => car;
+    w.update(0.3);
+    assert(w.state.quest.done, 'arrived by car');
+    cm.getActiveEntity = () => person;
+  });
+  test('a Future Major with a place is a second stop, with its own line', () => {
+    const { w, at, last } = makeWitch();
+    w.deal({ cards: [['Cups-2', 0], ['Wands-5', 0], ['M16', 0]], oracle: 'rock', loteria: null });
+    eq(w.state.quest.bonus, { card: 'M16', place: 'burton' });
+    at(THE_ROCK.x, THE_ROCK.z);
+    eq(w.state.quest.stage, 'bonus');
+    assert(w.questEl.textContent.startsWith('✶') && w.questEl.textContent.includes('The Tower'), w.questEl.textContent);
+    const b = TELEPORT_LOCATIONS.burton;
+    at(b.x, b.z);
+    assert(w.state.quest.done, 'bonus stop done');
+    assert(last().includes('The Tower still stands'), last());
+    assert(w.state.history[0].bonus, 'the bonus is in the history');
+  });
+});
+
+suite('Witch: easter eggs', () => {
+  test('step on the M: she calls out the blue book, and every card comes reversed', () => {
+    stubRandom(0.9);
+    const { w, at, home, last } = makeWitch();
+    at(DIAG_M.x, DIAG_M.z);
+    assert(last().includes('blue book'), last());
+    home();
+    w.deal();
+    assert(w.reading.cards.every((c) => c.rev), 'all reversed');
+    assert(w.reading.said.includes('M on your shoes'));
+  });
+  test('full moon: a ten-card Celtic Cross', () => {
+    const { w } = makeWitch();
+    w.eggs = new Set(['full']); w.checkMoon();
+    w.deal();
+    eq(w.reading.cards.length, 10);
+    assert(w.panel.querySelector('.witch-spread').classList.contains('celtic'));
+    eq(w.panel.querySelectorAll('.witch-spread figcaption b')[9].textContent, 'Outcome');
+  });
+  test('new moon: her table is empty with a note, gone gathering', () => {
+    const { w, last } = makeWitch();
+    w.eggs = new Set(['new']); w.checkMoon();
+    assert(w.newMoon && !w.her.visible && w.note.visible);
+    eq(w.words(), 'Read the note');
+    w.pressF();
+    assert(last().includes('Gone gathering'));
+    assert(!w.dealing && !w.panelOpen, 'no reading');
+  });
+  test('The Tower: Burton Tower tolls thirteen', () => {
+    setBellTower({ x: 820, y: 60, z: 20 });
+    const audio = fakeAudio();
+    const { w } = makeWitch({ audio });
+    w.deal({ cards: [['M16', 0], ['Cups-2', 0], ['Wands-5', 0]], oracle: 'rock', loteria: null });
+    const bells = audio.emits.find((e) => e.kind === 'bells');
+    assert(bells, 'the bells rang');
+    eq(bells.o.strikes, 13);
+  });
+  test('three wanted stars: she will not read', () => {
+    let stars = 3;
+    const { w, last } = makeWitch({ wantedStars: () => stars });
+    w.pressF();
+    assert(last().includes('sirens') && !w.dealing);
+    stars = 2; w.pressF(); assert(w.dealing, 'reads again at two');
+  });
+  test('the 79th card: with every Major collected she draws XXII The Wolverine, once', () => {
+    const { w } = makeWitch();
+    w.state.tarot = TAROT.filter((c) => c.major).map((c) => c.id);
+    w.deal();
+    eq(w.reading.cards[2].id, 'M22');
+    assert(w.state.wolverine && w.state.tarot.includes('M22'));
+    w.deal();
+    assert(w.reading.cards[2].id !== 'M22', 'only once');
+  });
+  test('the Fae: on the Fairy Door errand a tiny door is on Main St, with a secret card', () => {
+    const { w, at, last } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'fairy', loteria: null });
+    w.update(0.3);
+    assert(w.fairy.visible, 'the door is out');
+    // walking up to it takes you through Main St, the errand's place, first
+    at(-22, 118); at(-33.8, 118);
+    assert(w.state.oracle.includes('fae'), 'The Fae found');
+    assert(last().includes('The Fae'), last());
+    assert(!w.fairy.visible, 'the door is gone once found');
+  });
+  test('no tiny door on any other errand', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    w.update(0.3);
+    assert(!w.fairy.visible);
+  });
+  test('Death at midnight reads true, and the candles gutter', () => {
+    const { w } = makeWitch();
+    w.eggs = new Set(['midnight']);
+    w.deal({ cards: [['M13', 0], ['Cups-2', 0], ['Wands-5', 0]], oracle: 'rock', loteria: null });
+    eq(w.panel.querySelector('.tcard-meaning').textContent, 'Not an ending — a change.');
+    assert(w.gutter > 0, 'guttering');
+    const h0 = w.flames[0].flame.scale.y;
+    w.update(0.1);
+    assert(w.flames[0].flame.scale.y < 0.7, 'the flames low');
+  });
+  test('¡Lotería!: one of the abuela’s cards slips out, with its verse, and goes in the grimoire', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: 'L27' });
+    const row = w.panel.querySelector('.witch-loteria');
+    assert(row, 'the Lotería row');
+    assert(row.textContent.includes('El Corazón') && row.textContent.includes('No me extrañes, corazón'));
+    eq(w.state.loteria, ['L27']);
+    assert(w.reading.said.includes('¡Lotería!'));
+  });
+  test('Lotería odds: one in ten, one in three on Día de Muertos, with marigolds and papel picado on the table', () => {
+    stubRandom(0.2);
+    const { w } = makeWitch();
+    w.eggs = new Set(); w.checkMoon(); w.deal();
+    eq(w.reading.loteria, null, 'no Lotería at 0.2 on an ordinary day');
+    w.eggs = new Set(['muertos']); w.checkMoon(); w.deal();
+    assert(w.reading.loteria, 'a Lotería card at 0.2 on Día de Muertos');
+    assert(w.muertos.visible, 'the table dressed for Día de Muertos');
+  });
+});
+
+suite('Witch: keys, music, grimoire and past readings', () => {
+  test('G opens the grimoire, P switches to past readings, Escape closes; F closes her panel', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    key('KeyG'); assert(w.grimoireOpen && !w.grimoire.hidden); eq(w.grimoireTab, 'cards');
+    key('KeyP'); eq(w.grimoireTab, 'past');
+    key('Escape'); assert(!w.grimoireOpen);
+    key('KeyP'); assert(w.grimoireOpen); eq(w.grimoireTab, 'past', 'P from the panel opens past readings');
+    key('KeyG'); assert(!w.grimoireOpen);
+    key('KeyF'); assert(!w.panelOpen, 'F closed the panel');
+  });
+  test('on foot, G opens the grimoire anywhere once it has cards; in a car G is left to the tow', () => {
+    const { w, cm, at } = makeWitch();
+    at(WITCH_TABLE.x + 500, WITCH_TABLE.z);
+    eq(key('KeyG').defaultPrevented, false, 'empty grimoire, far off: not hers');
+    w.state.tarot = ['M0'];
+    key('KeyG'); assert(w.grimoireOpen); w.closeGrimoire();
+    cm.activeMode = 'car';
+    eq(key('KeyG').defaultPrevented, false, 'in a car');
+  });
+  test('her music suggestion: shown under the reading, Y takes it', () => {
+    let taken = 0;
+    const vibe = { suggest: (card) => ({ id: 'rnb', name: 'R&B', why: `${card.suit}: something` }), takeSuggestion: () => { taken++; } };
+    const { w } = makeWitch({ vibe: () => vibe });
+    w.deal({ cards: [['Wands-5', 0], ['Swords-9', 0], ['Cups-2', 0]], oracle: 'rock', loteria: null });
+    assert(w.panel.querySelector('.witch-vibe').textContent.includes('Cups: something → R&B'));
+    key('KeyY');
+    eq(taken, 1);
+    assert(w.panel.querySelector('.witch-vibe button').disabled);
+  });
+  test('the grimoire counts what came true: cards face up, the rest face down', () => {
+    const { w, at } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: 'L2' });
+    at(THE_ROCK.x, THE_ROCK.z);
+    w.openGrimoire('cards');
+    eq(w.grimoire.querySelector('.witch-count').textContent, '3 / 78 · 1 / 13 oracle · 1 / 16 lotería');
+    eq(w.grimoire.querySelectorAll('.witch-grid .tcard.known').length, 3 + 1 + 1);
+    eq(w.grimoire.querySelectorAll('.witch-grid .tcard.unknown').length, 75 + 12 + 15);
+  });
+  test('past readings: each kept with its cards, peeks, Lotería and what came of it', () => {
+    const { w, at, home } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    w.peek('bottom');
+    at(THE_ROCK.x, THE_ROCK.z); // came true
+    home(); w.deal({ cards: [['M1', 1], ['M2', 0], ['M3', 0]], oracle: 'alley', loteria: 'L46' });
+    w.deal({ cards: [['M4', 0], ['M5', 0], ['M7', 0]], oracle: 'bells', loteria: null }); // sets the last aside
+    eq(w.state.history.map((e) => e.outcome), ['open', 'aside', 'true']);
+    eq(w.state.history[2].peeks.length, 1);
+    eq(w.state.history[1].cards[0], ['M1', 1], 'reversal kept');
+    w.openGrimoire('past');
+    const items = [...w.grimoire.querySelectorAll('.witch-past')];
+    eq(items.length, 3);
+    eq(items.map((li) => li.querySelector('.witch-past-status').className.split(' ')[1]), ['open', 'aside', 'true']);
+    assert(items[1].textContent.includes('¡Lotería! 46'));
+    assert(items[1].querySelector('.tcard').classList.contains('rev'), 'reversed card upside down');
+    assert(items[2].textContent.includes('Peeked:'));
+    assert(w.grimoire.querySelector('[data-tab="past"]').textContent.includes('(3)'));
+  });
+  test('past readings keep the last 60', () => {
+    const { w } = makeWitch();
+    for (let i = 0; i < 63; i++) w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    eq(w.state.history.length, 60);
+  });
+});
+
+suite('Witch: saved between plays', () => {
+  test('the grimoire, the errand and past readings survive a reload', () => {
+    const a = makeWitch();
+    a.w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: 'L8' });
+    a.at(THE_ROCK.x, THE_ROCK.z);
+    a.home();
+    a.w.deal({ cards: [['M0', 0], ['M1', 0], ['Cups-9', 0]], oracle: 'alley', loteria: null });
+    const saved = JSON.parse(localStorage.getItem('lamp.save.witch'));
+    assert(saved && saved.history.length === 2, 'saved');
+    const b = makeWitch();
+    eq(b.w.state.tarot.length, 3); eq(b.w.state.loteria, ['L8']);
+    eq(b.w.state.quest.oracle, 'alley');
+    eq(b.w.state.history.length, 2);
+    b.w.drawQuest(true);
+    assert(b.w.questEl.textContent.includes('Graffiti Alley'), 'the errand line back');
+  });
+  test('dispose takes her panel, grimoire, line and keys away', () => {
+    const { w } = makeWitch();
+    w.dispose();
+    eq(document.querySelectorAll('.witch-panel, .witch-grimoire, .witch-quest').length, 0);
+    w.state.tarot = ['M0'];
+    eq(key('KeyG').defaultPrevented, false, 'her keys are gone');
+    makeWitch(); // (the cleanup disposes the first again: harmless)
+  });
+});

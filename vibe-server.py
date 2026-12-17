@@ -85,7 +85,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.answer(503, {"error": "pip install anthropic to ask Claude; matching keywords instead"})
             return
         try:
-            length = min(int(self.headers.get("Content-Length") or 0), 4096)
+            length = min(int(self.headers.get("Content-Length") or 0), 65536)
             text = str(json.loads(self.rfile.read(length) or b"{}").get("text", "")).strip()[:200]
         except (ValueError, AttributeError):
             self.answer(400, {"error": "send {\"text\": \"...\"}"})

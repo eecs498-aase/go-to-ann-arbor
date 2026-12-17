@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Go To Ann Arbor tests</title>
+  <!-- the page is served at /tests/, the game's Web/ folder at /: everything the modules ask for by a relative path
+       (assets/tarot/…, api/vibe) resolves as it does in the game -->
+  <base href="/">
+  <script src="lamp.js"></script>
+  <script type="importmap">{"imports":{"three":"/three-fork/three.webgpu.js","three/webgpu":"/three-fork/three.webgpu.js","three/tsl":"/three-fork/three.tsl.js","three/addons/":"/three/addons/"}}</script>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    body { background: #14101c; color: #eee; font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 24px; overflow: auto; }
+    #summary { font-size: 20px; font-weight: 700; }
+    .pass { color: #7ee08f; white-space: pre-wrap; } .fail { color: #ff7a6b; white-space: pre-wrap; }
+    h2 { font-size: 15px; margin: 18px 0 4px; color: #e7c36f; }
+    #game-dom { position: fixed; right: 0; bottom: 0; opacity: 0.02; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <h1>Go To Ann Arbor: new feature tests</h1>
+  <p id="summary">Running…</p>
+  <div id="results"></div>
+  <!-- the bits of the game's page the radio and the vibe picker hook onto -->
+  <div id="game-dom">
+    <div class="hud hud-top-left"><div id="hud-location" class="location"></div></div>
+    <button id="btn-sound" class="tool-btn"></button>
+    <div id="car-radio" hidden><button id="radio-current"><svg><use></use></svg></button><span id="radio-station"></span><span id="radio-now"></span></div>
+    <button id="cb-radio" hidden><svg><use></use></svg><span id="cb-radio-name"></span></button>
+    <div id="radio-popover"></div>
+  </div>
+  <script type="module">
+    import { run } from '/tests/harness.js';
+    const specs = ['deck', 'card-art', 'witch', 'vibe', 'chaos-beat', 'radio', 'car-songs', 'wiring'];
+    const only = new URLSearchParams(location.search).get('only');
+    try {
+      for (const s of specs) if (!only || only.split(',').includes(s)) await import(`/tests/specs/${s}.test.js`);
+      await run();
+    } catch (e) {
+      window.__testResults = [{ suite: 'load', name: 'loading the test files', ok: false, ms: 0, error: String(e.stack || e) }];
+      document.getElementById('summary').textContent = 'Could not load the tests: ' + e;
+    }
+  </script>
+</body>
+</html>
