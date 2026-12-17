@@ -45,6 +45,7 @@ import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from '
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
+import { RacingZones } from './racing-zones.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
@@ -146,6 +147,7 @@ const BUILDING_DATA = ['js/building-geodata.js', 'js/building-geodata.bin.gz'];
 const TREE_DATA = ['js/tree-geodata.js', 'js/tree-geodata.bin.gz', 'js/tree-placements.js'];
 
 async function initApp() {
+  let racingZones = null;
   // where an uncaught error came from, for the log (Lamp's loop rethrows it, so the log's own line names only the loop)
   if (!window.__stackLogged) {
     window.__stackLogged = true;
@@ -1829,6 +1831,10 @@ async function initApp() {
   }
 
   function selectMode(mode) {
+    if (racingZones && ['countdown', 'racing'].includes(racingZones.state) && mode !== controllerManager.activeMode) {
+      showNotice('Finish or forfeit the time trial before changing mode', 2.2);
+      return;
+    }
     // (a landmark's flyover doesn't follow the player into another vehicle)
     endChampionFlyover();
     selectingMode = true;
@@ -1867,6 +1873,10 @@ async function initApp() {
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
     const cm = controllerManager;
+    if (racingZones && ['countdown', 'racing'].includes(racingZones.state) && mode !== cm.activeMode) {
+      showNotice('Finish or forfeit the time trial before changing mode', 2.2);
+      return;
+    }
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
     // out of a car on the move or the helicopter in the air: on foot as F does it (thrown out, or a jump); into
@@ -1889,6 +1899,7 @@ async function initApp() {
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
+    racingZones?.forfeit('Resetting the game forfeited the time trial.');
     const cm = controllerManager;
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -2901,6 +2912,7 @@ async function initApp() {
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp) {
+    racingZones?.forfeit('Teleporting forfeited the time trial.');
     arrival = null;
     endChampionFlyover();
     const destination = controllerManager.teleportActiveTo(x, z, heading);
@@ -2936,6 +2948,21 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
+  racingZones = new RacingZones({
+    scene,
+    controllerManager,
+    ground: (x, z) => controllerManager.getGroundHeight(x, z, 'car'),
+    audio: audioSystem,
+    resetCamera: () => cameraSystem.resetForTeleport(),
+    modeChanged: (active) => {
+      const exclusion = active ? (x, z) => racingZones?.isOnTrack(x, z) : null;
+      trafficSystem.setRaceExclusion(exclusion);
+      parkedCars.setRaceExclusion(exclusion);
+      controllerManager.timeTrialCollisionExclusion = exclusion;
+    }
+  });
+  mapSystem.raceStart = racingZones.courses[0]?.zone || null;
+  mapSystem.raceRoute = null;
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
@@ -3515,6 +3542,8 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    racingZones?.update(dt, cameraSystem.camera);
+    mapSystem.raceRoute = racingZones?.raceRoute || null;
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
@@ -3856,6 +3885,13 @@ async function initApp() {
         // Lamp's preview draws no frames on a screen, so a fade would never finish there: it goes at once.
         if (loadingOverlay && window.lampPreview) loadingOverlay.style.transition = 'none';
         if (loadingOverlay) loadingOverlay.classList.add('hidden');
+        let announceRaceMode = true;
+        try {
+          const key = 'go-to-ann-arbor:race-mode-announcement:v1';
+          announceRaceMode = localStorage.getItem(key) !== 'shown';
+          if (announceRaceMode) localStorage.setItem(key, 'shown');
+        } catch { /* still show the announcement when local storage is unavailable */ }
+        if (announceRaceMode) setTimeout(() => showNotice('New race mode! Tap the yellow racing dot on your minimap to find the start zone, then enter the yellow circle to begin.', 8), 900);
         warm.compiled = true;
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
         compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });

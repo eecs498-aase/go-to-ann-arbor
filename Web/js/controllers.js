@@ -555,6 +555,8 @@ class ThirdPersonControllerManager {
     this.colliders = colliders;
     this._colliderCells = null; // built on first use, see nearColliders()
     this.riverScale = 1; // how fast the Huron runs against its usual flow, from the USGS gauge (river-gauge.js)
+    this.timeTrialCollisionExclusion = null;
+    this.timeTrialModeLocked = false;
     this.activeMode = 'car'; // 'person' | 'car' | 'cyclist' | 'helicopter'
 
     this.keys = {
@@ -718,6 +720,7 @@ class ThirdPersonControllerManager {
 
   setMode(mode) {
     if (!this.entities[mode]) return;
+    if (this.timeTrialModeLocked && mode !== this.activeMode) return;
     const person = this.entities.person;
     if (person.onBus && mode !== 'person') this.getOffBus(this.traffic?.leaveBus());
     // On foot from inside something: out beside it
@@ -2744,6 +2747,9 @@ class ThirdPersonControllerManager {
       if (carEntity && isStadium(c)) continue;
       // and on foot inside it (got out there), its wall keeps the player in until they drive or fly out
       if (!heli && isStadium(c) && carSurface(pos.x, pos.z) !== null) continue;
+      // Parked cars normally occupy the curb; keep them out of a race corridor so a curbside stall
+      // cannot block a racer following the road route.
+      if (c.parked && this.timeTrialCollisionExclusion?.(pos.x, pos.z)) continue;
       // the bleachers are climbed from the front, on foot a row at a time and on wheels up their slope (bleachers.js)
       if (c.stepOn && c.stepOn(pos.x, pos.z, pos.y, this.activeMode, 0.6 + 0.055 * (carEntity
         ? Math.hypot(sinH * carEntity.speed + (carEntity.vx || 0), cosH * carEntity.speed + (carEntity.vz || 0))

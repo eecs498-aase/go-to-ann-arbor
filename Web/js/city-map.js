@@ -709,6 +709,50 @@ function drawWaypoint(ctx, x, y, r) {
   ctx.fill();
 }
 
+// The car time trial's persistent start pin, visible on both the radar and full map.
+function drawTimeTrialStart(ctx, x, y, r, label = false) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 17, 28, 0.94)';
+  ctx.beginPath();
+  ctx.arc(x, y, r + 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffcb05';
+  ctx.beginPath();
+  ctx.arc(x, y, r + 1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Small checkered flag to distinguish the time trial start from a regular landmark pin.
+  const poleX = x - r * 0.28, top = y - r * 0.62, bottom = y + r * 0.52;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(1, r * 0.16);
+  ctx.beginPath();
+  ctx.moveTo(poleX, top);
+  ctx.lineTo(poleX, bottom);
+  ctx.stroke();
+  const flagX = poleX + r * 0.12, flagY = top, cell = r * 0.34;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(flagX, flagY, cell * 2, cell * 2);
+  ctx.fillStyle = '#111820';
+  ctx.fillRect(flagX, flagY, cell, cell);
+  ctx.fillRect(flagX + cell, flagY + cell, cell, cell);
+
+  if (label) {
+    const text = 'TIME TRIAL START';
+    ctx.font = `800 10px ${FONT}`;
+    const width = ctx.measureText(text).width + 10;
+    const left = x + r + 5, topY = y - 8;
+    ctx.fillStyle = 'rgba(8, 17, 28, 0.94)';
+    ctx.beginPath();
+    ctx.roundRect(left, topY, width, 16, 4);
+    ctx.fill();
+    ctx.fillStyle = '#ffdf57';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, left + 5, y);
+  }
+  ctx.restore();
+}
+
 const overlaps = (boxes, b) => boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
 
 class CityMapSystem {
@@ -1701,6 +1745,15 @@ class CityMapSystem {
       drawWaypoint(ctx, wx, wy, 4.5);
     }
 
+    // The active time trial's route, drawn above the street layer while the map remains open.
+    if (r.raceRoute?.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = '#39d3ff'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(57,211,255,.75)'; ctx.shadowBlur = 5;
+      ctx.beginPath();
+      r.raceRoute.forEach((p, i) => { const x = toX(p.x), y = toY(p.z); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.stroke(); ctx.restore();
+    }
     // Landmark blips
     for (const lm of LANDMARKS) {
       const lx = toX(lm.x);
@@ -1737,6 +1790,12 @@ class CityMapSystem {
       const cx = toX(this.policeHeli.x), cy = toY(this.policeHeli.z);
       const k = Math.max(Math.abs(cx) / (w * 0.44), Math.abs(cy) / (h * 0.44), 1);
       drawPoliceHeli(ctx, cx / k, cy / k, 4.2);
+    }
+    const raceStart = r.raceStart || this.raceStart;
+    if (raceStart) {
+      const sx = toX(raceStart.x), sy = toY(raceStart.z);
+      const k = Math.max(Math.abs(sx) / (w * 0.44), Math.abs(sy) / (h * 0.44), 1);
+      drawTimeTrialStart(ctx, sx / k, sy / k, 5.2);
     }
 
 
@@ -1860,6 +1919,13 @@ class CityMapSystem {
     }
     if (this.pursuer) drawPolice(ctx, toX(this.pursuer.x), toY(this.pursuer.z), 5);
     if (this.policeHeli) drawPoliceHeli(ctx, toX(this.policeHeli.x), toY(this.policeHeli.z), 6);
+
+    if (this.raceStart) {
+      const sx = toX(this.raceStart.x), sy = toY(this.raceStart.z);
+      if (Math.abs(sx) < v.w * 0.48 && Math.abs(sy) < v.h * 0.48) {
+        drawTimeTrialStart(ctx, sx, sy, Math.max(6, 7 * iconScale(v.s)), true);
+      }
+    }
 
 
     // Live Player Blip & Heading Arrow, with a slow pulse to find it at a glance
