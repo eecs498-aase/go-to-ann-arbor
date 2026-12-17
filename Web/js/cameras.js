@@ -29,6 +29,7 @@ const SPEED_FOV = XBOX ? 5 : 10, NOS_FOV = XBOX ? 2 : 4;
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 const STREET_VIEWS = new Set(['diag', 'mainStreet', 'stateLiberty', 'burtonTower', 'burtonTop', 'bigHouse', 'arbRiver']);
+const FOLLOW_PIVOT_HEIGHT = 1.2;
 
 // Chase, action, cockpit, fixed-location and aerial cameras, with mouse/touch orbit and zoom.
 
@@ -96,7 +97,7 @@ class CameraSystem {
     canvas.style.touchAction = 'none';
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || pointers.size >= 2) return;
+      if (document.pointerLockElement === canvas || e.button !== 0 || pointers.size >= 2) return;
       // Only two touch pointers may share a gesture; mouse and pen drags stay independent.
       if (pointers.size && (e.pointerType !== 'touch' || pointers.values().next().value.type !== 'touch')) return;
       e.preventDefault();
@@ -107,6 +108,7 @@ class CameraSystem {
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (document.pointerLockElement === canvas) return;
       const pointer = pointers.get(e.pointerId);
       if (!pointer) return;
       e.preventDefault();
@@ -148,6 +150,7 @@ class CameraSystem {
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (document.pointerLockElement === canvas) return;
       this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + e.deltaY * 0.001));
     }, { passive: false });
   }
@@ -164,6 +167,7 @@ class CameraSystem {
 
   applyGamepadInput(lookX, lookY, zoom, dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    if (this.controllerManager.paintball?.aiming) return;
     if (this.activePresetId !== 'chase' && this.activePresetId !== 'pov') return;
     // POV uses the orbit angles, but only chase renders a zoomed camera distance.
     if (this.activePresetId !== 'chase') zoom = 0;
@@ -177,6 +181,7 @@ class CameraSystem {
   resetOrbit() {
     this.orbitYawOffset = 0;
     this.orbitPitchOffset = 0.09;
+    this.walkOrbitHeading = null;
     this.zoomMultiplier = 1;
     this.userOrbitTimer = 0;
     this.lookUp = 0;
@@ -192,6 +197,7 @@ class CameraSystem {
     this.followOffset.set(0, 0, 0);
     this.followLookOffset.set(0, 0, 0);
     this.followBaseY = 0;
+    this.wallPull = 1;
     // a landmark flyover or a jump camera ends here too, or it keeps watching the old place (main.js puts the
     // champion card away once the player is well clear of the tree)
     this.flyover = null;
@@ -569,7 +575,7 @@ class CameraSystem {
     let clear = 1;
     const parking = cm.parking;
     if (cm.solidAt && entity.type !== 'helicopter' && !(parking && parking.inside(entity.position.x, entity.position.z))) {
-      const hx = entity.position.x, hy = entity.position.y + 1.2, hz = entity.position.z;
+      const hx = entity.position.x, hy = entity.position.y + FOLLOW_PIVOT_HEIGHT, hz = entity.position.z;
       const dx = this.currentPos.x - hx, dy = this.currentPos.y - hy, dz = this.currentPos.z - hz;
       // a sample every meter or so, and the camera's own spot last
       const n = Math.max(3, Math.min(10, Math.ceil(Math.hypot(dx, dz))));
@@ -580,7 +586,7 @@ class CameraSystem {
     }
     this.wallPull = clear < (this.wallPull ?? 1) ? clear : (this.wallPull ?? 1) + (clear - (this.wallPull ?? 1)) * (1 - Math.exp(-dt * 2.5));
     if (this.wallPull >= 0.999) return;
-    const hy = entity.position.y + 1.2, k = this.wallPull;
+    const hy = entity.position.y + FOLLOW_PIVOT_HEIGHT, k = this.wallPull;
     this.currentPos.set(
       entity.position.x + (this.currentPos.x - entity.position.x) * k,
       hy + (this.currentPos.y - hy) * k,
@@ -652,12 +658,41 @@ class CameraSystem {
     const entity = this.controllerManager.getActiveEntity();
     const desiredPos = this._desiredPos;
     const desiredLook = this._desiredLook;
+    const paintball = this.controllerManager.paintball;
+    const walkOrbit = this.activePresetId === 'chase' && this.controllerManager.isFreeWalking();
+    // Start behind the walker, then keep that reference direction even when the player turns or aims.
+    this.walkOrbitHeading = walkOrbit ? (this.walkOrbitHeading ?? entity.heading) : null;
+    if (paintball?.aiming) {
+      if (this.aimFov == null) {
+        this._clearPointers();
+        this.aimFov = this.baseFov ?? this.camera.fov;
+        this.setFov(49);
+        this.wallPull = 1;
+      }
+      const { x, y, z } = entity.position;
+      const sin = Math.sin(paintball.yaw), cos = Math.cos(paintball.yaw);
+      const height = 1.54 + Math.max(0, -paintball.pitch) * 0.65;
+      this.currentPos.set(x - sin * 1.85 - cos * 0.54, y + height, z - cos * 1.85 + sin * 0.54);
+      this.pullClear(entity, dt);
+      const flat = Math.cos(paintball.pitch);
+      this.currentLookAt.copy(this.currentPos).add(desiredLook.set(sin * flat, Math.sin(paintball.pitch), cos * flat));
+      this.camera.position.copy(this.currentPos);
+      this.camera.lookAt(this.currentLookAt);
+      this.controllerManager.viewInside = false;
+      return;
+    }
+    if (this.aimFov != null) {
+      this.setFov(this.getActivePreset().fov ?? this.aimFov);
+      this.aimFov = null;
+      this.followEntity = null;
+      this.wallPull = 1;
+    }
 
     if (this.userOrbitTimer > 0 && !this.isDragging) {
       this.userOrbitTimer = Math.max(0, this.userOrbitTimer - dt);
     }
 
-    if (!this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5) {
+    if (!walkOrbit && !this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5) {
       this.orbitYawOffset -= Math.round(this.orbitYawOffset / (Math.PI * 2)) * (Math.PI * 2);
       this.orbitYawOffset += (0.0 - this.orbitYawOffset) * (1 - Math.exp(-dt * 2.2));
     }
@@ -688,6 +723,18 @@ class CameraSystem {
 
     switch (this.activePresetId) {
       case 'chase': {
+        if (walkOrbit) {
+          const yaw = this.walkOrbitHeading + this.orbitYawOffset + back;
+          const rise = entity.chaseHeight - FOLLOW_PIVOT_HEIGHT;
+          const pitch = Math.atan2(rise, entity.chaseDistance) + this.orbitPitchOffset;
+          const radius = Math.hypot(entity.chaseDistance, rise) * this.zoomMultiplier;
+          const horizontal = Math.cos(pitch) * radius;
+          desiredLook.copy(entity.position);
+          desiredLook.y += FOLLOW_PIVOT_HEIGHT;
+          desiredPos.set(-Math.sin(yaw) * horizontal, Math.sin(pitch) * radius, -Math.cos(yaw) * horizontal)
+            .add(desiredLook);
+          break;
+        }
         // Lamp: a semi or a pickup towing (trailers.js): the view is of the whole rig, from behind its trailer, and
         // backing up it rises and pulls back over the trailer's end to show where it's going (rigChase)
         if (entity.trailer?.placed) { this.rigChase(entity, dt, back); break; }
@@ -838,7 +885,7 @@ class CameraSystem {
       desiredLook.y += ground;
     }
 
-    if (!this.initialized || this.activePresetId === 'pov') {
+    if ((!this.initialized && !walkOrbit) || this.activePresetId === 'pov') {
       this.currentPos.copy(desiredPos);
       this.currentLookAt.copy(desiredLook);
       this.initialized = true;
@@ -849,6 +896,7 @@ class CameraSystem {
       // surged back and forth behind an accelerating or fast car. Relative to the entity a steady drive keeps the
       // camera steady, while turns, orbit drags, zoom & the speed pull-back are still eased. The entity's height is
       // eased in world space (curbs, park lawns, jumps, the helicopter climbing).
+      this.initialized = true;
       if (this.followEntity !== entity) {
         // preset or mode switch: start from where the camera is and glide over to the new framing
         this.followEntity = entity;
@@ -856,8 +904,8 @@ class CameraSystem {
         this.followOffset.subVectors(this.currentPos, entity.position);
         this.followLookOffset.subVectors(this.currentLookAt, entity.position);
       }
-      // (looking back or ahead again: there at once)
-      const k = this._snap ? 1 : 1 - Math.exp(-dt * 8.5);
+      // Walk uses the spherical position directly; blending positions would cut across the orbit on fast drags.
+      const k = walkOrbit || this._snap ? 1 : 1 - Math.exp(-dt * 8.5);
       this._snap = false;
       this.followBaseY += (entity.position.y - this.followBaseY) * k;
       // falling out of the helicopter (free or under the canopy): the height is kept with the player, not eased, or a

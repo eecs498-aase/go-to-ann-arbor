@@ -130,6 +130,22 @@ kbd {
   cursor: grabbing;
 }
 
+#paintball-reticle {
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #15212b;
+  pointer-events: none;
+}
+
+body.split #paintball-reticle { left: 25%; }
+
 /* Soft scrims behind the HUD: keep small type legible over a bright midday street */
 body::before,
 body::after {
@@ -809,6 +825,20 @@ body.hud-minimized .icon-show {
   font-weight: 500;
   color: rgba(255, 255, 255, 0.88);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+
+#hud-paintball-controls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  max-width: min(310px, 90vw);
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(12, 13, 15, 0.72);
+  color: white;
+  font-size: 12px;
   pointer-events: none;
 }
 
