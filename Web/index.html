@@ -146,6 +146,9 @@
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
     <div id="hud-location" class="location" aria-live="off"></div>
+    <button id="btn-carillon" class="panel tool-btn" type="button" aria-haspopup="dialog" aria-keyshortcuts="U" hidden>
+      Play the bells <kbd data-key="KeyU" aria-hidden="true">U</kbd>
+    </button>
   </header>
 
   <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->
@@ -402,6 +405,18 @@
     <button id="cam-arbRiver" class="pop-item cam-btn" data-camera="arbRiver" type="button"><span class="pop-name">Arb &amp; Huron River</span></button>
     <button id="cam-drone" class="pop-item cam-btn" data-camera="drone" type="button"><span class="pop-name">Auto-Director Aerial</span></button>
   </div>
+
+  <dialog id="carillon-dialog" class="panel carillon-dialog" aria-labelledby="carillon-title">
+    <h2 id="carillon-title">Echo the Carillon</h2>
+    <p id="carillon-status" role="status"></p>
+    <div class="carillon-pads" role="group" aria-label="Bell pads">
+      <button type="button" data-note="G" autofocus>G</button>
+      <button type="button" data-note="F">F</button>
+      <button type="button" data-note="E♭">E♭</button>
+      <button type="button" data-note="B♭">B♭</button>
+    </div>
+    <button id="carillon-close" class="tool-btn" type="button">Close</button>
+  </dialog>
 
   <!-- Full-Screen Interactive Ann Arbor Street Map ([M]) -->
   <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-modal="true" aria-label="Full Ann Arbor Interactive Street Map">

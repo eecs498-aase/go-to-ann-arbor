@@ -12,6 +12,7 @@ import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
 import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
+import { createCarillonChallenge } from './carillon-challenge.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -1931,6 +1932,7 @@ async function initApp() {
     }
     p.riding = 'car';
     selectMode('car');
+    updateCarillonEntry();
     // (and the police with it: no stars, no pursuit, no helicopter overhead, traffic.js resetPolice)
     trafficSystem.resetPolice?.();
     parkedCars.history.length = 0;
@@ -2916,6 +2918,13 @@ async function initApp() {
     return destination;
   }
 
+  function suspendWorldInput(suspended) {
+    controllerManager.resetInput();
+    controllerManager.keysSuspended = suspended;
+    touchControls.setEnabled(!suspended);
+    gamepadControls.setEnabled(!suspended);
+  }
+
   let mapOpenedAt = null; // when the full map last opened (the frame stops drawing the city under it)
   const mapSystem = new CityMapSystem({
     controllerManager,
@@ -2924,11 +2933,8 @@ async function initApp() {
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
       mapOpenedAt = open ? performance.now() : null;
-      controllerManager.resetInput();
-      // the arrows and Space are the map's while it's open (controllers.js onKey)
-      controllerManager.keysSuspended = open;
-      touchControls.setEnabled(!open);
-      gamepadControls.setEnabled(!open);
+      suspendWorldInput(open);
+      updateCarillonEntry();
       const mapHint = document.getElementById('fullmap-hover-info');
       if (open && touchControls.available && mapHint) {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
@@ -2936,6 +2942,46 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
+  const carillonButton = document.getElementById('btn-carillon');
+  // Keep held keys from restarting world actions via auto-repeat when the dialog closes.
+  const pressedKeys = new Map();
+  window.addEventListener('keydown', (event) => {
+    if (!event.isTrusted) return;
+    if (event.repeat && pressedKeys.get(event.code)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    pressedKeys.set(event.code, false);
+  }, true);
+  window.addEventListener('keyup', (event) => {
+    if (event.isTrusted) pressedKeys.delete(event.code);
+  }, true);
+
+  const carillon = createCarillonChallenge(document.getElementById('carillon-dialog'), (open) => {
+    if (open) {
+      controllerManager.entities.person.speed = 0;
+    } else {
+      for (const code of pressedKeys.keys()) pressedKeys.set(code, true);
+    }
+    suspendWorldInput(open || mapSystem.isFullMapOpen);
+    if (!open && !carillonButton.hidden) carillonButton.focus({ preventScroll: true });
+  });
+
+  function updateCarillonEntry() {
+    const burton = TELEPORT_LOCATIONS.burton;
+    const person = controllerManager.entities.person;
+    const eligible = !mapSystem.isFullMapOpen && controllerManager.activeMode === 'person' && !person.onBus
+      && Math.hypot(person.position.x - burton.x, person.position.z - burton.z) <= 30;
+    if (carillonButton.hidden === eligible) carillonButton.hidden = !eligible;
+    if (!eligible) carillon.close();
+  }
+
+  function openCarillon() {
+    updateCarillonEntry();
+    if (!carillonButton.hidden && !document.body.classList.contains('hud-minimized')) carillon.start();
+  }
+  carillonButton.addEventListener('click', openCarillon);
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
@@ -2987,7 +3033,7 @@ async function initApp() {
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
-    if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (isTypingInField(e) || mapSystem.isFullMapOpen || carillon.open || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3043,6 +3089,9 @@ async function initApp() {
         break;
       case 'KeyL':
         toggleSiren();
+        break;
+      case 'KeyU':
+        openCarillon();
         break;
     }
   });
@@ -3503,9 +3552,10 @@ async function initApp() {
     skidEffects.update(dt, controllerManager.entities.car, controllerManager.activeMode === 'car', cameraSystem.camera);
 
     // Update 3rd-person controllers, camera, signals, traffic & vehicle collisions, building LODs, and dynamic shadow focus
-    if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
+    // Disabled gamepad controls normally hand the pad to the map. The bell dialog keeps world and map input idle.
+    if (!carillon.open && !mapSystem.isFullMapOpen) championPad(f.pads[0]);
     gamepadControls.supply(f.pads[0]);
-    gamepadControls.update(dt);
+    if (!carillon.open) gamepadControls.update(dt);
     golf.update(dt);
     fishing.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
@@ -3515,6 +3565,7 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    updateCarillonEntry();
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
