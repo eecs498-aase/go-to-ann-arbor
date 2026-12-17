@@ -6,7 +6,7 @@
 
 Add exactly three recognizable NPCs around Ann Arbor who ask the player for one of the existing inventory items. Each NPC stays in one fixed location. The player finds an NPC using their labeled map marker, hears what they need, gives them a matching item from their inventory, and receives a thank-you. The delivered item leaves the player's inventory, and that NPC's request is marked complete for that player.
 
-This adds a simple purpose to the flyer, apple, and trail brochure without adding an economy, combat, or a large quest system.
+After delivery, the same player-specific item copy returns to its original pickup spot in the world. This adds a simple purpose to the flyer, apple, and trail brochure without adding an economy, combat, or a large quest system.
 
 ## Goals
 
@@ -23,7 +23,7 @@ This adds a simple purpose to the flyer, apple, and trail brochure without addin
 2. While on foot, the player approaches the NPC. A prompt names the person and offers the existing interact action.
 3. Interacting opens a short dialogue panel, for example: “I’m looking for a trail brochure.”
 4. The panel shows a **Give trail brochure** action if the player has one in their inventory. The item can be held or stowed.
-5. The player chooses the give action. The matching item leaves their inventory and respawns at its original pickup location. The NPC responds, “Thank you! This is just what I needed.”
+5. The player chooses the give action. The matching item leaves their inventory and returns to the world at the original pickup spot where that item copy was first placed. It does not stay with the NPC. The NPC responds, “Thank you! This is just what I needed.”
 6. The request is marked complete for that player. Visiting the NPC again shows a brief thank-you or completed message instead of asking for another item.
 
 If the player has no matching item, the dialogue says so and leaves the request available. Closing the panel never consumes an item.
@@ -35,7 +35,7 @@ If the player has no matching item, the dialogue says so and leaves the request 
 - Requests are optional. Players may ignore them and continue exploring or collecting items.
 - An NPC accepts only their requested item type. The player chooses an explicit **Give** action before the item is removed.
 - Any matching item in the player's inventory can be given, whether held or stowed. The NPC takes one item instance.
-- After a successful handoff, the same item instance respawns at its authored pickup location. The request stays complete for that player, so the item can be collected, held, or dropped again but cannot be given to that NPC again.
+- After a successful handoff, that player's same item copy reappears as a world pickup at its original pickup location, regardless of where the handoff happened. It does not remain with the NPC. The request stays complete for that player, so the item can be collected, held, or dropped again but cannot be given to that NPC again.
 - A request can be completed once per player seat. The other player can complete their own request at the same NPC using their own item copy.
 - Completing one player's request does not consume the other player's copy, complete their request, or hide the NPC's outstanding request in their view.
 - There are no currency, item rewards, unlocks, or penalties in the first version. The NPC's dialogue and completed marker provide the reward and feedback.
@@ -62,7 +62,7 @@ If the player has no matching item, the dialogue says so and leaves the request 
 ## State and saving
 
 - Track each player's request status separately: `available` or `completed` for each stable NPC ID.
-- After a handoff, return the item instance to its authored pickup state and location, and mark that player's request complete in the same save change. The completed request cannot consume that respawned item again.
+- After a handoff, restore the item instance to a world pickup at the original location for that copy, and mark that player's request complete in the same save change. The completed request cannot consume that respawned item again.
 - Save the item respawn and that player's request completion together so reloads cannot duplicate the item or leave the request active after delivery.
 - Save both player seats, including player 2 when their controller disconnects or the game closes.
 - On load, validate request IDs and item instance IDs. Ignore invalid saved records safely and preserve the existing inventory's recovery behavior for older or incomplete saves.
@@ -74,7 +74,7 @@ If the player has no matching item, the dialogue says so and leaves the request 
 2. **Build the three stationary requesters.** Create one simple character at each fixed location using reusable character art where practical. Keep these NPCs distinct from the generic pedestrian pool.
 3. **Add contextual targeting.** Resolve the nearest eligible NPC or pickup, show the correct prompt, and route the interact action to exactly one target. Respect the current travel mode and activity restrictions.
 4. **Build the dialogue panel.** Show the NPC's request, whether the player carries the item, the explicit Give action, and a thank-you/completed response. Support keyboard, controller, touch, accessibility, and split-screen layout.
-5. **Implement the handoff.** Add an inventory operation that verifies ownership and item type, returns one exact instance to its authored pickup location, and completes that player's request in the same saved change.
+5. **Implement the handoff.** Add an inventory operation that verifies ownership and item type, returns one exact instance to the original pickup spot for that copy (not to the NPC), and completes that player's request in the same saved change.
 6. **Persist and reset progress.** Save per-seat request status with inventory state, restore it on reload, and update Reset game to clear deliveries and requests safely.
 7. **Add map guidance.** Show all three NPC markers on the map at all times, labeled with the NPC name and requested item. Reflect completion for the active camera seat without removing the marker.
 8. **Verify the full flow.** Check each mission with and without the requested item; holding versus stowing; closing without giving; repeated interaction after completion; reload and reset; player 1 and player 2 completing independently; and NPC versus pickup interaction priority.
@@ -86,7 +86,7 @@ If the player has no matching item, the dialogue says so and leaves the request 
 - Talking to an NPC clearly identifies the requested item and whether the player has one.
 - The player must explicitly choose **Give** before an item is consumed.
 - Giving the correct item removes exactly one matching instance and displays the NPC's thank-you.
-- The donated item respawns at its original pickup location, while the completed request stays complete.
+- The donated item reappears as a world pickup at its original pickup location, not at the NPC, while the completed request stays complete.
 - A player without the requested item can close the dialogue without losing anything, then complete the request later.
 - A completed request stays completed for that player after leaving, reloading, or restarting.
 - One player's delivery does not change the other player's inventory, request status, or view-specific markers.
