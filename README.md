@@ -49,6 +49,7 @@ It's a web page with no build step: serve `Web/` with any static web server and 
 - Uses [OpenSky Network live aircraft states](https://opensky-network.org) by The OpenSky Network
 - Uses [Ann Arbor scooter locations (GBFS)](https://gbfs.spin.pm/api/gbfs/v2_3/ann_arbor/gbfs) by Bird Rides (Spin), LicenseRef-Bird-GBFS-Data-License
 - Uses [The Victors (Hail to the Victors), 1914 recording](https://commons.wikimedia.org/wiki/File:The_Victors_March_(1914)_-_Victor_17672-A.ogg) by Louis Elbel (composer, 1898) and Victor Records (17672-A, 1914), Public domain
+- Uses [Rider–Waite–Smith tarot, 1909 "Roses & Lilies" printing](https://commons.wikimedia.org/wiki/Category:Rider-Waite_tarot_deck_(Roses_%26_Lilies)) by Pamela Colman Smith (art) and A. E. Waite, Public domain
 
 Map data is ODbL-1.0: it stays under that license, credited, in this remix.
 

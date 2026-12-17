@@ -1,5 +1,8 @@
-// js/card-art.js — the Witch of the Diag's cards, drawn in code on a canvas (witch.js): gold line work on deep purple
-// for the tarot and the Tree Town Oracle, and for her grandmother's Lotería cards the bright inks of a market-stall
+// js/card-art.js — the Witch of the Diag's cards, drawn on a canvas (witch.js). The tarot's faces are Pamela Colman
+// Smith's own, from the deck's first printing (1909, public domain in the US: the "Roses & Lilies" scans on Wikimedia
+// Commons, in assets/tarot/, each named by its card's id), framed in gold on deep purple; until a scan has come, and
+// for XXII The Wolverine, which is in no deck, the card is drawn in code instead. Drawn in code too: gold line work on
+// deep purple for the Tree Town Oracle, and for her grandmother's Lotería cards the bright inks of a market-stall
 // Lotería, cream paper, a coloured frame, the number in the corner and the name along the foot.
 
 const W = 120, H = 200;
@@ -443,9 +446,36 @@ function purpleGround(ctx, id) {
   for (const [x, y] of [[9, 9], [W - 9, 9], [9, H - 9], [W - 9, H - 9]]) { starPath(ctx, x, y, 3.2, 4, 0.35); ctx.fillStyle = GOLD; ctx.fill(); }
 }
 
+// the 1909 scans, one image each, fetched the first time their card is shown
+const scans = new Map();
+function scanOf(id) {
+  let im = scans.get(id);
+  if (!im) {
+    im = new Image();
+    im.decoding = 'async';
+    im.src = `assets/tarot/${id}.jpg`;
+    scans.set(id, im);
+  }
+  return im;
+}
+// a scan laid on the card: as large as fits inside its border, a gold rule round it
+function paintScan(ctx, card, im) {
+  purpleGround(ctx, card.id);
+  const maxW = W - 12, maxH = H - 12, k = Math.min(maxW / im.naturalWidth, maxH / im.naturalHeight);
+  const w = im.naturalWidth * k, h = im.naturalHeight * k, x = (W - w) / 2, y = (H - h) / 2;
+  ctx.drawImage(im, x, y, w, h);
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 1.2; ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+}
+
 // a tarot card's face: { id, major, numeral, name, motif, suit?, rank? }
 function drawTarot(card) {
   const { c, ctx } = canvas();
+  if (card.id !== 'M22') {
+    const im = scanOf(card.id);
+    const lay = () => { if (im.naturalWidth) paintScan(ctx, card, im); };
+    if (im.complete && im.naturalWidth) { lay(); return c; }
+    im.addEventListener('load', lay, { once: true });
+  }
   purpleGround(ctx, card.id);
   ctx.fillStyle = GOLD; ctx.textAlign = 'center';
   if (card.major) fitText(ctx, card.numeral, W / 2, 26, 60, 13);
