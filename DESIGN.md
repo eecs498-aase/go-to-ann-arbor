@@ -19,4 +19,4 @@ Each run generates one five-note pattern. Round 1 previews its first three notes
 2. Add the three rounds and replay with visual cues. In Chrome, complete a full keyboard run and check that each preview extends the same pattern. Replay and fail in round 2 to verify the one-round result. Close during a later preview and check that its cues stay canceled and normal movement resumes.
 3. Add bell audio. In Chrome, check the pitches of preview and answer notes with sound on, complete a round muted, then close mid-preview and reopen to check that the old strike stops and its remaining cues stay canceled.
 
-Listening remains unverified. The Chrome master-mix recording covers G and E♭ in preview and answer playback. Before the final PR, have someone with audio listen in Chrome for distinct pitches and clean decay on G, F, E♭, and B♭, and check for clicks or abrupt cutoffs during quick note replacement and a mid-preview close.
+The fork owner listened in Chrome and confirmed that G, F, E♭, and B♭ sound distinct and decay cleanly. They heard no clicks or abrupt cutoffs during note replacement or when closing the panel mid-preview.
