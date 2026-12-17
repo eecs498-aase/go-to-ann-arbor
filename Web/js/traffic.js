@@ -4673,6 +4673,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     cars,
     buses,
     peds: pedestrianSystem.peds,
+    beginPlayerConversation: pedestrianSystem.beginPlayerConversation,
+    endPlayerConversation: pedestrianSystem.endPlayerConversation,
     setCrowdBusy: pedestrianSystem.setBusy,
     setTrafficShare,
     setNotice(fn) { onNotice = fn; },

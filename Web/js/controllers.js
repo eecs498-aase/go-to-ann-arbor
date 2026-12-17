@@ -15,6 +15,7 @@ import {
   blockAt,
   streetZ
 } from './city-config.js';
+import { isNpcDialogueButtonSpace } from './npc-dialogue-input.js';
 import { cityUniforms, createCarPaintMaterial, createContactShadowMaterial } from './tsl-materials.js';
 import {
   BODY_SPECS,
@@ -646,6 +647,8 @@ class ThirdPersonControllerManager {
       // only the keyboard's own keys: on the Xbox every controller's stick and buttons come as made-up key presses too
       // (lamp.js), which would steer the first player from the second's controller; controllers are read as pads
       if (!e.isTrusted) return;
+      // A focused dialogue button uses Space for native activation, not the player's jump/brake action.
+      if (isDown && isNpcDialogueButtonSpace(e)) return;
       // Cmd (on a Mac no keyup comes for a key let go while it's held): every key held is let go with it, so a shortcut's
       // letter can't stay down driving on its own
       if (e.key === 'Meta') {
