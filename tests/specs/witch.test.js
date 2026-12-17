@@ -2,7 +2,8 @@
 import * as THREE from 'three/webgpu';
 import { suite, test, cleanup, assert, eq, near, wait, waitFor, stubRandom, key } from '/tests/harness.js';
 import { makeWitch, fakeAudio, WITCH_TABLE } from '/tests/specs/helpers.js';
-import { WITCH_SITES } from '/js/witch.js';
+import { WITCH_SITES, WITCH_POCKET } from '/js/witch.js';
+import { GOLF_COURSES } from '/js/golf-courses.js';
 import { TAROT, ORACLE } from '/js/tarot-deck.js';
 import { TELEPORT_LOCATIONS } from '/js/city-config.js';
 import { setBellTower } from '/js/burton-bells.js';
@@ -363,8 +364,9 @@ suite('Witch: saved between plays', () => {
 suite('Witch of Kerrytown: her sister at the Farmers Market', () => {
   const KT = WITCH_SITES.find((s) => s.id === 'kerrytown');
   const atKerrytown = (h) => h.at(KT.table.x + 1.5, KT.table.z);
-  test('there are two witches, the Diag’s and Kerrytown’s, a long walk apart', () => {
-    eq(WITCH_SITES.map((s) => s.id), ['diag', 'kerrytown']);
+  test('there are three witches, the Diag’s, Kerrytown’s and Georgetown’s, each a long way from the others', () => {
+    eq(WITCH_SITES.map((s) => s.id), ['diag', 'kerrytown', 'georgetown']);
+    for (const a of WITCH_SITES) for (const b of WITCH_SITES) if (a !== b) assert(Math.hypot(a.table.x - b.table.x, a.table.z - b.table.z) > 500, `${a.id}–${b.id}`);
     assert(Math.hypot(KT.table.x - WITCH_TABLE.x, KT.table.z - WITCH_TABLE.z) > 500);
   });
   test('her table stands at Kerrytown, drawn there, in green velvet with an orange cat', () => {
@@ -374,7 +376,9 @@ suite('Witch of Kerrytown: her sister at the Farmers Market', () => {
     const p = new THREE.Vector3().setFromMatrixPosition(t.group.matrixWorld);
     near(p.x, KT.table.x, 0.01); near(p.z, KT.table.z, 0.01);
     assert(scene.children.includes(t.group), 'in the scene');
-    eq(KT.cloth, 0x123d2a); eq(KT.fur, 0xc8742a);
+    eq(KT.cloth, 0x123d2a);
+    eq(t.cats.length, 1);
+    eq(t.cats[0].children[0].material.color.getHex(), 0xc8742a, 'an orange cat');
   });
   test('only the table near you is drawn', () => {
     const h = makeWitch();
@@ -448,5 +452,140 @@ suite('Witch of Kerrytown: her sister at the Farmers Market', () => {
       near(Math.atan2(s.table.x - tp.x, s.table.z - tp.z), tp.heading, 1e-6, `${s.id}: facing her`);
       assert(Math.hypot(tp.x - s.table.x, tp.z - s.table.z) < 4, 'within reach on arrival: F works at once');
     }
+  });
+});
+
+suite('Witch of Georgetown: the country club, and Maui, Ada and Nova', () => {
+  const GT = WITCH_SITES.find((s) => s.id === 'georgetown');
+  const atGeorgetown = (h) => h.at(GT.table.x + 1.5, GT.table.z);
+  test('her table is by the Georgetown Country Club’s first tee, clear of it', () => {
+    const tee = GOLF_COURSES.find((c) => c.name === 'Georgetown Country Club').holes.find((h) => h.ref === '1').line;
+    const d = Math.hypot(GT.table.x - tee[0], GT.table.z - tee[1]);
+    assert(d > 4 && d < 15, `${d.toFixed(1)} m from the tee`);
+    eq(GT.name, 'The Witch of Georgetown');
+  });
+  test('three cats: Maui (a boy) and Ada (a girl, after Ada Lovelace), Siamese; Nova, a black cat, a girl', () => {
+    const cats = GT.cats.map((c) => [c.name, c.sex, c.breed]);
+    eq(cats, [['Maui', 'boy', 'Siamese'], ['Ada', 'girl', 'Siamese'], ['Nova', 'girl', 'black cat']]);
+    eq(GT.cats[1].after, 'Ada Lovelace');
+  });
+  test('all three are at her table: the Siamese dark at the points with blue eyes, Nova black on the table top', () => {
+    const { w } = makeWitch();
+    const t = w.tables[2];
+    eq(t.cats.map((c) => c.name), ['Maui', 'Ada', 'Nova']);
+    const [maui, ada, nova] = t.cats;
+    for (const c of [maui, ada]) {
+      eq(c.children.length, 10, `${c.name}: body, head, mask, two paws, two ears, two eyes, tail`);
+      const eye = c.children.find((m) => m.material?.isMeshBasicNodeMaterial);
+      assert(eye.material.color.b > eye.material.color.r, `${c.name}'s eyes are blue`);
+    }
+    eq(nova.children.length, 7, 'Nova: plain black, no points');
+    eq(nova.userData.cat.fur, 0x0b0a0e);
+    assert(nova.position.y > 0.7, 'Nova sits on the table');
+    eq(t.tails.length, 3);
+  });
+  test('the other witches keep one cat each', () => {
+    const { w } = makeWitch();
+    eq(w.tables[0].cats.length, 1); eq(w.tables[1].cats.length, 1);
+  });
+  test('walking up, she introduces them by name, once a visit', () => {
+    const h = makeWitch();
+    h.at(GT.table.x + 20, GT.table.z);
+    h.at(GT.table.x + 5, GT.table.z);
+    const intro = h.notices.filter((n) => n.includes('Maui'));
+    eq(intro.length, 1);
+    for (const word of ['Maui', 'Ada', 'Ada Lovelace', 'Nova', 'Siamese', 'black cat']) assert(intro[0].includes(word), word);
+    h.at(GT.table.x + 3, GT.table.z);
+    eq(h.notices.filter((n) => n.includes('Maui')).length, 1, 'not again while you stay');
+    h.at(GT.table.x + 100, GT.table.z); h.at(GT.table.x + 5, GT.table.z);
+    eq(h.notices.filter((n) => n.includes('Maui')).length, 2, 'again on the next visit');
+  });
+  test('the cats hide with her at new moon', () => {
+    const { w } = makeWitch();
+    w.eggs = new Set(['new']); w.checkMoon();
+    assert(w.tables[2].cats.every((c) => !c.visible));
+  });
+  test('F at her table: her reading, her name, her cats in her lines', async () => {
+    const h = makeWitch();
+    atGeorgetown(h);
+    eq(h.w.words(), 'Have your cards read');
+    h.w.pressF();
+    assert(GT.shuffles.some((l) => h.notices.at(-1).includes(l)), h.notices.at(-1));
+    await waitFor(() => h.w.panelOpen, 2500, 'her reading');
+    eq(h.w.panel.querySelector('h2').textContent, 'The Witch of Georgetown');
+    assert(GT.shuffles.some((l) => l.includes('Ada Lovelace')) && GT.shuffles.some((l) => l.includes('Nova')) && GT.shuffles.some((l) => l.includes('Maui')));
+  });
+  test('Teleport → The Witch of Georgetown', () => {
+    const tp = TELEPORT_LOCATIONS['witch-georgetown'];
+    assert(tp && tp.foot);
+    near(Math.hypot(tp.x - GT.table.x, tp.z - GT.table.z), 2.6, 0.01);
+  });
+});
+
+suite('Pull cards anywhere: your pocket deck (K)', () => {
+  const FAR = { x: 3000, z: 2000 }; // nowhere near a witch
+  test('K, far from every witch, pulls a reading from your pocket deck', async () => {
+    const h = makeWitch();
+    h.at(FAR.x, FAR.z);
+    eq(key('KeyK').defaultPrevented, true);
+    assert(WITCH_POCKET.shuffles.some((l) => h.notices.at(-1).includes(l)), h.notices.at(-1));
+    await waitFor(() => h.w.panelOpen, 2500, 'the pocket reading');
+    eq(h.w.panel.querySelector('h2').textContent, 'Your pocket deck');
+    eq(h.w.reading.cards.length, 3);
+    assert(h.w.reading.table.pocket);
+    assert(h.w.tables.every((t) => !t.spread[0].visible), 'no witch’s table shows the cards');
+  });
+  test('the top bar’s cards button does the same', async () => {
+    const h = makeWitch();
+    h.at(FAR.x, FAR.z);
+    const b = document.getElementById('btn-pocket');
+    assert(b, 'the button is in the top bar');
+    b.click();
+    await waitFor(() => h.w.panelOpen, 2500, 'the pocket reading');
+  });
+  test('it works at the wheel too, and stays open as you drive', () => {
+    const h = makeWitch({ mode: 'car' });
+    h.at(FAR.x, FAR.z);
+    h.w.deal({ table: h.w.pocket, cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    assert(h.w.panelOpen);
+    h.at(FAR.x + 300, FAR.z);
+    assert(h.w.panelOpen, 'not closed by moving: there’s no table to leave');
+    key('KeyK');
+    assert(!h.w.panelOpen, 'K again puts it away');
+  });
+  test('its errand comes true like any other, and Past readings say “from your pocket”', () => {
+    const h = makeWitch();
+    h.at(FAR.x, FAR.z);
+    h.w.deal({ table: h.w.pocket, cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    h.at(THE_ROCK.x, THE_ROCK.z);
+    assert(h.w.state.quest.done);
+    eq(h.w.state.tarot.length, 3);
+    eq(h.w.state.history[0].site, 'pocket');
+    h.w.openGrimoire('past');
+    assert(h.w.grimoire.querySelector('.witch-past-kind').textContent.includes('from your pocket'));
+  });
+  test('by a witch’s table, K is her reading, not your pocket’s', async () => {
+    const h = makeWitch();
+    key('KeyK');
+    await waitFor(() => h.w.panelOpen, 2500, 'her reading');
+    eq(h.w.reading.table, h.w.tables[0]);
+  });
+  test('the cards still don’t like sirens', () => {
+    const h = makeWitch({ wantedStars: () => 4 });
+    h.at(FAR.x, FAR.z);
+    key('KeyK');
+    assert(!h.w.dealing && h.last().includes('sirens'));
+  });
+  test('your own deck works at new moon, when the witches are gone gathering', () => {
+    const h = makeWitch();
+    h.w.eggs = new Set(['new']); h.w.checkMoon();
+    h.at(FAR.x, FAR.z);
+    key('KeyK');
+    assert(h.w.dealing, 'shuffling');
+  });
+  test('a Lotería card in your pocket deck has its own line', () => {
+    const h = makeWitch();
+    h.w.deal({ table: h.w.pocket, cards: THREE_MINORS, oracle: 'rock', loteria: 'L35' });
+    assert(h.w.reading.said.includes('got in with yours'), h.w.reading.said);
   });
 });

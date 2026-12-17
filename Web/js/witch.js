@@ -1,7 +1,9 @@
 // js/witch.js — the Witch of the Diag: a candlelit table by the block M, purple velvet, two decks, a jar of something
 // and a black cat. Across town her older sister, the Witch of Kerrytown, keeps a table of her own at the Farmers Market
-// (green velvet, an orange cat, opinions about her sister); both read from the same decks into the same grimoire
-// (SITES below). On foot within reach, F has your cards read: Past, Present and Future from the 78-card Rider–Waite–
+// (green velvet, an orange cat, opinions about her sister), and out at the Georgetown Country Club, by the first tee, the
+// youngest keeps hers with three cats: Maui and Ada, Siamese (Ada after Ada Lovelace), and Nova, black. All three read
+// from the same decks into the same grimoire (SITES below). And anywhere in town, K (or the top bar's cards button)
+// pulls a reading from your own pocket deck. On foot within reach, F has your cards read: Past, Present and Future from the 78-card Rider–Waite–
 // Smith deck (one in three reversed), and one card from her own Tree Town Oracle, which sends you across town. Get
 // there and the reading comes true: every card goes into your grimoire (G). T and B peek at the top and the bottom of
 // what's left of the deck.
@@ -83,16 +85,45 @@ const KERRYTOWN_SHUFFLES = [
   'Fresh herbs, fresh cards. Sit, corazón.'
 ];
 
+// the youngest sister's, at the Georgetown Country Club, with her cats
+const GEORGETOWN_SHUFFLES = [
+  'Maui, off the cards. Ada, you too. Nova… fine, you can stay.',
+  'Ada’s named for Ada Lovelace. She counts the cards. I swear she does.',
+  'Nova likes you. Nova doesn’t like anyone.',
+  'Fore! Sorry — habit. Sit.',
+  'My sisters read in town. Out here the cats choose the cards.'
+];
+// your own deck, pulled anywhere (pullCards)
+const POCKET_SHUFFLES = [
+  'You shuffle the deck the witches gave you. It hums, a little.',
+  'The cards are warm from your pocket.',
+  'You cut the deck. Somewhere in town, three cats look up.'
+];
+
+// the cats: `fur`, Siamese `points` (mask, ears, paws, tail), eyes, where each sits by (or on) the table, and how big
+const BLACK_CAT = { name: null, fur: 0x0b0a0e, eyes: [0.5, 2.2, 0.4], at: [0.78, 0, 0.25], yaw: -0.4 };
+const GEORGETOWN_CATS = [
+  { name: 'Maui', sex: 'boy', breed: 'Siamese', fur: 0xe9dcc3, points: 0x3a2a1f, eyes: [0.45, 1.1, 2.6], at: [0.8, 0, 0.22], yaw: -0.45 },
+  { name: 'Ada', sex: 'girl', breed: 'Siamese', after: 'Ada Lovelace', fur: 0xeee3cd, points: 0x40302a, eyes: [0.45, 1.1, 2.6], at: [-0.82, 0, 0.2], yaw: 0.5, scale: 0.92 },
+  { name: 'Nova', sex: 'girl', breed: 'black cat', fur: 0x0b0a0e, eyes: [2.0, 1.6, 0.3], at: [0.4, 0.765, 0.32], yaw: -0.2, scale: 0.7 }
+];
+
 // Where the witches read, each table's look, what she says as she shuffles, and the oracle cards she won't lay (an
 // errand to where you already stand). `table`: the table's middle; `facing`: the point she faces across it, the way
 // Teleport brings you there (the Diag's south walk; the Farmers Market's arrival on Detroit St).
 const SITES = [
   { id: 'diag', name: 'The Witch of the Diag', where: 'on the Diag', table: TABLE, facing: { x: 846, z: 284 },
-    cloth: 0x3b0f57, clothTop: 0x4a1670, shawl: 0x6b1f5f, fur: 0x0b0a0e, eyes: [0.5, 2.2, 0.4], shuffles: SHUFFLES, skip: [] },
+    cloth: 0x3b0f57, clothTop: 0x4a1670, shawl: 0x6b1f5f, cats: [BLACK_CAT], shuffles: SHUFFLES, skip: [] },
   { id: 'kerrytown', name: 'The Witch of Kerrytown', where: 'at Kerrytown', table: { x: 196.8, z: -496 }, facing: { x: 206, z: -500 },
-    cloth: 0x123d2a, clothTop: 0x1c5a3c, shawl: 0x8a2c1a, fur: 0xc8742a, eyes: [2.0, 1.6, 0.3], shuffles: KERRYTOWN_SHUFFLES, skip: ['kerrytown'] }
+    cloth: 0x123d2a, clothTop: 0x1c5a3c, shawl: 0x8a2c1a, cats: [{ ...BLACK_CAT, fur: 0xc8742a, eyes: [2.0, 1.6, 0.3] }], shuffles: KERRYTOWN_SHUFFLES, skip: ['kerrytown'] },
+  // seven metres off the Georgetown Country Club's first tee (golf-courses.js), facing where Teleport → its tee lands
+  { id: 'georgetown', name: 'The Witch of Georgetown', where: 'at the Georgetown Country Club', table: { x: 1879.0, z: 3968.9 }, facing: { x: 1873.1, z: 3963.4 },
+    cloth: 0x14204a, clothTop: 0x1d2d66, shawl: 0x2f8f83, cats: GEORGETOWN_CATS, shuffles: GEORGETOWN_SHUFFLES, skip: [],
+    greet: 'Maui and Ada, her two Siamese (Ada’s named for Ada Lovelace), and Nova, her black cat, look up at you.' }
 ];
-const SITE_BY_ID = new Map(SITES.map((s) => [s.id, s]));
+// a reading from your own deck, anywhere: no table, no witch
+const POCKET = { id: 'pocket', name: 'Your pocket deck', where: 'from your pocket', shuffles: POCKET_SHUFFLES, skip: [] };
+const SITE_BY_ID = new Map([...SITES, POCKET].map((s) => [s.id, s]));
 // Teleport → each witch: on foot in front of her table, facing her (index.html's buttons)
 for (const site of SITES) {
   const dx = site.facing.x - site.table.x, dz = site.facing.z - site.table.z, d = Math.hypot(dx, dz) || 1;
@@ -136,6 +167,7 @@ class Witch {
     this.placed = false;
     // a table for each witch (SITES), and the tiny door on Main St
     this.tables = SITES.map((site) => this.buildTable(site));
+    this.pocket = { site: POCKET, pocket: true };
     for (const t of this.tables) scene.add(t.group);
     this.buildFairy();
     this.buildDom();
@@ -239,21 +271,33 @@ class Witch {
       add(her, new THREE.SphereGeometry(0.04, 12, 8), skin, to.x, to.y, to.z);
     }
 
-    // the cat, sat by the table, its tail curled up behind it
-    const cat = t.cat = new THREE.Group();
-    cat.position.set(0.78, 0, 0.25);
-    cat.rotation.y = -0.4;
-    g.add(cat);
-    const fur = mat(site.fur, { roughness: 0.85 });
-    add(cat, new THREE.SphereGeometry(0.1, 16, 12), fur, 0, 0.12, 0).scale.set(0.95, 1.25, 1.1);
-    add(cat, new THREE.SphereGeometry(0.068, 16, 12), fur, 0, 0.29, 0.04);
-    for (const side of [-1, 1]) {
-      const ear = add(cat, new THREE.ConeGeometry(0.025, 0.06, 8), fur, side * 0.04, 0.36, 0.035);
-      ear.rotation.z = -side * 0.25;
-      add(cat, new THREE.SphereGeometry(0.011, 8, 6), glow(...site.eyes), side * 0.025, 0.3, 0.1);
+    // the cats, sat by the table (or on it), their tails curled up behind them; a Siamese dark at the points
+    t.cats = []; t.tails = [];
+    for (const c of site.cats) {
+      const cat = new THREE.Group();
+      cat.name = c.name || 'cat';
+      cat.userData.cat = c;
+      cat.position.set(...c.at);
+      cat.rotation.y = c.yaw;
+      cat.scale.setScalar(c.scale || 1);
+      g.add(cat);
+      const fur = mat(c.fur, { roughness: 0.85 });
+      const pts = c.points != null ? mat(c.points, { roughness: 0.85 }) : fur;
+      add(cat, new THREE.SphereGeometry(0.1, 16, 12), fur, 0, 0.12, 0).scale.set(0.95, 1.25, 1.1);
+      add(cat, new THREE.SphereGeometry(0.068, 16, 12), fur, 0, 0.29, 0.04);
+      if (c.points != null) {
+        add(cat, new THREE.SphereGeometry(0.046, 14, 10), pts, 0, 0.278, 0.075).scale.set(1, 0.85, 0.6); // the mask
+        for (const side of [-1, 1]) add(cat, new THREE.SphereGeometry(0.022, 10, 8), pts, side * 0.04, 0.015, 0.08); // paws
+      }
+      for (const side of [-1, 1]) {
+        const ear = add(cat, new THREE.ConeGeometry(0.025, 0.06, 8), pts, side * 0.04, 0.36, 0.035);
+        ear.rotation.z = -side * 0.25;
+        add(cat, new THREE.SphereGeometry(0.011, 8, 6), glow(...c.eyes), side * 0.025, 0.3, 0.1);
+      }
+      const curve = new THREE.CatmullRomCurve3([[0, 0.04, -0.08], [0.02, 0.03, -0.2], [0.08, 0.12, -0.24], [0.1, 0.24, -0.2], [0.06, 0.3, -0.14]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+      t.tails.push(add(cat, new THREE.TubeGeometry(curve, 16, 0.016, 6, false), pts));
+      t.cats.push(cat);
     }
-    const tail = new THREE.CatmullRomCurve3([[0, 0.04, -0.08], [0.02, 0.03, -0.2], [0.08, 0.12, -0.24], [0.1, 0.24, -0.2], [0.06, 0.3, -0.14]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    t.tail = add(cat, new THREE.TubeGeometry(tail, 16, 0.016, 6, false), fur);
 
     // Día de Muertos: marigolds in a clay pot, pan de muerto, a sugar skull and a string of papel picado over the table
     const muertos = t.muertos = new THREE.Group();
@@ -333,7 +377,7 @@ class Witch {
 
   // the cards on a table put away
   hideSpread(t) {
-    if (!t) return;
+    if (!t || t.pocket) return;
     t.spread.forEach((m) => { m.visible = false; });
     t.oracleCard.visible = false;
   }
@@ -342,7 +386,17 @@ class Witch {
   // the page: the reading's panel, the grimoire, the errand's line under the place name
   // ---------------------------------------------------------------------------------------------------------------
   buildDom() {
-    document.querySelectorAll('.witch-panel, .witch-grimoire, .witch-quest').forEach((el) => el.remove());
+    document.querySelectorAll('.witch-panel, .witch-grimoire, .witch-quest, #btn-pocket').forEach((el) => el.remove());
+    // the top bar's cards button: pull cards anywhere (K)
+    const sound = document.getElementById('btn-sound');
+    if (sound) {
+      const b = this.pocketButton = document.createElement('button');
+      b.id = 'btn-pocket'; b.type = 'button'; b.className = 'tool-btn icon-only';
+      b.title = 'Pull cards, anywhere [K]'; b.setAttribute('aria-label', 'Pull cards');
+      b.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5" width="10" height="15" rx="1.5" transform="rotate(-10 9 12.5)"/><rect x="10" y="4" width="10" height="15" rx="1.5" transform="rotate(8 15 11.5)"/><path d="M15 9.5l.8 1.7 1.8.2-1.3 1.2.4 1.8-1.7-.9-1.6.9.3-1.8-1.3-1.2 1.8-.2z" fill="currentColor" stroke="none"/></svg>';
+      b.addEventListener('click', () => this.pullCards());
+      sound.before(b);
+    }
     document.documentElement.style.setProperty('--witch-back', `url(${cardBackURL()})`);
     this.panel = document.createElement('div');
     this.panel.className = 'witch-panel';
@@ -536,6 +590,17 @@ class Witch {
     return this.reading?.table === t ? 'Look at your reading' : 'Have your cards read';
   }
 
+  // K, or the top bar's cards button: a reading anywhere in town, from your pocket deck (by a witch's table, hers)
+  pullCards() {
+    if (this.dealing) return false;
+    if (this.grimoireOpen) this.closeGrimoire();
+    if (this.panelOpen) { this.closePanel(); return true; }
+    const t = this.cm.activeMode === 'person' ? this.tableNear() : null;
+    if (t) return this.pressF();
+    this.read(this.pocket);
+    return true;
+  }
+
   // F: a reading, or the reading put away. True when it was hers to handle.
   pressF() {
     if (this.grimoireOpen) { this.closeGrimoire(); return true; }
@@ -551,7 +616,7 @@ class Witch {
 
   read(t = this.tableNear() || this.tables[0]) {
     if (this.dealing) return;
-    if (this.newMoon) { this.notice('“Gone gathering. Back when there’s a moon.” — W.', 4.5); return; }
+    if (this.newMoon && !t.pocket) { this.notice('“Gone gathering. Back when there’s a moon.” — W.', 4.5); return; }
     if (this.wantedStars() >= 3) { this.notice('“The cards don’t like sirens. Come back when it’s quiet.”', 4); this.sound('hiss'); return; }
     const again = this.state.quest && !this.state.quest.done;
     this.notice(again ? '“Another reading? The cards sigh… but fine.”' : `“${pick(t.site.shuffles)}”`, 2.2);
@@ -604,6 +669,7 @@ class Witch {
     if (tower) lines.push('The Tower. Listen… the tower heard.');
     if (loteria) lines.push(muertos ? '¡Lotería! My abuela’s deck — on Día de Muertos she visits, and she brings her cards.'
       : site.id === 'kerrytown' ? '¡Lotería! Our abuela’s deck. My sister thinks she has it. She has half.'
+        : site.id === 'pocket' ? '¡Lotería! One of the abuela’s cards got in with yours. The witches will want to hear about that.'
         : '¡Lotería! Ay, that’s my abuela’s deck. It gets in with the others. It never slips out by accident.');
     if (!lines.length) lines.push(`${future.name} in your future. ${ORACLE_BY_ID.get(oracle).name} says go.`);
     this.reading.said = lines.join(' ');
@@ -623,8 +689,7 @@ class Witch {
     log(`[witch] reading ${this.state.readings} ${site.where}: ${cards.map((c) => `${TAROT_BY_ID.get(c.id).name}${c.rev ? ' (rev)' : ''}`).join(', ')}; oracle ${oracle}${loteria ? `; lotería ${loteria}` : ''}`);
 
     // on the table: the cards laid, the oracle's under them
-    t.spread.forEach((m, i) => { m.visible = i < 3; });
-    t.oracleCard.visible = true;
+    if (!t.pocket) { t.spread.forEach((m, i) => { m.visible = i < 3; }); t.oracleCard.visible = true; }
     if (death && midnight) { this.gutter = 6; this.gutterTable = t; }
     if (tower) this.ringTower();
     this.openPanel();
@@ -728,7 +793,7 @@ class Witch {
     if (haveL.size) section('La Lotería de la abuela', LOTERIA, 'loteria', (c) => haveL.has(c.id));
     const foot = document.createElement('p');
     foot.className = 'witch-foot';
-    foot.textContent = st.readings ? `${st.readings} reading${st.readings === 1 ? '' : 's'}. Cards join the grimoire when their reading comes true.` : 'Empty. Find a witch: on the Diag, or at the Kerrytown Farmers Market.';
+    foot.textContent = st.readings ? `${st.readings} reading${st.readings === 1 ? '' : 's'}. Cards join the grimoire when their reading comes true.` : 'Empty. Find a witch (the Diag, Kerrytown, the Georgetown Country Club), or press K to pull cards anywhere.';
     book.append(foot);
     g.append(book);
   }
@@ -739,7 +804,7 @@ class Witch {
     if (!hist.length) {
       const p = document.createElement('p');
       p.className = 'witch-foot';
-      p.textContent = 'No readings yet. Find a witch (on the Diag by the block M, or at the Kerrytown Farmers Market) and press F.';
+      p.textContent = 'No readings yet. Find a witch (on the Diag by the block M, at the Kerrytown Farmers Market, or by the Georgetown Country Club’s first tee) and press F, or press K to pull cards anywhere.';
       book.append(p);
       return;
     }
@@ -863,7 +928,8 @@ class Witch {
     this.moonPhase = this.eggs.has('full') ? 0.5 : this.eggs.has('new') ? 0 : moonAge();
     this.newMoon = this.moonPhase < 0.025 || this.moonPhase > 0.975;
     for (const t of this.tables) {
-      t.her.visible = t.cat.visible = !this.newMoon;
+      t.her.visible = !this.newMoon;
+      for (const c of t.cats) c.visible = !this.newMoon;
       t.note.visible = this.newMoon;
       t.muertos.visible = isMuertos(this.eggs) && !this.newMoon;
     }
@@ -880,6 +946,10 @@ class Witch {
       const near = distTo(p, t.site.table) < 500;
       t.group.visible = near;
       if (near) this.animate(t, dt, foot);
+      if (t.site.greet && cm.activeMode === 'person' && !this.newMoon) {
+        const d = distTo(foot, t.site.table);
+        if (d < 8 && !t.greeted) { t.greeted = true; this.notice(t.site.greet, 5); } else if (d > 40) t.greeted = false;
+      }
     }
 
     // the block M: step on it and she calls out
@@ -897,9 +967,10 @@ class Witch {
     }
 
     // walked off from the table: the reading put away
-    const at = this.reading?.table.site.table;
-    if (this.panelOpen && (cm.activeMode !== 'person' || !at || distTo(foot, at) > LEAVE)) this.closePanel();
-    if (this.reading && !this.panelOpen && distTo(foot, at) > 30) { this.hideSpread(this.reading.table); this.reading = null; }
+    // (a pocket reading has no table to walk away from: it stays until it's closed, or the next)
+    const rt = this.reading?.table, at = rt?.site.table;
+    if (this.panelOpen && !rt?.pocket && (cm.activeMode !== 'person' || !at || distTo(foot, at) > LEAVE)) this.closePanel();
+    if (this.reading && !rt.pocket && !this.panelOpen && distTo(foot, at) > 30) { this.hideSpread(rt); this.reading = null; }
 
     // the errand: four times a second
     if ((this.tick -= dt) <= 0) {
@@ -933,7 +1004,7 @@ class Witch {
     const local = t.group.worldToLocal(new THREE.Vector3(foot.x, t.group.position.y + 1.5, foot.z));
     const want = Math.max(-0.7, Math.min(0.7, Math.atan2(local.x, local.z + 0.88)));
     t.head.rotation.y += (want - t.head.rotation.y) * Math.min(1, dt * 3);
-    t.tail.rotation.y = Math.sin(time * 1.1) * 0.25;
+    t.tails.forEach((tail, i) => { tail.rotation.y = Math.sin(time * 1.1 + i * 1.7) * 0.25; });
     if (t.muertos.visible) for (const { flag, seed } of t.picado) flag.rotation.x = Math.sin(time * 2 + seed) * 0.25;
     // (the candles, her head and the cat's tail moved: see place())
     t.group.updateMatrixWorld(true);
@@ -996,9 +1067,11 @@ class Witch {
       else if (e.code === 'KeyG') { take(); this.openGrimoire('cards'); }
       else if (e.code === 'KeyP') { take(); this.openGrimoire('past'); }
       else if (e.code === 'KeyY' && this.reading?.vibe) { take(); this.takeVibe(); }
-      else if (e.code === 'Escape' || e.code === 'KeyF' || e.code === 'Enter') { take(); this.closePanel(); }
+      else if (e.code === 'Escape' || e.code === 'KeyF' || e.code === 'Enter' || e.code === 'KeyK') { take(); this.closePanel(); }
       return;
     }
+    // K pulls cards anywhere, on foot or at the wheel
+    if (e.code === 'KeyK') { take(); this.pullCards(); return; }
     // on foot, G opens the grimoire once there's something in it (in a car G is the tow's)
     const cm = this.cm, has = this.state.tarot.length || this.state.oracle.length || this.state.loteria.length;
     if (e.code === 'KeyG' && cm.activeMode === 'person' && (has || this.near())) { take(); this.openGrimoire(); }
@@ -1015,8 +1088,8 @@ class Witch {
     for (const t of this.tables) { t.group.removeFromParent(); t.group.traverse((o) => { o.geometry?.dispose(); }); }
     this.fairy.removeFromParent();
     this.fairy.traverse((o) => { o.geometry?.dispose(); });
-    this.panel.remove(); this.grimoire.remove(); this.questEl.remove();
+    this.panel.remove(); this.grimoire.remove(); this.questEl.remove(); this.pocketButton?.remove();
   }
 }
 
-export { Witch, TABLE as WITCH_TABLE, SITES as WITCH_SITES };
+export { Witch, TABLE as WITCH_TABLE, SITES as WITCH_SITES, POCKET as WITCH_POCKET };
