@@ -81,7 +81,7 @@
     })();
   </script>
   <script type="module" src="./js/main.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=20261031-titlebar" />
+  <link rel="stylesheet" href="./css/style.css?v=20261215-build12" />
 </head>
 <body>
   <!-- Icon sprite (24 × 24 stroke icons, drawn in currentColor) -->
@@ -258,6 +258,24 @@
     <button id="tp-briarwood" class="pop-item tp-btn" data-teleport="briarwood" type="button"><span class="pop-name">Briarwood Mall</span><span class="pop-sub">Eisenhower Pkwy · South side</span></button>
     <button id="tp-arborhills" class="pop-item tp-btn" data-teleport="arborhills" type="button"><span class="pop-name">Arbor Hills</span><span class="pop-sub">Washtenaw Ave · East side</span></button>
     <button id="tp-airport" class="pop-item tp-btn" data-teleport="airport" type="button"><span class="pop-name">Ann Arbor Airport</span><span class="pop-sub">S State St · Helicopters</span></button>
+  </div>
+
+  <!-- Build Mode (build-mode.js): the crosshair, the tools (mouse wheel) and the materials, shown while it's on -->
+  <div id="build-hud" class="build-hud" aria-hidden="true">
+    <div class="build-crosshair"></div>
+    <div class="build-hitmark"></div>
+    <div class="build-target"><span class="build-target-name"></span><span class="build-target-track"><i></i></span></div>
+    <div class="build-prompt"><kbd>F</kbd> Open</div>
+    <div class="build-bar panel">
+      <div class="build-tools">
+        <span class="build-tool active" data-tool="gun">Gun</span>
+        <span class="build-tool" data-tool="pickaxe">Pickaxe</span>
+        <span class="build-tool" data-tool="build">Build</span>
+      </div>
+      <div class="build-gun"><kbd>[</kbd><span class="build-swatch" data-gun-swatch></span><span data-gun-name>Marker</span><kbd>]</kbd><span class="build-pips"><i class="build-gun-pip" data-gun-pip="marker"></i><i class="build-gun-pip" data-gun-pip="rapid"></i><i class="build-gun-pip" data-gun-pip="scatter"></i></span></div>
+      <div class="build-piece dim"><kbd>Z</kbd><span data-piece-name>Wall</span><span data-piece-mat>Wood</span><span data-piece-cost>10</span></div>
+      <div class="build-mats"><span>Wood <b data-count="wood">0</b></span><span>Brick <b data-count="brick">0</b></span><span>Metal <b data-count="metal">0</b></span></div>
+    </div>
   </div>
 
   <!-- Bottom-Left: Live GPS Radar Minimap -->
