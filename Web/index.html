@@ -81,7 +81,7 @@
     })();
   </script>
   <script type="module" src="./js/main.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=20261031-titlebar" />
+  <link rel="stylesheet" href="./css/style.css?v=20261216-fetch-modal" />
 </head>
 <body>
   <!-- Icon sprite (24 × 24 stroke icons, drawn in currentColor) -->
@@ -463,6 +463,30 @@
       <span id="fullmap-counts" class="legend-counts"></span>
     </div>
   </section>
+
+  <dialog id="fetch-modal" class="fetch-modal" aria-labelledby="fetch-title" aria-describedby="fetch-help">
+    <div class="fetch-card panel">
+      <header class="fetch-header">
+        <div>
+          <p class="fetch-eyebrow">A game for your dog</p>
+          <h2 id="fetch-title">Choose a toy</h2>
+        </div>
+        <button id="fetch-close" class="tool-btn icon-only" type="button" aria-label="Cancel fetch" title="Cancel · Esc">×</button>
+      </header>
+      <div id="fetch-toys" class="fetch-toys" role="group" aria-label="Fetch toys">
+        <button class="fetch-toy selected" type="button" data-toy="tennis" aria-pressed="true"><span class="fetch-toy-icon" aria-hidden="true">🎾</span><span>Tennis ball</span></button>
+        <button class="fetch-toy" type="button" data-toy="stick" aria-pressed="false"><span class="fetch-toy-icon" aria-hidden="true">🪵</span><span>Stick</span></button>
+        <button class="fetch-toy" type="button" data-toy="bone" aria-pressed="false"><span class="fetch-toy-icon" aria-hidden="true">🦴</span><span>Bone</span></button>
+        <button class="fetch-toy" type="button" data-toy="frisbee" aria-pressed="false"><span class="fetch-toy-icon fetch-frisbee" aria-hidden="true"><b>M</b></span><span>Frisbee</span></button>
+      </div>
+      <p id="fetch-help" class="fetch-help">Choose a toy, then throw it for your dog.</p>
+      <footer class="fetch-footer">
+        <span class="fetch-controls"><span class="fetch-key-help"><kbd>Arrows</kbd> Choose · <kbd>Enter</kbd> Throw · <kbd>Esc</kbd> Cancel</span><span class="fetch-pad-help"><kbd>D-pad</kbd> Choose · <kbd>B</kbd> Cancel · <kbd>X</kbd> Throw</span></span>
+        <button id="fetch-throw" class="fetch-throw" type="button">Throw <span aria-hidden="true">↗</span></button>
+      </footer>
+    </div>
+  </dialog>
+  <button id="fetch-prompt" class="fetch-prompt" type="button" hidden aria-label="Play fetch with the dog">Tap to play fetch</button>
 
 </body>
 </html>
