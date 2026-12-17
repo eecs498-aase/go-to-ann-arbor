@@ -1158,6 +1158,93 @@ body[data-mode='helicopter'] .gauge-alt {
   pointer-events: none;
 }
 
+/* Dog fetch toy picker: the same dark glass panels and maize focus used throughout the HUD. */
+.fetch-modal:not([open]) { display: none !important; }
+.fetch-modal[open] {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: min(440px, calc(100vw - 36px));
+  max-width: none;
+  max-height: calc(100vh - 36px);
+  margin: auto;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+.fetch-modal::backdrop {
+  background: rgba(4, 7, 10, 0.58);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.fetch-card {
+  width: min(440px, 100%);
+  padding: 22px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-panel);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+.fetch-header, .fetch-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.fetch-header { margin-bottom: 18px; }
+.fetch-eyebrow { color: var(--taxi); font-size: 10px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+.fetch-header h2 { margin-top: 3px; color: var(--text); font-size: 22px; line-height: 1.2; }
+#fetch-close { width: 36px; height: 36px; border-radius: 10px; color: var(--text-2); font-size: 26px; }
+#fetch-close:hover { background: var(--hover); color: var(--text); }
+.fetch-toys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fetch-toy {
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--glass-border);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, .035);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 650;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+.fetch-toy:hover, .fetch-toy.selected { border-color: var(--taxi); background: rgba(255, 203, 5, .11); color: var(--text); }
+.fetch-toy.selected { box-shadow: inset 0 0 0 1px rgba(255, 203, 5, .34); }
+.fetch-toy-icon { height: 46px; display: grid; place-items: center; font-size: 36px; line-height: 1; }
+.fetch-frisbee { width: 46px; height: 28px; margin: 9px 0; border: 3px solid #ffcb05; border-radius: 50%; background: #082b55; color: #ffcb05; transform: rotate(-12deg); }
+.fetch-frisbee b { font-family: Georgia, serif; font-size: 15px; font-weight: 900; }
+.fetch-help { margin: 15px 0 18px; color: var(--text-3); font-size: 12px; }
+.fetch-controls { color: var(--text-3); font-size: 11px; }
+.fetch-controls kbd { margin-right: 3px; }
+.fetch-pad-help { display: none; }
+body[data-input='controller'] .fetch-key-help { display: none; }
+body[data-input='controller'] .fetch-pad-help { display: inline; }
+.fetch-throw { min-width: 112px; min-height: 42px; padding: 0 16px; border-radius: 10px; background: var(--taxi); color: var(--taxi-ink); font-weight: 750; }
+.fetch-throw:hover { filter: brightness(1.08); }
+.fetch-throw span { margin-left: 5px; font-size: 16px; }
+.fetch-prompt {
+  position: fixed;
+  z-index: 70;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 93px);
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 11px;
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.fetch-prompt[hidden] { display: none; }
+@media (max-width: 420px) {
+  .fetch-card { padding: 17px; }
+  .fetch-toy { min-height: 98px; }
+  .fetch-pad-help { display: none; }
+}
+
 .fullmap-canvas-wrap {
   position: absolute;
   inset: 0;

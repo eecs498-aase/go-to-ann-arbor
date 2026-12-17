@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { groundHeight, waterLevel } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
+import { createDogToy } from './dog-toys.js';
 
 const ROAM_RADIUS = 5;
 const ROAM_SPEED = 1.05;
@@ -9,6 +10,7 @@ const PET_DURATION = 2;
 const FOLLOW_BACK = 1;
 const FOLLOW_SIDE = 0.6;
 const LEASH_SEGMENTS = 5;
+const FETCH_DISTANCE = 2;
 
 function isDryGround(x, z) {
   const water = waterLevel(x, z);
@@ -224,6 +226,7 @@ export function buildDog(group) {
   let petHeading = null;
   let leashed = false;
   let lastFollowPosition = null;
+  let fetch = null;
   const collarWorld = new THREE.Vector3();
   const leashStart = new THREE.Vector3();
   const leashEnd = new THREE.Vector3();
@@ -285,6 +288,155 @@ export function buildDog(group) {
     pauseFor = 0.5;
   }
 
+  function clearFetch(restore = true) {
+    if (!fetch) return;
+    const wasLeashed = fetch.wasLeashed;
+    fetch.toy?.traverse((part) => part.geometry?.dispose?.());
+    fetch.toy?.removeFromParent();
+    fetch = null;
+    if (restore) {
+      leashed = wasLeashed;
+      lastFollowPosition = null;
+      leash.visible = false;
+      leashGeometry.setDrawRange(0, 0);
+      if (!leashed) {
+        roamCenter = { x: dog.position.x, z: dog.position.z };
+        roamTarget = null;
+        pauseFor = 0.8;
+      }
+    }
+  }
+
+  function dryReachableLine(from, to, collisionManager) {
+    const distance = Math.hypot(to.x - from.x, to.z - from.z);
+    const steps = Math.max(2, Math.ceil(distance / 0.55));
+    const probeBody = { type: 'person', heading: 0, speed: 0 };
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = from.x + (to.x - from.x) * t;
+      const z = from.z + (to.z - from.z) * t;
+      const ground = groundHeight(x, z);
+      if (!isDryGround(x, z) || collisionManager?.solidAt?.(x, ground + 0.55, z)) return false;
+      if (collisionManager?.resolveHorizontalCollision) {
+        const probe = { x, y: ground, z };
+        collisionManager.resolveHorizontalCollision(probe, 0.24, null, probeBody);
+        if (Math.hypot(probe.x - x, probe.z - z) > 0.3) return false;
+      }
+    }
+    return true;
+  }
+
+  function landingFor(position, heading, collisionManager) {
+    const dirs = [0, -0.2, 0.2, -0.38, 0.38];
+    const distances = [8.5, 7.5, 9.5, 6.5];
+    for (const distance of distances) for (const angle of dirs) {
+      const h = heading + angle;
+      const target = { x: position.x + Math.sin(h) * distance, z: position.z + Math.cos(h) * distance };
+      if (!isDryGround(target.x, target.z) || !dryReachableLine(position, target, collisionManager)
+        || !dryReachableLine({ x: dog.position.x, z: dog.position.z }, target, collisionManager)) continue;
+      return { ...target, distance };
+    }
+    return null;
+  }
+
+  function moveToward(target, dt, collisionManager, maxSpeed) {
+    const dx = target.x - dog.position.x;
+    const dz = target.z - dog.position.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance <= 0.18 || distance < 0.001) return { distance, speed: 0, moved: 0 };
+    const speed = Math.min(maxSpeed, Math.max(1.8, distance * 2.2));
+    const step = Math.min(distance, speed * dt);
+    const candidate = { x: dog.position.x + dx / distance * step, y: dog.position.y, z: dog.position.z + dz / distance * step };
+    collisionBody.heading = Math.atan2(dx, dz);
+    collisionBody.speed = speed;
+    collisionManager?.resolveHorizontalCollision?.(candidate, 0.24, null, collisionBody);
+    if (!isDryGround(candidate.x, candidate.z)) return { distance, speed: 0, moved: 0 };
+    const moved = Math.hypot(candidate.x - dog.position.x, candidate.z - dog.position.z);
+    const movedX = candidate.x - dog.position.x;
+    const movedZ = candidate.z - dog.position.z;
+    dog.position.x = candidate.x;
+    dog.position.z = candidate.z;
+    if (moved > 0.001) {
+      const desiredHeading = Math.atan2(movedX, movedZ);
+      const turn = Math.atan2(Math.sin(desiredHeading - dog.rotation.y), Math.cos(desiredHeading - dog.rotation.y));
+      dog.rotation.y += turn * Math.min(1, dt * 8);
+    }
+    return { distance, speed, moved };
+  }
+
+  function updateFetch(dt, collisionManager, player) {
+    if (!fetch) return null;
+    if (collisionManager?.activeMode !== 'person') { clearFetch(); return null; }
+    fetch.elapsed += dt;
+    let speed = 0;
+    if (fetch.state === 'throwing') {
+      const t = Math.min(1, fetch.elapsed / fetch.flightTime);
+      const x = fetch.start.x + (fetch.landing.x - fetch.start.x) * t;
+      const z = fetch.start.z + (fetch.landing.z - fetch.start.z) * t;
+      const floor = fetch.startY + (fetch.landingY - fetch.startY) * t;
+      fetch.toy.position.set(x, floor + Math.sin(Math.PI * t) * 2.15, z);
+      fetch.toy.rotation.y += dt * (fetch.type === 'frisbee' ? 15 : 5);
+      if (fetch.type === 'frisbee') fetch.toy.rotation.z += dt * 3.5;
+      fetch.toy.updateMatrixWorld(true);
+      if (t >= 1) {
+        fetch.state = 'chasing';
+        fetch.elapsed = 0;
+        fetch.toy.position.set(fetch.landing.x, fetch.landingY, fetch.landing.z);
+      }
+    } else if (fetch.state === 'chasing') {
+      const move = moveToward(fetch.landing, dt, collisionManager, 3.15);
+      speed = move.speed;
+      const floor = groundHeight(fetch.landing.x, fetch.landing.z) + 0.16;
+      if (fetch.type === 'tennis') {
+        fetch.toy.position.y = floor + Math.abs(Math.sin(fetch.elapsed * 11)) * 0.24 * Math.exp(-fetch.elapsed * 1.35);
+      } else {
+        fetch.toy.position.y = floor;
+        fetch.toy.rotation.y += dt * (fetch.type === 'frisbee' ? 12 : 5);
+        if (fetch.type === 'stick' || fetch.type === 'bone') fetch.toy.rotation.z += dt * 2.1;
+      }
+      fetch.toy.updateMatrixWorld(true);
+      fetch.blockedFor = move.moved < 0.006 ? fetch.blockedFor + dt : 0;
+      if (Math.hypot(fetch.landing.x - dog.position.x, fetch.landing.z - dog.position.z) < 0.58) {
+        fetch.state = 'retrieving';
+        fetch.elapsed = 0;
+      } else if (fetch.blockedFor > 2.5 || fetch.elapsed > 25) clearFetch();
+    } else if (fetch.state === 'retrieving') {
+      if (fetch.elapsed > 0.22) {
+        fetch.state = 'returning';
+        fetch.elapsed = 0;
+      }
+      group.updateMatrixWorld(true);
+      dog.updateMatrixWorld(true);
+      const mouth = dog.localToWorld(new THREE.Vector3(0, 0.98, 1.04));
+      group.worldToLocal(mouth);
+      fetch.toy.position.copy(mouth);
+      fetch.toy.rotation.set(0, dog.rotation.y, 0);
+      fetch.toy.updateMatrixWorld(true);
+    } else if (fetch.state === 'returning') {
+      const move = moveToward(player.position, dt, collisionManager, 2.8);
+      speed = move.speed;
+      fetch.blockedFor = move.moved < 0.006 ? fetch.blockedFor + dt : 0;
+      group.updateMatrixWorld(true);
+      dog.updateMatrixWorld(true);
+      const mouth = dog.localToWorld(new THREE.Vector3(0, 0.98, 1.04));
+      group.worldToLocal(mouth);
+      fetch.toy.position.copy(mouth);
+      fetch.toy.rotation.set(0, dog.rotation.y, 0);
+      fetch.toy.updateMatrixWorld(true);
+      if (Math.hypot(player.position.x - dog.position.x, player.position.z - dog.position.z) < 0.95) {
+        fetch.state = 'completing';
+        fetch.elapsed = 0;
+        fetch.toy.visible = false;
+        petHeartsFor = 2.4;
+        for (const heart of petHearts) heart.visible = true;
+      } else if (fetch.blockedFor > 3 || fetch.elapsed > 40) clearFetch();
+    } else if (fetch.state === 'completing') {
+      petHeartsFor = Math.max(petHeartsFor, 0.1);
+      if (fetch.elapsed > 1.6) clearFetch();
+    }
+    return { speed, active: fetch !== null, state: fetch?.state };
+  }
+
   return {
     // Set the center of the dog's designated roaming area at its spawn point.
     placeAt(x, z, heading) {
@@ -297,13 +449,43 @@ export function buildDog(group) {
     },
     // Petting is only offered on foot while the player is within two metres of the dog.
     canPet(playerPosition, activeMode) {
-      return activeMode === 'person' && petFor <= 0 && Number.isFinite(playerPosition?.x) && Number.isFinite(playerPosition?.z)
+      return activeMode === 'person' && !fetch && petFor <= 0 && Number.isFinite(playerPosition?.x) && Number.isFinite(playerPosition?.z)
         && Math.hypot(playerPosition.x - dog.position.x, playerPosition.z - dog.position.z) <= PET_DISTANCE;
     },
     canLeash(playerPosition, activeMode) {
-      return activeMode === 'person' && !leashed && Number.isFinite(playerPosition?.x) && Number.isFinite(playerPosition?.z)
+      return activeMode === 'person' && !fetch && !leashed && Number.isFinite(playerPosition?.x) && Number.isFinite(playerPosition?.z)
         && Math.hypot(playerPosition.x - dog.position.x, playerPosition.z - dog.position.z) <= PET_DISTANCE;
     },
+    canPlayFetch(playerPosition, activeMode) {
+      return activeMode === 'person' && !fetch && petFor <= 0 && Number.isFinite(playerPosition?.x) && Number.isFinite(playerPosition?.z)
+        && Math.hypot(playerPosition.x - dog.position.x, playerPosition.z - dog.position.z) <= FETCH_DISTANCE;
+    },
+    get fetchState() { return fetch?.state || null; },
+    startFetch(playerPosition, activeMode) {
+      if (!this.canPlayFetch(playerPosition, activeMode)) return false;
+      fetch = { state: 'waiting', elapsed: 0, wasLeashed: leashed, toy: null, type: null };
+      leashed = false;
+      lastFollowPosition = null;
+      roamTarget = null;
+      leash.visible = false;
+      leashGeometry.setDrawRange(0, 0);
+      return true;
+    },
+    throwFetchToy(type, playerPosition, heading, collisionManager) {
+      if (fetch?.state !== 'waiting') return false;
+      const landing = landingFor(playerPosition, Number.isFinite(heading) ? heading : 0, collisionManager);
+      if (!landing) return false;
+      const toy = createDogToy(type);
+      group.add(toy);
+      const start = { x: playerPosition.x, z: playerPosition.z };
+      const startY = groundHeight(start.x, start.z) + 1.1;
+      const landingY = groundHeight(landing.x, landing.z) + 0.16;
+      toy.position.set(start.x, startY, start.z);
+      toy.updateMatrixWorld(true);
+      Object.assign(fetch, { state: 'throwing', elapsed: 0, type, landing, start, startY, landingY, toy, flightTime: 1.05, blockedFor: 0 });
+      return true;
+    },
+    cancelFetch() { if (!fetch) return false; clearFetch(); return true; },
     get isLeashed() { return leashed; },
     // Leashing suspends roaming; releasing starts a fresh roaming area at the dog's current position.
     setLeashed(value) {
@@ -335,6 +517,8 @@ export function buildDog(group) {
     // Roam around the current home area or follow the on-foot player, using the same static collision resolver.
     update(dt, collisionManager = null, follow = null) {
       let speed = 0;
+      const fetchMotion = updateFetch(dt, collisionManager, collisionManager?.entities?.person || { position: { x: dog.position.x, z: dog.position.z } });
+      const fetching = Boolean(fetch);
       const petting = petFor > 0;
       if (petting) {
         petFor = Math.max(0, petFor - dt);
@@ -352,7 +536,7 @@ export function buildDog(group) {
         : 0;
       if (leashed && follow?.position) lastFollowPosition = { x: follow.position.x, z: follow.position.z };
 
-      if (!petting && leashed && follow?.position) {
+      if (!fetching && !petting && leashed && follow?.position) {
         const h = Number.isFinite(follow.heading) ? follow.heading : 0;
         const sin = Math.sin(h), cos = Math.cos(h);
         const targetX = follow.position.x - sin * FOLLOW_BACK + cos * FOLLOW_SIDE;
@@ -387,7 +571,7 @@ export function buildDog(group) {
             }
           }
         }
-      } else if (!petting && !leashed && roamTarget) {
+      } else if (!fetching && !petting && !leashed && roamTarget) {
         const dx = roamTarget.x - dog.position.x;
         const dz = roamTarget.z - dog.position.z;
         const distance = Math.hypot(dx, dz);
@@ -425,12 +609,14 @@ export function buildDog(group) {
         }
       }
 
+      if (fetchMotion?.active) speed = Math.max(speed, fetchMotion.speed || 0);
       const active = speed > 0.3 ? 1 : 0;
       walkBlend += (active - walkBlend) * Math.min(1, dt * 9);
-      walkPhase += dt * (7 + Math.min(5, speed * 0.8)) * (0.15 + walkBlend * 0.85);
-      tailPhase += dt * (petting ? 12 : (leashed || roamTarget) ? 2.5 : 1.4);
+      walkPhase += dt * (7 + Math.min(7, speed * 1.05)) * (0.15 + walkBlend * 0.85);
+      const fetchHappy = fetch?.state === 'completing';
+      tailPhase += dt * (petting || fetchHappy ? 12 : fetchMotion?.active ? 5 : (leashed || roamTarget) ? 2.5 : 1.4);
       for (const leg of legs) leg.mesh.rotation.x = Math.sin(walkPhase + leg.phase) * 0.34 * walkBlend;
-      tail.rotation.z = tailBase + Math.sin(tailPhase) * (petting ? 0.48 : 0.12 * (roamTarget ? 1 : 0.35));
+      tail.rotation.z = tailBase + Math.sin(tailPhase) * (petting || fetchHappy ? 0.48 : fetchMotion?.active ? 0.3 : 0.12 * (roamTarget ? 1 : 0.35));
       if (petting && petHeading != null) {
         const turn = Math.atan2(Math.sin(petHeading - dog.rotation.y), Math.cos(petHeading - dog.rotation.y));
         dog.rotation.y += turn * Math.min(1, dt * 8);

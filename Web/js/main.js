@@ -842,7 +842,7 @@ async function initApp() {
   // (none on the Xbox, where they're never shown: an empty part, so their models and shaders aren't made there at all)
   const animalsPart = live.keep('animals', () => cityPart((g) => (XBOX ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/deer.js'] });
   // A dog that roams a small grounded area around its spawn (dog.js).
-  const dogPart = live.keep('dog', () => cityPart((g) => buildDog(g)), { inputs: [heights], from: ['js/dog.js'] });
+  const dogPart = live.keep('dog', () => cityPart((g) => buildDog(g)), { inputs: [heights], from: ['js/dog.js', 'js/dog-toys.js'] });
   // the rooms behind the shopfronts' glass, near the player: furniture and people (shop-interiors.js)
   const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
   const parts = [rigsPart, specialsPart, shopRoomsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, dogPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
@@ -1691,6 +1691,7 @@ async function initApp() {
   // On foot, what F would do now (what's in reach, looked for each quarter second below): '' with nothing near hides it
   let getInWords = '';
   let dogLeashWordsShown = '';
+  let fetchReadyShown = false;
   // what G does to what's towed ('' nothing), and whether the motorboat is over an empty trailer (watchBoat)
   let towWords = '', boatLoad = false;
   // the tee a round starts from with F, or -1: not while a car, bike or boat is in reach to get into (a car left by the
@@ -1711,6 +1712,11 @@ async function initApp() {
   function canPetDog(p = controllerManager.entities.person) {
     return !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus && !golf.active && !fishing.active
       && dogPart.made.canPet(p.position, controllerManager.activeMode);
+  }
+  let championFlying = false;
+  function canFetchDog(p = controllerManager.entities.person) {
+    return !fetchDialogOpen && !mapSystem.isFullMapOpen && !championFlying && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus && !golf.active && !fishing.active
+      && dogPart.made.canPlayFetch(p.position, controllerManager.activeMode);
   }
   function canLeashDog(p = controllerManager.entities.person) {
     return controllerManager.activeMode === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus
@@ -1735,6 +1741,7 @@ async function initApp() {
     if (golf.active) return 'Stop golfing';
     if (fishing.active) return 'Stop fishing';
     if (p.swing) return 'Jump off';
+    if (dogPart.made.fetchState) return '';
     if (dogPart.made.isPetting) return '';
     if (canPetDog(p)) return 'Pet dog';
     if (!p.sitting && teeToPlay(p) >= 0) return 'Play golf';
@@ -1747,6 +1754,120 @@ async function initApp() {
     if (c.swing) return 'Swing';
     if (c.rack || c.mode === 'cyclist') return 'Ride';
     return 'Get in';
+  }
+
+  let fetchDialogOpen = false;
+  let fetchSelectedIndex = 0;
+  let fetchLastPad = 0;
+  let fetchWorldPad = 0;
+  let fetchWorldPadLast = 0;
+  let fetchInteractHolding = false;
+  let fetchInteractFor = 0;
+  let fetchPriorKeysSuspended = false;
+  const fetchModal = document.getElementById('fetch-modal');
+  const fetchPrompt = document.getElementById('fetch-prompt');
+  const fetchTiles = [...(fetchModal?.querySelectorAll('[data-toy]') || [])];
+  const fetchHelp = document.getElementById('fetch-help');
+  const fetchSelect = (index) => {
+    if (!fetchTiles.length) return;
+    fetchSelectedIndex = (index + fetchTiles.length) % fetchTiles.length;
+    fetchTiles.forEach((tile, i) => {
+      const selected = i === fetchSelectedIndex;
+      tile.classList.toggle('selected', selected);
+      tile.setAttribute('aria-pressed', String(selected));
+    });
+  };
+  function restoreFetchControls() {
+    fetchDialogOpen = false;
+    controllerManager.resetInput();
+    controllerManager.keysSuspended = fetchPriorKeysSuspended;
+    try {
+      touchControls.setEnabled(true);
+    } finally {
+      try {
+        gamepadControls.setEnabled(true);
+      } finally {
+        gamepadControls.reset();
+        renderControlHints(controllerManager.activeMode);
+      }
+    }
+  }
+  function closeFetchDialog() {
+    if (fetchModal?.open) fetchModal.close();
+    else restoreFetchControls();
+  }
+  function openFetchDialog() {
+    const p = controllerManager.entities.person;
+    if (!fetchModal || fetchModal.open || !fetchHelp || !fetchTiles.length || !canFetchDog(p)) return false;
+    closePopovers();
+    fetchSelect(0);
+    fetchHelp.textContent = 'Choose a toy, then throw it for your dog.';
+    fetchPriorKeysSuspended = controllerManager.keysSuspended;
+    try {
+      fetchModal.showModal();
+      fetchDialogOpen = true;
+      controllerManager.resetInput();
+      controllerManager.keysSuspended = true;
+      touchControls.setEnabled(false);
+      gamepadControls.setEnabled(false);
+      fetchLastPad = fetchWorldPad;
+      fetchTiles[fetchSelectedIndex]?.focus({ preventScroll: true });
+      return true;
+    } catch (error) {
+      closeFetchDialog();
+      throw error;
+    }
+  }
+  function throwFetchToy() {
+    if (!fetchDialogOpen) return false;
+    const toy = fetchTiles[fetchSelectedIndex]?.dataset.toy || 'tennis';
+    const cm = controllerManager;
+    const p = cm.entities.person;
+    if (!dogPart.made.startFetch(p.position, cm.activeMode)) return false;
+    if (!dogPart.made.throwFetchToy(toy, p.position, p.heading, cm)) {
+      dogPart.made.cancelFetch();
+      fetchHelp.textContent = 'No clear place to throw in front of you. Cancel, turn, and try again.';
+      return false;
+    }
+    closeFetchDialog();
+    return true;
+  }
+  fetchTiles.forEach((tile, index) => tile.addEventListener('click', () => fetchSelect(index)));
+  document.getElementById('fetch-throw')?.addEventListener('click', throwFetchToy);
+  document.getElementById('fetch-close')?.addEventListener('click', closeFetchDialog);
+  fetchPrompt?.addEventListener('click', openFetchDialog);
+  fetchModal?.addEventListener('cancel', () => { fetchDialogOpen = false; });
+  fetchModal?.addEventListener('close', () => {
+    if (!fetchModal.open) restoreFetchControls();
+  });
+  fetchModal?.addEventListener('pointerdown', (event) => event.stopPropagation());
+  fetchModal?.addEventListener('click', (event) => event.stopPropagation());
+  window.addEventListener('keydown', (event) => {
+    if (fetchDialogOpen) {
+      if (event.code === 'Escape') return; // Let the native dialog cancel itself.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.code === 'ArrowRight' || event.code === 'ArrowDown') fetchSelect(fetchSelectedIndex + 1);
+      else if (event.code === 'ArrowLeft' || event.code === 'ArrowUp') fetchSelect(fetchSelectedIndex - 1);
+      else if (event.code === 'Enter') throwFetchToy();
+      return;
+    }
+    if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !isTypingInField(event) && event.code === 'KeyT' && canFetchDog()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      openFetchDialog();
+    }
+  }, true);
+  function updateFetchPad(pad) {
+    const pressed = pad?.down ?? pad?.pressed ?? 0;
+    const edge = (button) => (pressed & button) && !(fetchLastPad & button);
+    if (edge(BUTTON.UP)) fetchSelect(fetchSelectedIndex - 2);
+    if (edge(BUTTON.DOWN)) fetchSelect(fetchSelectedIndex + 2);
+    if (edge(BUTTON.LEFT)) fetchSelect(fetchSelectedIndex - 1);
+    if (edge(BUTTON.RIGHT)) fetchSelect(fetchSelectedIndex + 1);
+    if (edge(BUTTON.B)) closeFetchDialog();
+    else if (edge(BUTTON.X)) throwFetchToy();
+    fetchLastPad = pressed;
   }
   // Lamp: a police cruiser's or the ambulance's lights and siren (controllers.js setSiren), L, the pad's up or the
   // touch siren button: on and off while the player drives one, off as they get out or take another (syncSiren, each
@@ -1831,11 +1952,23 @@ async function initApp() {
       }
       const words = document.createElement('span');
       words.className = 'hint-label';
-      words.textContent = hint.getIn ? getInWords : hint.dogLeash ? dogLeashWords() : hint.getOut && jumpOut ? 'Jump out' : hint.boat ? towWords : hint.getOut && boatLoad ? 'Load the boat'
+      words.textContent = hint.getIn && pad && canFetchDog() ? 'Pet dog · Hold for fetch' : hint.getIn ? getInWords : hint.dogLeash ? dogLeashWords() : hint.getOut && jumpOut ? 'Jump out' : hint.boat ? towWords : hint.getOut && boatLoad ? 'Load the boat'
         : hint.siren && controllerManager.entities.car.sirenKind === 'beacon' ? 'Strobes' : hint.does;
       item.appendChild(words);
       return item;
     });
+    if (mode === 'person' && canFetchDog() && !fetchDialogOpen && on.kind !== 'touch' && !pad) {
+      const item = document.createElement('span');
+      item.className = 'hint';
+      const kbd = document.createElement('kbd');
+      kbd.textContent = label('KeyT', on);
+      item.appendChild(kbd);
+      const words = document.createElement('span');
+      words.className = 'hint-label';
+      words.textContent = 'Play fetch';
+      item.appendChild(words);
+      items.push(item);
+    }
     elControlsHint.replaceChildren(...items);
     fitHints();
   }
@@ -2196,6 +2329,7 @@ async function initApp() {
   function getInOrOut() {
     if (mapSystem.isFullMapOpen) return;
     const cm = controllerManager;
+    if (dogPart.made.fetchState) return;
     const was = cm.activeMode;
     cm.traffic = trafficSystem;
     // a bus: on at a stop, where its driver waits for the player, and off at the next one
@@ -2714,7 +2848,7 @@ async function initApp() {
   document.body.appendChild(elChampion);
   const elChampionAction = document.createElement('div');
   elChampionAction.className = 'champion-action';
-  let championNear = null, championShown = null, championCheckAt = 0, lastNow = 0, championFlying = false, signH = 160;
+  let championNear = null, championShown = null, championCheckAt = 0, lastNow = 0, signH = 160;
   // the landmark the place label names (renderLocation), to fly round with the view button
   let viewLandmark = null;
   const ft = (m) => Math.round(m * 3.28084);
@@ -3547,10 +3681,36 @@ async function initApp() {
     audioSystem?.gush?.(hydrantSpray.gushes(gushList));
     skidEffects.update(dt, controllerManager.entities.car, controllerManager.activeMode === 'car', cameraSystem.camera);
 
-    // Update 3rd-person controllers, camera, signals, traffic & vehicle collisions, building LODs, and dynamic shadow focus
-    if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
-    gamepadControls.supply(f.pads[0]);
-    gamepadControls.update(dt);
+    // The toy picker owns controller input while it is open. Near the dog, a short X press pets as before and holding
+    // X opens the fetch picker.
+    const firstPad = f.pads[0];
+    fetchWorldPad = firstPad?.down || firstPad?.pressed || 0;
+    const fetchXDown = Boolean(fetchWorldPad & BUTTON.X);
+    const fetchXWasDown = Boolean(fetchWorldPadLast & BUTTON.X);
+    if (!fetchDialogOpen && canFetchDog()) {
+      if (fetchXDown && !fetchXWasDown) { fetchInteractHolding = true; fetchInteractFor = 0; }
+      if (fetchInteractHolding && fetchXDown) {
+        fetchInteractFor += dt;
+        if (fetchInteractFor >= 0.55) {
+          openFetchDialog();
+          fetchInteractHolding = false;
+          fetchLastPad = fetchWorldPad;
+        }
+      } else if (fetchInteractHolding && !fetchXDown) {
+        fetchInteractHolding = false;
+        dogPart.made.pet(controllerManager.entities.person.position, 'person');
+      }
+    } else if (!fetchXDown) fetchInteractHolding = false;
+    fetchWorldPadLast = fetchWorldPad;
+    const fetchModalFrame = fetchDialogOpen;
+    if (fetchModalFrame) updateFetchPad(firstPad);
+    else {
+      if (!mapSystem.isFullMapOpen) championPad(firstPad);
+      const contextualFetch = fetchInteractHolding;
+      const suppliedPad = contextualFetch && firstPad ? { ...firstPad, down: (firstPad.down || 0) & ~BUTTON.X } : firstPad;
+      gamepadControls.supply(suppliedPad);
+      gamepadControls.update(dt);
+    }
     golf.update(dt);
     fishing.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
@@ -3563,6 +3723,7 @@ async function initApp() {
     {
       // Following replaces roaming only while leashed and on foot. Leaving walking mode releases the dog safely.
       const cm = controllerManager, p = cm.entities.person;
+      if (cm.activeMode !== 'person' && dogPart.made.fetchState) dogPart.made.cancelFetch();
       if (cm.activeMode !== 'person' && dogPart.made.isLeashed) dogPart.made.setLeashed(false);
       const follow = cm.activeMode === 'person' && dogPart.made.isLeashed ? {
         position: p.position,
@@ -3999,11 +4160,17 @@ async function initApp() {
       const jumping = !!controllerManager.exitJump();
       const getIn = getInNow();
       const dogLeash = dogLeashWords();
+      const fetchReady = canFetchDog();
+      if (fetchPrompt) {
+        fetchPrompt.hidden = !fetchReady || input().kind !== 'touch';
+        fetchPrompt.textContent = 'Tap to play fetch';
+      }
       watchBoat();
-      if (jumping !== jumpOut || getIn !== getInWords || dogLeash !== dogLeashWordsShown) {
+      if (jumping !== jumpOut || getIn !== getInWords || dogLeash !== dogLeashWordsShown || fetchReady !== fetchReadyShown) {
         jumpOut = jumping;
         getInWords = getIn;
         dogLeashWordsShown = dogLeash;
+        fetchReadyShown = fetchReady;
         renderControlHints(mode);
         touchControls.setGetOutWords(mode === 'person' ? getIn || 'Get in' : jumping ? 'Jump out' : 'Get out');
       }
