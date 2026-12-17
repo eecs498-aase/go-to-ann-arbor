@@ -1679,22 +1679,38 @@ function streamHouses(records, addresses, { radius, x, z, farCut = 1 }) {
   for (const k of near(x, z)) build(k);
   let lastBuilt = -Infinity;
   // (a second player's place, in split screen, keeps and fills the houses around them too)
+  // a square let go: out of the scene, its mailboxes no longer solid, its buffers dropped
+  const release = (k, made) => {
+    made.removeFromParent();
+    stream.onPosts?.(made, false);
+    // (its meshes' render objects and bindings too: a geometry's dispose leaves them in the renderer)
+    made.traverse((o) => {
+      // (a geometry the squares share stays, with its buffers: only this mesh's own places go)
+      const own = o.geometry && !o.geometry.userData.shared;
+      if (o.geometry) dropBuffers([...(own ? [...Object.values(o.geometry.attributes), o.geometry.index] : []), o.instanceMatrix, o.instanceColor]);
+      if (own) o.geometry.dispose();
+      if (o.isMesh) o.dispatchEvent({ type: 'dispose' });
+    });
+    built.delete(k);
+  };
+  // Lamp: a house knocked down (wrecking.js): out of its square's list, and the square built again without it, its
+  // walls, roof, trim, porch and mailbox all gone together. Answers whether it was one of these houses.
+  stream.remove = (record) => {
+    const key = Math.floor(record.cx / STREAM_CELL) * 100000 + Math.floor(record.cz / STREAM_CELL);
+    const list = cells.get(key), i = list ? list.indexOf(record) : -1;
+    if (i < 0) return false;
+    list.splice(i, 1);
+    const made = built.get(key);
+    if (made) { release(key, made); if (list.length) build(key); }
+    if (!list.length) cells.delete(key);
+    return true;
+  };
   const update = (px, pz, px2 = NaN, pz2 = NaN) => {
     const two = Number.isFinite(px2) && Number.isFinite(pz2);
     for (const [k, made] of built) {
       const d = two ? Math.min(distance(k, px, pz), distance(k, px2, pz2)) : distance(k, px, pz);
       if (d > radius + (TIER.keepBeyond ?? 300)) {
-        made.removeFromParent();
-        stream.onPosts?.(made, false);
-        // (its meshes' render objects and bindings too: a geometry's dispose leaves them in the renderer)
-        made.traverse((o) => {
-          // (a geometry the squares share stays, with its buffers: only this mesh's own places go)
-          const own = o.geometry && !o.geometry.userData.shared;
-          if (o.geometry) dropBuffers([...(own ? [...Object.values(o.geometry.attributes), o.geometry.index] : []), o.instanceMatrix, o.instanceColor]);
-          if (own) o.geometry.dispose();
-          if (o.isMesh) o.dispatchEvent({ type: 'dispose' });
-        });
-        built.delete(k);
+        release(k, made);
         continue;
       }
       for (const m of made.children) if (m.userData.cullDistance) m.visible = d < m.userData.cullDistance * farCut;
