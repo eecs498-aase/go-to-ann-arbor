@@ -188,7 +188,7 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
   const divider = document.createElement('div');
   divider.className = 'split-divider';
   document.body.append(hud, radarHud, divider);
-  const dropRadar = map?.addRadar?.(radarCanvas, null, cm, cs) || (() => {});
+  const dropRadar = map?.addRadar?.(radarCanvas, null, cm, cs, 'p2') || (() => {});
   const shown = { name: '', mph: -1, camera: '', nosLeft: -1, nosLit: false };
 
   log(`[split] player 2 joined, in the ${mode}`);

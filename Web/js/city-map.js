@@ -477,6 +477,47 @@ function drawDot(ctx, x, y, color, r = 2.6) {
   ctx.fill();
 }
 
+const ITEM_MAP_COLORS = { flyer: '#67b8ff', produce: '#ff5a57', brochure: '#79d891' };
+const ITEM_MAP_LABELS = { flyer: 'Flyer', produce: 'Apple', brochure: 'Brochure' };
+function drawItemMarker(ctx, x, y, r = 5, type = 'flyer', dropped = false) {
+  ctx.save();
+  ctx.fillStyle = MAP.halo;
+  ctx.beginPath();
+  ctx.arc(x, y, r + 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffd34e';
+  ctx.lineWidth = Math.max(1.5, r * 0.42);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = ITEM_MAP_COLORS[type] || '#ffffff';
+  if (dropped) {
+    ctx.translate(x, y);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-r * 0.48, -r * 0.48, r * 0.96, r * 0.96);
+  } else {
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawItemLabel(ctx, x, y, type, dropped = false) {
+  const text = `${dropped ? 'Dropped ' : ''}${ITEM_MAP_LABELS[type] || 'Item'}`;
+  ctx.save();
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = MAP.halo;
+  ctx.strokeText(text, x + 10, y - 9);
+  ctx.fillStyle = '#fff2bf';
+  ctx.fillText(text, x + 10, y - 9);
+  ctx.restore();
+}
+
 function drawWorkSign(ctx, x, y, r) {
   ctx.beginPath();
   ctx.moveTo(x, y - r - 1.5); ctx.lineTo(x + r + 1.5, y); ctx.lineTo(x, y + r + 1.5); ctx.lineTo(x - r - 1.5, y); ctx.closePath();
@@ -715,7 +756,7 @@ class CityMapSystem {
   // Lamp: the game's code ran again and this map goes with that run (main.js).
   release() { systems.delete(this); }
 
-  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle }) {
+  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle, getItemMarkers }) {
     systems.add(this);
     this.controllerManager = controllerManager;
     this.cameraSystem = cameraSystem;
@@ -723,6 +764,7 @@ class CityMapSystem {
     this.allBlocks = allBlocks;
     this.onTeleport = onTeleport;
     this.onToggle = onToggle;
+    this.getItemMarkers = getItemMarkers;
 
     this.miniCanvas = document.getElementById('minimap-canvas');
     this.miniCtx = this.miniCanvas ? this.miniCanvas.getContext('2d') : null;
@@ -909,7 +951,15 @@ class CityMapSystem {
         if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
           const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
           if (this.elHoverInfo) {
-            this.elHoverInfo.textContent = `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
+            const nearestItem = (this.getItemMarkers?.('p1') || []).reduce((best, item) => {
+              const ix = rect.width * 0.5 + (item.x - this.viewCenterX) * this.viewZoom;
+              const iy = rect.height * 0.5 + (item.z - this.viewCenterZ) * this.viewZoom;
+              const distance = Math.hypot(ix - mx, iy - my);
+              return distance <= 14 && (!best || distance < best.distance) ? { item, distance } : best;
+            }, null);
+            this.elHoverInfo.textContent = nearestItem
+              ? `${nearestItem.item.name}${nearestItem.item.dropped ? ' · Dropped item' : ' · Pickup'} · Click to teleport here`
+              : `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
             delete this.elHoverInfo.dataset.place;
           }
         }
@@ -1576,9 +1626,9 @@ class CityMapSystem {
 
   // Lamp: another player's radar (split screen, split-screen.js): its own canvas and street label, centred on their
   // player and turned with their camera. Answers a function that takes it away.
-  addRadar(canvas, streetEl, controllerManager, cameraSystem) {
+  addRadar(canvas, streetEl, controllerManager, cameraSystem, seat = 'p2') {
     const r = { miniCanvas: canvas, miniCtx: canvas.getContext('2d'), elMiniStreet: streetEl, miniStreetText: '',
-      miniScale: RADAR_SCALE, miniCache: null, controllerManager, cameraSystem };
+      miniScale: RADAR_SCALE, miniCache: null, controllerManager, cameraSystem, seat };
     (this.radars ||= []).push(r);
     return () => { this.radars = this.radars.filter((x) => x !== r); };
   }
@@ -1721,6 +1771,12 @@ class CityMapSystem {
       }
     }
 
+    // Mark available pickups for this radar's player and dropped items shared by both players.
+    for (const item of this.getItemMarkers?.(r.seat || 'p1') || []) {
+      const ix = toX(item.x), iy = toY(item.z);
+      if (Math.abs(ix) < w * 0.48 && Math.abs(iy) < h * 0.48) drawItemMarker(ctx, ix, iy, 7, item.type, item.dropped);
+    }
+
     // Road work: an orange diamond at each closed block (road-work.js; set by main.js)
     for (const site of this.workSites || []) {
       const sx = toX(site.x), sy = toY(site.z);
@@ -1860,6 +1916,16 @@ class CityMapSystem {
     }
     if (this.pursuer) drawPolice(ctx, toX(this.pursuer.x), toY(this.pursuer.z), 5);
     if (this.policeHeli) drawPoliceHeli(ctx, toX(this.policeHeli.x), toY(this.policeHeli.z), 6);
+
+    // Show the local player's pickups and all dropped items on the full map.
+    for (const item of this.getItemMarkers?.('p1') || []) {
+      const ix = toX(item.x), iy = toY(item.z);
+      if (Math.abs(ix) < v.w * 0.5 && Math.abs(iy) < v.h * 0.5) {
+        const radius = v.s < DOTS_UNDER ? 5.5 : 7.2 * iconScale(v.s);
+        drawItemMarker(ctx, ix, iy, radius, item.type, item.dropped);
+        if (v.s >= 0.16) drawItemLabel(ctx, ix, iy, item.type, item.dropped);
+      }
+    }
 
 
     // Live Player Blip & Heading Arrow, with a slow pulse to find it at a glance

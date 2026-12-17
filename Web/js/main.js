@@ -1639,6 +1639,7 @@ async function initApp() {
       }
     }
   });
+  dynamicRoots.push(inventorySystem.worldRoot);
   const swingFoci = [null, null];
   // a swing's chain creaking on its hook at the end of its arc (audio-events.js creak)
   const swingCreak = (at, loud) => audioSystem?.cue('creak', at, loud);
@@ -2969,6 +2970,7 @@ async function initApp() {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
       }
     },
+    getItemMarkers: (seat) => inventorySystem?.mapMarkers(seat) || [],
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
   // the road work on the maps: the middle of each closed block

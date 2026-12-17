@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventory world matrix regression</title>
+  <script type="importmap">
+    { "imports": { "three/webgpu": "../three-fork/three.webgpu.js" } }
+  </script>
+  <style>
+    body { margin: 2rem; background: #111820; color: #eef3f7; font: 16px system-ui, sans-serif; }
+    [data-result="pass"] { color: #8ee6a1; }
+    [data-result="fail"] { color: #ff938e; }
+  </style>
+</head>
+<body>
+  <h1>Inventory world matrix regression</h1>
+  <p id="status" data-result="running">Running…</p>
+  <ol id="results"></ol>
+  <script type="module" src="./inventory-matrix-world.test.js"></script>
+</body>
+</html>
