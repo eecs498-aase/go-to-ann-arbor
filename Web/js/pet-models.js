@@ -22,7 +22,7 @@ export function createPetModel(species) {
   if (!dog && !cat && !ferret) throw new RangeError(species);
   const root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
   const tail = new THREE.Group(), legs = [];
-  root.scale.setScalar(dog ? .11 : cat ? .066 : .042);
+  root.scale.setScalar(dog ? .11 : cat ? .066 : .05);
   root.add(body, tail);
   body.add(head);
   const coat = dog ? 0xd89749 : cat ? 0x778597 : 0x895e46;

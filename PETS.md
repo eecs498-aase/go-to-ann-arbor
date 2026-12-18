@@ -6,47 +6,51 @@ Open **Pets** in the HUD to choose a **Dog**, **Cat**, or **Ferret**. The primar
 
 The pet rides in the passenger seat while you drive and is visible from the first-person view. On foot, it appears beside you, follows as you walk or run, and settles when you stop. It catches up after you teleport and rides with you when you change cars.
 
+When game sound is on, the Dog occasionally barks, the Cat meows, and the Ferret makes a short series of dooks. You can hear them nearby on foot or in the passenger seat.
+
 The pet waits offscreen while you bike, fly, boat, swim, or ride in a vehicle without passenger space. It rejoins you on dry ground or in a passenger car.
 
-## Choosing a pet
+## Significant decisions
 
-```mermaid
-flowchart TD
-    A[Open Pets from the HUD] --> B[See all three pets and the current choice]
-    B --> C[Choose a pet]
-    B --> D[Choose Unequip]
-    C --> E[Save the choice and mark it Equipped]
-    D --> F[Save No pet equipped]
-    E --> G[Close the menu and return to play]
-    F --> G
-    G --> H[Reopen or reload to see the saved choice]
-```
+| Increment | Decision |
+| --- | --- |
+| 1 | Use the existing Pets menu on the desktop and compact HUDs. Give the primary player one equipped pet and an explicit **Unequip** action. Keep the menu open after a choice so the result is visible. |
+| 1 | Save the choice in the current browser or Lamp profile under `equippedPet`. Preserve the current choice and show an error if a save fails. |
+| 2 | Offer Dog, Cat, and Ferret with distinct procedural models. Keep Rabbit and Parrot visible as disabled **Coming soon** choices. Show the equipped species on the HUD beside the paw. |
+| 3 | Have the pet follow on foot and ride in a passenger seat. Preserve the player's camera view when equipping. Have the pet wait offscreen during swimming and travel without a passenger seat, then rejoin automatically. |
+| 3 | Bring the Ferret closer to the player and make it a little bigger. It follows 0.9 m to the side instead of 1.3 m, and its model dimensions are about 19% larger than the initial Ferret model. |
 
 ## Increment 1 · Choose and save a pet
 
-- Use the existing HUD, compact controls, and popover navigation. Show all three choices and an **Unequip** action. Keep the menu open after a selection so the player can see which row is marked **Equipped**.
-- Use the Lamp save helpers with the `equippedPet` key. Store a species ID or `null`. Missing or unrecognized data starts with no pet equipped. If saving fails, show a message and keep the previous choice.
-- Verify selection and switching, unequipping, and persistence after reload. Check the menu with mouse, keyboard, touch, and controller.
+### Acceptance criteria
+
+1. Open the Pets menu from the desktop or compact HUD. Dog, Cat, Ferret, and **Unequip** are reachable using the game's mouse, keyboard, touch, and controller navigation.
+2. Equip or switch pets. The menu stays open and exactly one enabled species is highlighted and marked **Equipped**. When several choices are made quickly, the last successful choice is selected.
+3. Choose **Unequip**. The selection clears and the menu says **No pet equipped**.
+4. Reload in the same browser or Lamp profile. Restore the saved species or the unequipped state. Missing and unrecognized values start unequipped.
+5. If saving a switch or unequip fails, show **Could not save your pet choice** and preserve the previously equipped species. Reloading restores that same species.
 
 ## Increment 2 · HUD and procedural models
 
-The Pets buttons show the equipped name. Rabbit and Parrot each have a **Coming soon** badge inside the picker.
+### Acceptance criteria
 
-| Requirements | Acceptance | Tests |
-| --- | --- | --- |
-| R01–R02 | Both Pets buttons always show a paw while visible, including with no selection. | T15, T18, T23 |
-| R03–R05 | Keep Dog visible with the menu closed, update immediately through Cat and Ferret, and clear the name on Unequip. Repeat on compact controls. | T16–T18, T23 |
-| R06 | Restore the saved name before opening the menu. Unequipped and invalid saves show no name. | T19, T20, T24 |
-| R07 | Failed switches and failed unequips preserve the previous name. | T21 |
-| R08 | Screen readers announce the equipped species on both buttons. | T22 |
-| R09 | Dog, Cat and Ferret have distinct procedural geometry. | T25, T27 |
-| R10 | Each model supports idle, trotting and seated poses with finite transforms. | T26, T27 |
+1. The visible Pets button shows a paw on both HUD layouts, including when unequipped.
+2. The equipped name appears beside the paw with the menu closed and updates on each successful switch. Unequip clears the name. A failed save preserves it.
+3. The saved name is visible before the menu opens on reload. Both buttons have an accessible name that includes the equipped species when applicable.
+4. Rabbit and Parrot each show **Coming soon** and are disabled.
+5. Dog, Cat, and Ferret have recognizable, distinct silhouettes. Each model supports idle, trotting, and seated poses with stable geometry and finite transforms.
 
-Run `python3 tests/pet_picker.py` for T01–T26. For T27 serve Web with `python3 -m http.server --directory Web` and open [the preview](http://localhost:8000/pet-preview.html). Inspect Dog, Cat and Ferret from top to bottom at a common display scale. Check silhouettes, breathing, diagonal foot movement and resting haunches.
+## Increment 3 · Follow and ride
 
-## Future companion behavior
+### Acceptance criteria
 
-- Add procedural Rabbit and Parrot models. Rabbits hop. Parrots flap at low height and perch when stopped.
-- Attach the companion to the active car's chassis and fit the pose to the cabin. Reattach it when the player changes cars or the car's model is replaced. Check the passenger seat from first person in a compact car and an SUV.
-- On foot, follow a point behind and to one side of the player. Use the game's ground and collision queries, try the other side when blocked, and place the pet at a clear spot nearby after teleporting or when it falls far behind. The pet has no physical collision with players or traffic.
-- Verify the pet follows and settles, avoids walls, rejoins after teleporting, and moves between foot travel and cars without leaving a duplicate.
+1. Equip Dog, Cat, and Ferret in turn and reload with a saved pet. At most one companion appears and it belongs to the primary player. Unequipping removes it. A failed switch or unequip preserves the existing companion.
+2. On dry ground the pet is visible beside the player in the walking chase view, follows at walking and running speed, and settles when the player stops. The larger Ferret stays closer to the player's side.
+3. The pet follows the ground and avoids solid obstacles, tries the opposite side when blocked, and catches up at a clear nearby spot after a teleport or when it falls far behind. If both arrival spots are blocked, it waits until one clears. It has no effect on player or traffic movement.
+4. Equipping in a compact car or SUV leaves the current camera view selected. The Pets menu says **Dog is in the passenger seat**, or names the selected species. In **First-Person / Cockpit**, looking right reveals the seated pet.
+5. Exiting, re-entering, or changing passenger cars moves the same companion between your side and the active passenger seat as travel changes, including when the chassis is replaced. There is at most one companion throughout.
+6. Swimming, biking, flying, boating, and boarding a vehicle without a passenger seat put the pet offscreen. The menu says the pet will rejoin you on dry ground or in a passenger car. The pet returns automatically in either supported mode.
+
+## Verification
+
+Run the [browser regression suite](tests/README.md) for the picker, persistence, HUD, model poses, and companion controller. Use the [manual testing checklist](tests/pets-manual-checklist.md) to verify the feature in the full city, including physical-controller navigation and the rendered chase and cockpit views.

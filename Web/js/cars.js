@@ -1012,6 +1012,20 @@ function carLayout(spec) {
   return spec._layout;
 }
 
+function frontSeats(spec) {
+  const layout = carLayout(spec);
+  const { roofFront, roofRear } = spec.cabin;
+  const z = roofFront - Math.min(0.22, (roofFront - roofRear) * 0.3);
+  const section = layout.cabin(z);
+  const x = section.railX * 0.65;
+  const floor = layout.body(z).yT + 0.025;
+  // Allow for the windshield slope ahead of the seat and the roof's curved edge.
+  const roof = layout.cabinTop(layout.cabin(Math.min(z + 0.26, spec.cabin.cowl)), x + 0.10);
+  const eyeY = layout.cabinTop(section, x) - 0.09;
+  // +Z is forward, so the passenger sits at -X, to the driver's right.
+  return { x, z, floor, roof, eyeY };
+}
+
 const BODY_LOWER_ROUND = 2.8;
 const BODY_UPPER_ROUND = 3.2;
 
@@ -2617,6 +2631,7 @@ export {
   BODY_SPECS,
   kindNow,
   carLayout,
+  frontSeats,
   carBodyHalfWidthAt,
   carTipZ,
   buildCarSidePatch,
