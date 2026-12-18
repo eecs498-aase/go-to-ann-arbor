@@ -44,14 +44,15 @@ function standard(pad) {
   return { connected: true, index: 0, id: 'lamp', mapping: 'standard', axes: [pad.lx, -pad.ly, pad.rx, -pad.ry], buttons };
 }
 
-// The toolbar (time of day, Teleport, the map, record, sound, reset, clean view) and its lists, which a controller reaches
-// by View: what's in it that can be pressed now, and whether the focus is in it
-const MENU = '#hud-toolbar, .popover:popover-open';
-const shown = (el) => (typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : el.offsetParent !== null)
-  && !el.disabled;
+// Activities sit immediately before the toolbar in the controller's HUD order.
+const HUD = '#campus-tour, #bike-trial, #hud-toolbar';
+const shown = (el) => el.isConnected && !el.closest('[hidden]') && !el.disabled
+  && (typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : el.offsetParent !== null);
 const pressables = (root) => root ? [...root.querySelectorAll('button')].filter(shown) : [];
-const openList = () => document.querySelector('.popover:popover-open');
-const inMenu = (el) => Boolean(el && el !== document.body && el.closest?.(MENU));
+const hudItems = () => [...document.querySelectorAll(HUD)].flatMap(pressables);
+const openList = () => typeof HTMLElement.prototype.hidePopover === 'function'
+  ? document.querySelector('.popover:popover-open') : null;
+const inMenu = (el) => Boolean(el && (el.closest?.(HUD) || openList()?.contains(el)));
 
 class GamepadControls {
   constructor(controllerManager, cameraSystem, callbacks = {}) {
@@ -78,17 +79,17 @@ class GamepadControls {
     });
     document.addEventListener('visibilitychange', () => this.reset());
     // On the Xbox the pad's A also comes as an Enter pressed on whatever has focus, which presses it (lamp.js): in the
-    // toolbar this file presses it itself, so that one is let go, or a button would be pressed twice
+    // HUD this file presses it itself. Capture the synthetic event before panel key handlers stop propagation.
     window.addEventListener('keydown', (e) => {
       if (!e.isTrusted && e.key === 'Enter' && this._padFocus && inMenu(document.activeElement)) e.preventDefault();
-    });
+    }, true);
   }
 
   // View: into the toolbar, its first button (or the one for the sky now) given the focus; again, back out of it
   toggleMenu() {
-    if (this._padFocus && inMenu(document.activeElement)) { this.leaveMenu(); return; }
+    if (this._padFocus) { this.leaveMenu(); return; }
     const items = pressables(document.getElementById('hud-toolbar'));
-    const first = items.find((b) => b.classList.contains('active')) || items[0];
+    const first = items.find((b) => b.classList.contains('active')) || items[0] || hudItems()[0];
     if (first) this.focusItem(first);
   }
 
@@ -108,12 +109,18 @@ class GamepadControls {
     this._padFocus = null;
   }
 
-  // In the toolbar: the d-pad or the left stick steps along it (or up and down an open list), A presses, B closes the
-  // list or leaves; nothing drives meanwhile
-  menuInput(pad, edge, pressed) {
-    const target = document.activeElement;
+  recoverHudFocus(button) {
+    const section = button.closest(HUD);
+    const next = pressables(section)[0] || pressables(document.getElementById('hud-toolbar'))[0];
+    if (next) this.focusItem(next);
+    else this.leaveMenu();
+  }
+
+  // The d-pad and left stick navigate, A activates, and B closes a list or leaves the HUD.
+  menuInput(pad, edge) {
+    let target = document.activeElement;
     const list = openList();
-    const items = list ? pressables(list) : pressables(document.getElementById('hud-toolbar'));
+    const items = list ? pressables(list) : hudItems();
     const s = stick(pad, 0), now = performance.now();
     // the stick steps once as it's pushed, then again every quarter second while it's held
     const dir = Math.abs(s.x) > 0.5 || Math.abs(s.y) > 0.5 ? (Math.abs(s.x) > Math.abs(s.y) ? Math.sign(s.x) : Math.sign(s.y)) : 0; // (down the list as the d-pad's down: a pad's y is down-positive)
@@ -126,8 +133,9 @@ class GamepadControls {
       const i = items.indexOf(target);
       const next = items[i < 0 ? 0 : Math.max(0, Math.min(items.length - 1, i + step))];
       this.focusItem(next);
+      target = next;
     }
-    if (edge(0) && inMenu(target) && typeof target.click === 'function') {
+    if (edge(0) && items.includes(target) && typeof target.click === 'function') {
       target.click();
       // the map, opened from it, has the pad now
       if (!this.enabled) { this.leaveMenu(); return; }
@@ -135,9 +143,9 @@ class GamepadControls {
       const opened = openList();
       const entry = opened && opened !== list ? pressables(opened)[0] : null;
       if (entry) this.focusItem(entry);
-      // and a press that took the focus out of the toolbar (a place teleported to) is the end of it
-      else if (!inMenu(document.activeElement) && !opened) this.leaveMenu();
-      else if (inMenu(document.activeElement)) this.focusItem(document.activeElement);
+      else if (inMenu(document.activeElement) && shown(document.activeElement)) this.focusItem(document.activeElement);
+      else if (target.closest('#campus-tour, #bike-trial')) this.recoverHudFocus(target);
+      else if (!opened) this.leaveMenu();
     }
     if (edge(1)) {
       if (list) {
@@ -244,14 +252,21 @@ class GamepadControls {
     }
 
     const revision = this.revision;
-    // (the mouse took the focus out of the toolbar: no longer the pad's)
-    if (this._padFocus && !inMenu(target)) { this._padFocus.classList.remove('pad-focus'); this._padFocus = null; }
-    // in the toolbar or one of its lists (View): the pad works the toolbar until it's left. Only by the pad's own way
-    // in: a toolbar button clicked with the mouse keeps the focus, and the pad still drives
-    if (this.enabled && !toggleMap && ((this._padFocus && inMenu(target)) || menu)) {
+    if (this.enabled && !toggleMap && this._padFocus) {
+      if (inMenu(target) && shown(target)) {
+        if (target !== this._padFocus) this.focusItem(target);
+      } else if (this._padFocus.closest('#campus-tour, #bike-trial') && !shown(this._padFocus)) {
+        this.recoverHudFocus(this._padFocus);
+      } else {
+        // A mouse click outside the HUD returns control to the player.
+        this._padFocus.classList.remove('pad-focus');
+        this._padFocus = null;
+      }
+    }
+    if (this.enabled && !toggleMap && (this._padFocus || menu)) {
       this.controller.clearGamepadInput();
       if (menu) this.toggleMenu();
-      else this.menuInput(pad, (i) => menuEdges[i], pressed);
+      else this.menuInput(pad, (i) => menuEdges[i]);
       // what's held as the toolbar is left does nothing until it's let go
       this.suppressedButtons = pressed.slice();
       return;
