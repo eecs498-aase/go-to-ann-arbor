@@ -2018,8 +2018,11 @@ function ambulanceDecalTexture() {
 // ready in advance: main.js) builds and compiles nothing.
 // A fixed car's `style` (carStyleCode: livery, finish, trim, wheels, plate) is a uniform beside its paint, so a car
 // taken from traffic or a parking spot keeps its markings, roof, finish and plate without another shader.
-function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, style = 0 } = {}) {
-  const cacheKey = slot !== null && fixedColorHex !== null ? `${spec.name}_slot${slot}` : `${spec.name}_${fixedColorHex ?? 'instanced'}`;
+// `damage`: the model is one a crash can hurt (car-damage.js damageable): its paint, lamps and glass drawn from where
+// its corners were (`restPosition`), not where a dent has pushed them, and scraped, creased, crazed, broken and burnt
+// as its `damage` says (x scraped, y burnt, z glass broken). A model without those attributes takes the plain one.
+function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, style = 0, damage = false } = {}) {
+  const cacheKey = (slot !== null && fixedColorHex !== null ? `${spec.name}_slot${slot}` : `${spec.name}_${fixedColorHex ?? 'instanced'}`) + (damage ? '_dmg' : '');
   if (_carMaterialCache.has(cacheKey)) {
     const made = _carMaterialCache.get(cacheKey);
     if (fixedColorHex !== null) made.userData.paint?.value.setHex(fixedColorHex);
@@ -2089,7 +2092,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
   const trunkBot = Math.min(spec.bumperLine[1], plateR - 0.115);
   const one = float(1.0);
 
-  const p = attribute('position', 'vec3');
+  const p = damage ? attribute('restPosition', 'vec3') : attribute('position', 'vec3');
   const n = attribute('normal', 'vec3');
   const partId = attribute('partId', 'float');
   const isPart = (id) => step(abs(partId.sub(id)), 0.25);
@@ -2600,13 +2603,58 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
     return emit;
   });
 
+  // ---- A crash's marks (only on a model a crash can hurt: car-damage.js) -----------------------------------------
+  // scraped to primer and bare steel in streaks where a dent is, darkened in its creases; glass crazed in a web of
+  // cracks, or broken out to the dark inside with a few shards left in the frame; and soot over all of it as it burns,
+  // with embers glowing along the edge of the fire as it spreads
+  let hurtColor = (c) => c, hurtRough = (r) => r, hurtMetal = (m) => m, embers = null;
+  if (damage) {
+    const dmg = attribute('damage', 'vec3');
+    // (ragged patches where the paint's gone, and fine scratches through them along the car, the way it slid)
+    const blotchWave = sin(p.x.mul(7.1).add(p.y.mul(13.7)).add(sin(p.z.mul(5.3)).mul(2.0))).mul(sin(p.z.mul(9.7).sub(p.y.mul(6.1)).add(sin(p.x.mul(4.1)).mul(2.0))));
+    const blotch = smoothstep(-0.25, 0.45, blotchWave);
+    const scratch = smoothstep(0.82, 1.0, sin(p.y.mul(170.0).add(sin(p.z.mul(3.0)).mul(4.0)).add(p.x.mul(9.0)))).mul(fadeFine(fwY));
+    const grain = blotch.mul(0.6).add(scratch.mul(0.4));
+    const scrape = smoothstep(0.12, 0.55, dmg.x).mul(one.sub(isTyre)).mul(one.sub(isAlloy));
+    const crease = smoothstep(0.55, 1.0, dmg.x);
+    const burnt = smoothstep(0.04, 0.7, dmg.y);
+    const scorchEdge = smoothstep(0.02, 0.22, dmg.y).mul(one.sub(smoothstep(0.3, 0.6, dmg.y)));
+    hurtColor = (base) => Fn(() => {
+      const c = vec3(base).toVar();
+      // dull grey primer where the paint's scraped off, bright steel in the scratches
+      const bare = mix(color(0x4b4e52), color(0xa9aeb3), scratch);
+      c.assign(mix(c, bare, scrape.mul(blotch.mul(0.75).add(scratch.mul(0.25))).mul(0.9)));
+      c.assign(c.mul(one.sub(crease.mul(0.4))));
+      If(isWindow.greaterThan(0.5).and(dmg.z.greaterThan(0.2)), () => {
+        const { glass } = evalWindowGlass();
+        const cracked = smoothstep(0.2, 0.3, dmg.z).mul(one.sub(smoothstep(0.55, 0.65, dmg.z)));
+        const broken = smoothstep(0.55, 0.65, dmg.z);
+        const q1 = sin(p.x.mul(13.0).add(p.y.mul(7.0)).add(sin(p.z.mul(5.0).add(p.y.mul(3.0))).mul(1.6)));
+        const q2 = sin(p.z.mul(11.0).sub(p.y.mul(9.0)).add(sin(p.x.mul(6.0).sub(p.z.mul(2.0))).mul(1.6)));
+        const q3 = sin(p.x.mul(5.0).sub(p.z.mul(17.0)).add(p.y.mul(4.0)));
+        const web = max(max(smoothstep(0.07, 0.0, abs(q1)), smoothstep(0.07, 0.0, abs(q2))), smoothstep(0.05, 0.0, abs(q3)).mul(0.7));
+        c.assign(mix(c, mix(c.mul(1.4), color(0xc9d1d7), web.mul(0.75)), cracked.mul(glass)));
+        // (a ragged rim of glass left in the frame, the rest of it out)
+        const shard = step(0.62, sin(p.x.mul(29.0).add(p.z.mul(31.0)).add(p.y.mul(43.0))).mul(0.5).add(0.5)).mul(one.sub(smoothstep(0.55, 0.95, glass)));
+        c.assign(mix(c, mix(color(0x040405), color(0x6c7a83), shard), broken.mul(glass)));
+      });
+      c.assign(mix(c, color(0x3b2617), scorchEdge.mul(0.55)));
+      c.assign(mix(c, mix(color(0x0d0c0b), color(0x1d1a17), grain), burnt));
+      return c;
+    })();
+    hurtRough = (r) => mix(mix(r, float(0.62), scrape.mul(0.85)), float(0.95), burnt);
+    hurtMetal = (m) => mix(mix(m, float(0.6), scrape.mul(grain).mul(0.6)), float(0.03), burnt);
+    const flicker = sin(time.mul(7.0).add(p.x.mul(5.0)).add(p.z.mul(3.0))).mul(0.3).add(sin(time.mul(17.0).add(p.y.mul(11.0))).mul(0.15)).add(0.65);
+    embers = color(0xff5a14).mul(smoothstep(0.22, 0.5, dmg.y).mul(one.sub(smoothstep(0.78, 0.97, dmg.y))).mul(flicker).mul(1.8));
+  }
+
   const mat = new THREE.MeshStandardNodeMaterial();
   mat.envMapIntensity = 1.35;
   if (fixed) { mat.userData.carState = stateUniform; mat.userData.paint = paintUniform; mat.userData.style = styleUniform; }
-  mat.colorNode = colorFn();
-  mat.roughnessNode = roughFn();
-  mat.metalnessNode = metalFn();
-  mat.emissiveNode = emissiveFn();
+  mat.colorNode = hurtColor(colorFn());
+  mat.roughnessNode = hurtRough(roughFn());
+  mat.metalnessNode = hurtMetal(metalFn());
+  mat.emissiveNode = embers ? emissiveFn().add(embers) : emissiveFn();
 
   _carMaterialCache.set(cacheKey, mat);
   return mat;

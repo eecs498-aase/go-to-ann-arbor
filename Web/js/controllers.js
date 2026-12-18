@@ -55,6 +55,8 @@ import { vehicleContact, resolveVehicleContact } from './vehicle-physics.js';
 import { STADIUM, bowlSurface, carSurface, onStands, radiiAt } from './stadium-shape.js';
 import { hot, log, rumble } from '../lamp-game.js';
 import { createNosFlames } from './nos-flame.js';
+import { createDamage, hurt, damageable, shapeGeometry, scorchGeometry, tickDamage, pullOf, engineOf, toLocal, dirToLocal } from './car-damage.js';
+import { TIER } from './device-tier.js';
 import { roadCondition, surfaceAt, SURFACE } from './road-feel.js';
 import { dumpTruckGeo, excavatorGeo, truckWheelGeo, TRUCK_WHEELS } from './road-work.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -983,10 +985,14 @@ class ThirdPersonControllerManager {
     const spec = BODY_SPECS[look.kind] || BODY_SPECS.wagon;
     // (this player's own material for the kind: cars.js)
     // (and its style: the trim, metallic and wheels the car it was taken as had, cars.js)
-    const taxiLoftMat = createLoftedCarMaterial(spec, look.hex, { slot: this.paintSlot ??= ++paintSlots, style: look.style || 0 });
+    // (one a crash can dent, scrape, break the glass of and burn: car-damage.js)
+    const taxiLoftMat = createLoftedCarMaterial(spec, look.hex, { slot: this.paintSlot ??= ++paintSlots, style: look.style || 0, damage: true });
 
     // 1. 3D Lofted SUV Body + Curved Windscreens + Crowned Roof + Side Mirrors + Roof Rails
-    const carBodyGeo = buildCarGeometry(spec, false);
+    const carBodyGeo = damageable(buildCarGeometry(spec, false));
+    // its damage: a car taken as it was left, hurt (parked-cars.js keeps it), or a fresh one
+    const dmg = look.dmg || createDamage(carDrive(look.kind).mass || 1500);
+    if (dmg.dents.length || dmg.glass || dmg.burn) shapeGeometry(carBodyGeo, dmg, spec);
     const carBodyMesh = new THREE.Mesh(carBodyGeo, taxiLoftMat);
     carBodyMesh.castShadow = true;
     carBodyMesh.receiveShadow = true;
@@ -1117,6 +1123,8 @@ class ThirdPersonControllerManager {
       nos: nosOf(look), nosFlames,
       // the siren this car can sound (main.js toggleSiren), its light bar, and whether it's on now
       sirenKind, lightbar, siren: false, contactShadow: carShadow,
+      // what crashes have done to it, and its model to show it on (car-damage.js)
+      dmg, dmgGeo: carBodyGeo, dmgSpec: spec,
       // a pickup towing (trailers.js): its trailer, the name of the pair, the camera back to see the trailer
       ...(look.trailer ? { trailer: this.makeTrailer(look), rig: 'pickup', label: TRAILERS[look.trailer].name, mass: CAR_HANDLING[look.kind]?.mass + TRAILERS[look.trailer].mass * 0.5,
         cameraTargetOffset: new THREE.Vector3(0, 1.4, 0), chaseDistance: 13, chaseHeight: 4.2 } : {})
@@ -1829,12 +1837,25 @@ class ThirdPersonControllerManager {
     for (const [kind, spec] of Object.entries(BODY_SPECS)) {
       // (no taxi: Ann Arbor's traffic and parking have none to take)
       if (kind === this.carLook?.kind || kind === 'taxi') continue;
-      const mat = createLoftedCarMaterial(spec, 0x808080, { slot: this.paintSlot ??= ++paintSlots });
+      const mat = createLoftedCarMaterial(spec, 0x808080, { slot: this.paintSlot ??= ++paintSlots, damage: true });
       const group = new THREE.Group();
-      group.add(new THREE.Mesh(buildCarGeometry(spec, false), mat));
+      group.add(new THREE.Mesh(damageable(buildCarGeometry(spec, false)), mat));
       group.add(new THREE.Mesh(buildSteerableWheelGeo(spec, 1), createCarWheelMaterial({ wheelRadius: spec.wheelRadius, slot: this.paintSlot })));
       group.updateMatrixWorld(true);
       yield group;
+    }
+    // and each kind as a parked or wrecked car is drawn once a crash has dented it (parked-cars.js display), so the
+    // first wreck of a kind doesn't wait on its shader (not on a phone, whose few are made as they're needed)
+    if (TIER.name !== 'phone') {
+      for (const [kind, spec] of Object.entries(BODY_SPECS)) {
+        if (kind === 'taxi') continue;
+        const geo = damageable(buildCarGeometry(spec, false)), n = geo.attributes.position.count;
+        geo.setAttribute('paintColor', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.5), 3));
+        geo.setAttribute('carState', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+        const wreck = new THREE.Mesh(geo, createLoftedCarMaterial(spec, null, { damage: true }));
+        wreck.updateMatrixWorld(true);
+        yield wreck;
+      }
     }
     // and a two-wheeler's body in this player's bike material (motoMaterial), which every bike then shares
     // (the one already in use, if the player rides a bike now, keeps its paint)
@@ -1894,6 +1915,8 @@ class ThirdPersonControllerManager {
       'popClock', 'popQueue', 'popHeld', 'popFromNos', 'sinceHard', 'lastThrottle', 'thumps']) delete car[k];
     // (and a siren and light bar only on a cruiser or the ambulance, off as it's taken)
     delete car.sirenKind; delete car.lightbar; car.siren = false;
+    // (and its damage, which goes with the body: only a car's own model shows it, car-damage.js)
+    delete car.dmg; delete car.dmgGeo; delete car.dmgSpec;
     this._motoThrow = 0;
   }
 
@@ -2336,6 +2359,8 @@ class ThirdPersonControllerManager {
       // airstairs or a ground truck left standing are taken back as the airport's (nearestGround below)
       if (m === 'car' && GROUND_KINDS.has(e.machine) && !this.airport?.groundHeld && this.airport?.nearestGround?.(e.position.x, e.position.z, 1, e.machine)) continue;
       if (m === 'helicopter' && e.position.y - this.helicopterFloor(e, e.position.y) > 0.8) continue;
+      // (not a car burnt out, or alight: car-damage.js)
+      if (m === 'car' && (e.dmg?.blown || e.dmg?.fuse >= 0)) continue;
       consider(m, e.position.x, e.position.z, reach);
     }
     // a kayak pulled up on the bank at a put-in (kayak-launches.js)
@@ -2373,7 +2398,7 @@ class ThirdPersonControllerManager {
     const cop = this.policeHeli?.nearest?.(p.position.x, p.position.z, 7.5);
     if (cop && cop.d / 7.5 * facing(cop.x, cop.z) < score) { score = cop.d / 7.5 * facing(cop.x, cop.z); best = { mode: 'helicopter', pad: { ...cop, police: true } }; }
     const near = parked?.nearest(p.position.x, p.position.z, 4.2, (c) => facing(c.x, c.z), p.position.y);
-    if (near) consider('car', near.x, near.z, 4.2, near);
+    if (near && !near.dmg?.blown && !(near.dmg?.fuse >= 0)) consider('car', near.x, near.z, 4.2, near);
     // a dump truck or excavator at the road work, from beside its cab or tracks
     const mach = this.roadWork?.nearestMachine(p.position.x, p.position.z, 2.5);
     if (mach && mach.d / 2.5 * facing(mach.x, mach.z) < score) { score = mach.d / 2.5 * facing(mach.x, mach.z); best = { mode: 'car', machine: mach }; }
@@ -2838,6 +2863,12 @@ class ThirdPersonControllerManager {
             nx, 0, nz, approachSpeed);
         }
 
+        // the helicopter flown into a building's wall: the wall hurt by it as by a car of its weight (building-damage.js)
+        if (heli && entity && c.wall && this.buildingDamage) {
+          const into = -(Math.sin(entity.heading) * entity.speed * nx + Math.cos(entity.heading) * entity.speed * nz);
+          if (into > 6) this.buildingDamage.impact(c, pos.x - nx * radius, pos.y + 1.1, pos.z - nz * radius, nx, nz, 2300, into, 'heli');
+        }
+
         if (carEntity) {
           // (a pole, a trunk or a post: met where it stands)
           const narrow = c.maxX - c.minX < 1.4 && c.maxZ - c.minZ < 1.4;
@@ -2856,8 +2887,15 @@ class ThirdPersonControllerManager {
             this.carImpactKick(carEntity, sinH, cosH, nx, nz, hit.dv, hit.x, hit.z);
             // (a wall taken hard, not a post, a barrier or a fence: the big hit, smashWall; nor a pump island's curb, the
             // bleachers or a road work machine, which have no siding or brick to throw)
-            if (hit.closing > WALL_SMASH && !narrow && !c.barrier && !c.knock && !c.thin && !c.rig && !c.stepOn && !c.stand && !(c.solid && c.obb)
-              && !carEntity.bike) this.smashWall(carEntity, c, hit, nx, nz, pos);
+            const wall = !narrow && !c.barrier && !c.knock && !c.thin && !c.rig && !c.stepOn && !c.stand && !(c.solid && c.obb) && !carEntity.bike;
+            const smashed = wall && hit.closing > WALL_SMASH && carEntity === this.entities.car && !!c.wall;
+            if (wall && hit.closing > WALL_SMASH) this.smashWall(carEntity, c, hit, nx, nz, pos);
+            // and the building hurt by it, by the energy it brought: a crack, a hole broken through, or, for a house hit
+            // hard enough (a semi or a tow truck at speed, or a car in a few hard hits), the house brought down
+            // (building-damage.js; `car`: the crash's pieces are already thrown, smashWall)
+            if (wall && c.wall && this.buildingDamage) {
+              this.buildingDamage.impact(c, hit.x, pos.y + 0.6, hit.z, nx, nz, carEntity.mass || carEntity.drive?.mass || 1500, hit.closing, smashed ? 'car' : 'heavy');
+            }
             if (hit.closing > 2.2) {
               carEntity.lastCollisionSpark = { x: hit.x, y: 0.56, z: hit.z, nx, nz, speed: hit.closing };
             }
@@ -2884,6 +2922,7 @@ class ThirdPersonControllerManager {
   // line lose the most, cornering grip only a little; brick that's wet is a touch slicker still. Dry, the car's own
   // On gravel and dirt the tires lose some of everything; the hot hatch (`dirt`) only a part of what any of it takes.
   roadDrive(c, D) {
+    D = this.hurtDrive(c, D);
     if (c.allTerrain) return D; // (the trail buggy's tyres bite in snow as on dry dirt)
     const road = roadCondition();
     const brick = road.wet > 0 && c.surface === SURFACE.brick ? 1 : 0;
@@ -2897,6 +2936,130 @@ class ThirdPersonControllerManager {
     W.grip = D.grip * keep(road.grip * (brick ? 0.94 : 1) * (loose ? 0.85 : 1));
     W.acceleration = D.acceleration * keep(road.pull * (loose ? 0.8 : 1));
     return W;
+  }
+
+  // A car hurt in a crash (car-damage.js) pulls away slower and tops out lower, by what health it has left; wrecked (or
+  // alight), its engine's dead and it only rolls. Made again only as that changes (in twentieths), so the roadDrive
+  // made from it is made again with it.
+  hurtDrive(c, D) {
+    const k = pullOf(c.dmg);
+    if (k >= 0.999) return D;
+    const step = Math.round(k * 20) / 20;
+    let W = this._hurtDrive;
+    if (!W || W._of !== D || W._k !== step) {
+      W = this._hurtDrive = { ...D, _of: D, _k: step };
+      W.acceleration = D.acceleration * step;
+      W.powerSpeed = (D.powerSpeed || D.speed) * Math.max(0.05, step);
+      W.speed = D.speed * (0.4 + 0.6 * step);
+      // (dead: no pull worth the name, though never quite none, which the body's pitch is measured against: updateCar)
+      if (step === 0) { W.acceleration = D.acceleration * 0.001; W.speed = 0.01; }
+    }
+    return W;
+  }
+
+  // The player's car hit (`dv` m/s of its speed taken) at (hx, hz), pushed along (nx, nz), at height `hy` over the
+  // ground (its bumpers' when not said): its health and its body dented (car-damage.js). A scrape along a wall gives
+  // many small hits a frame apart: only a harder one than the last, or the next after a moment, counts again.
+  hurtCar(car, nx, nz, dv, hx, hz, hy = null) {
+    if (!car?.dmg || car.dmg.blown || !(dv > 2.5)) return;
+    const at = toLocal(Number.isFinite(hx) ? hx : car.position.x, car.position.y + (hy ?? tumbleBody(car.kind || this.carLook?.kind).b),
+      Number.isFinite(hz) ? hz : car.position.z, car.position.x, car.position.y, car.position.z, car.heading, this._hurtAt ??= {});
+    this.hurtLocal(car, dv, at, dirToLocal(nx, nz, car.heading, this._hurtDir ??= {}));
+  }
+
+  // (the same, the hit's place and the way it pushed in the car's own frame: a tumbling car's roof or side on the ground)
+  hurtLocal(car, dv, at, dir) {
+    const d = car?.dmg;
+    if (!d || d.blown || car.bike || car.train || !(dv > 2.5)) return;
+    const now = performance.now();
+    if (now - (d.lastAt || 0) < 160 && dv < (d.lastDv || 0) * 1.3) return;
+    d.lastAt = now; d.lastDv = dv;
+    const spec = car.dmgSpec;
+    const was = d.hp;
+    const lit = hurt(d, dv, at, dir, spec);
+    if (car.dmgGeo && d.dirty) shapeGeometry(car.dmgGeo, d, spec);
+    log(`[damage] the car hit at ${Math.round(dv * 2.237)} mph: ${Math.round(was * 100)}% → ${Math.round(d.hp * 100)}% health`);
+    if (lit) {
+      log('[damage] the car is wrecked and catches fire');
+      if (car === this.entities.car && this.activeMode === 'car') this.onNotice?.('Your car is on fire: get out!');
+    }
+  }
+
+  // The player's car's smoke and fire each frame, whether they're in it or not, and its going up (car-damage.js,
+  // explosions.js); and the paint burning as the fire spreads
+  updateCarDamage(dt) {
+    const car = this.entities.car, d = car?.dmg, fx = this.explosions;
+    if (!d || !fx) return;
+    const r = tickDamage(d, dt);
+    if (d.dirty && car.dmgGeo) shapeGeometry(car.dmgGeo, d, car.dmgSpec);
+    else if (car.dmgGeo && Math.abs(d.burn - d.shown) > 0.02 && (d.scorchT = (d.scorchT || 0) - dt) <= 0) {
+      d.scorchT = 0.25;
+      scorchGeometry(car.dmgGeo, d, car.dmgSpec);
+    }
+    if (!r.smoke && !r.fire && !r.explode) return;
+    const pivot = car.chassisPivot || car.mesh;
+    pivot.updateWorldMatrix(true, false);
+    const at = engineOf(car.dmgSpec || BODY_SPECS.sedan, this._engineAt ??= new THREE.Vector3()).applyMatrix4(pivot.matrixWorld);
+    if (r.smoke) fx.fume(at.x, at.y, at.z, r.smoke, r.dark, dt, 0.6);
+    if (r.fire) {
+      const mid = (this._fireAt ??= new THREE.Vector3()).set(0, 0.5, ((car.dmgSpec?.zFront ?? 2.2) + (car.dmgSpec?.zRear ?? -2.2)) / 2).applyMatrix4(pivot.matrixWorld);
+      // (from the engine at first, the whole car once it's gone up)
+      const whole = d.blown ? 1 : 0.35;
+      fx.burn(mid.x * whole + at.x * (1 - whole), mid.y, mid.z * whole + at.z * (1 - whole), r.fire, dt, 1.5, car.heading, whole * 3.8 + 0.8);
+    }
+    if (r.explode) this.blowUpCar(car);
+  }
+
+  // The player's car going up (car-damage.js): the blast (explosions.js), the car thrown up off the ground and over, its
+  // glass gone, and the player in it blown out of its door (blowOut)
+  blowUpCar(car) {
+    const fx = this.explosions;
+    const inside = car === this.entities.car && this.activeMode === 'car';
+    const look = this.carLook || {};
+    fx?.explode(car.position.x, car.position.y + 0.7, car.position.z, 1, { hex: look.hex ?? 0x6c6f73, at: car });
+    if (inside) this.blowOut(car);
+    if (!car.tumble && !car.bike && !car.rig && !car.machine) this.startTumble(car, 0, 0, 0);
+    const T = car.tumble;
+    if (T) {
+      // up off the ground, turned over a little the way the blast took it
+      T.v.y = Math.max(T.v.y, 4 + Math.random() * 2.5);
+      T.w.x += (Math.random() - 0.5) * 3.2; T.w.z += (Math.random() - 0.5) * 3.2; T.w.y += (Math.random() - 0.5) * 1.5;
+      car.coasting = true;
+    }
+    if (car.headLights) for (const spot of car.headLights) spot.intensity = 0;
+    if (car.dmgGeo) shapeGeometry(car.dmgGeo, car.dmg, car.dmgSpec);
+    this.feelHit(inside ? 12 : 0);
+    log(`[damage] the ${look.kind || 'car'} goes up`);
+  }
+
+  // The player's car (in it or not) caught by a blast (main.js onBlast) going out along (ux, uz): dented on that side
+  // and hurt by it, a bike's rider thrown off, and a car shoved up and over by a strong one (car-tumble.js)
+  blastCar(car, ux, uz, dv) {
+    if (!(dv > 1)) return;
+    this.hurtCar(car, ux, uz, dv, car.position.x - ux * 2, car.position.z - uz * 2, 0.8);
+    if (car === this.entities.car && this.activeMode === 'car') this.feelHit(dv);
+    if (car.bike) { if (this.activeMode === 'car') this.throwMotoRider(dv, ux * dv * 0.5, uz * dv * 0.5); return; }
+    if (car.rig || car.machine || car.trailer || car.train || dv < 4) return;
+    if (!car.tumble) this.startTumble(car, ux, uz, dv * 0.4, car.position.x - ux, car.position.z - uz);
+    const T = car.tumble;
+    if (T) { T.v.x += ux * dv * 0.45; T.v.z += uz * dv * 0.45; T.v.y = Math.max(T.v.y, 1 + dv * 0.28); }
+    if (this.activeMode !== 'car') car.coasting = true;
+  }
+
+  // Blown out of the driver's door by their car going up: thrown limp, up and away from it, landing on foot
+  blowOut(car) {
+    const p = this.entities.person;
+    const sn = Math.sin(car.heading), cs = Math.cos(car.heading);
+    p.riding = null;
+    car.leftEmpty = true;
+    p.position.set(car.position.x + cs * 1.2, car.position.y + 0.8, car.position.z - sn * 1.2);
+    p.heading = car.heading;
+    p.rig.reset(p.position.x, p.position.z, p.heading, personGround, this);
+    if (this.activeMode !== 'person') this.setMode('person');
+    this.knockDown(cs * 6.5 + sn * 1.5, 6.5, -sn * 6.5 + cs * 1.5, (Math.random() - 0.5) * 6, 2.2);
+    rumble(0, 1, 1, 0.6);
+    this.jolt = 1;
+    log('[damage] blown out of the car');
   }
 
   // What the player feels of a hit in their car (`dv` m/s of its speed taken by it): a rumble as hard as the hit, and
@@ -2986,6 +3149,8 @@ class ThirdPersonControllerManager {
 
   carImpactKick(car, sin, cos, nx, nz, dv, hx, hz) {
     if (car === this.entities.car) this.feelHit(dv);
+    // its body dented and its health taken by the hit (car-damage.js)
+    if (car === this.entities.car) this.hurtCar(car, nx, nz, dv, hx, hz);
     // a tree on its roof goes on as the car was going before the hit, up off it (holidays.js)
     if (car === this.entities.car && this.carLook?.deco === 1 && dv > TREE_OFF_DV && this.flyingTrees) {
       const pivot = car.chassisPivot || car.mesh;
@@ -3092,6 +3257,8 @@ class ThirdPersonControllerManager {
     // what it carries on its roof or its bed thrown off too (car-cargo.js)
     if (p.cargo && p.cargoOn && dvP > 5 && this.parkedCars.spill?.(p, p.vx * 1.2 - hit.nx * 1.5, 1.2 + dvP * 0.12, p.vz * 1.2 - hit.nz * 1.5)) log(`[crash] the cargo flies off a parked ${p.kind}`);
     if (dvP > OTHER_TUMBLE_DV && this.parkedCars.tumble?.(p, -hit.nx, -hit.nz, dvP, hit.x, hit.z, tumbleBody(car.kind || this.carLook?.kind).b)) log(`[crash] a parked ${p.kind} is hit at ${Math.round(dvP * 2.237)} mph`);
+    // dented where it was hit, and its health taken by it (car-damage.js)
+    this.parkedCars.hurt?.(p, dvP, hit.x, hit.z, -hit.nx, -hit.nz, tumbleBody(car.kind || this.carLook?.kind).b);
     car.speed = a.vx * sin + a.vz * cos;
     car.vx = a.vx - sin * car.speed;
     car.vz = a.vz - cos * car.speed;
@@ -3159,6 +3326,15 @@ class ThirdPersonControllerManager {
       if (vn < 0) {
         p.vx -= nx * vn * 1.15; p.vz -= nz * vn * 1.15;
         p.w *= 0.6;
+        // a hard hit: the car dented where it met the wall, and the wall hurt by it if it's a building's
+        // (car-damage.js, building-damage.js)
+        const dv = -vn * 1.15;
+        if (dv > 2.5) {
+          const support = Math.abs(nx * o.cs - nz * o.sn) * o.hx + Math.abs(nx * o.sn + nz * o.cs) * o.hz;
+          const hx = o.cx - nx * support, hz = o.cz - nz * support;
+          this.parkedCars?.hurt?.(p, dv, hx, hz, nx, nz, airborne ? 0.9 : 0.55);
+          if (c.wall) this.buildingDamage?.impact(c, hx, y + 0.6, hz, nx, nz, p.mass, dv, p.tumble ? 'wreck' : 'car');
+        }
       }
     }
   }
@@ -3382,6 +3558,7 @@ class ThirdPersonControllerManager {
       if (Math.abs(left.speed) > 0.05 || Math.hypot(left.vx || 0, left.vz || 0) > 0.05) left.coasting = true;
     }
     this.coastEmpty(dt);
+    this.updateCarDamage(dt);
     this.driftBoats(dt, elapsed);
 
     // what the player isn't in, far from every player's view, isn't drawn (the map's marker still says where it is);
@@ -3471,7 +3648,7 @@ class ThirdPersonControllerManager {
     const car = this.entities.car;
     if (car.headLights) {
       // (a bike, a scooter or a board taken: one lamp, the pair's second dark; a hoverboard none)
-      const lamps = !car.bike ? 2 : this.carLook?.kind === 'hoverboard' ? 0 : 1;
+      const lamps = car.dmg?.blown ? 0 : !car.bike ? 2 : this.carLook?.kind === 'hoverboard' ? 0 : 1;
       car.headLights.forEach((spot, i) => {
         // Accelerating does not change the headlamp output or range.
         spot.intensity = i < lamps ? HEADLIGHTS.intensity * beamScale : 0;
@@ -4267,7 +4444,7 @@ class ThirdPersonControllerManager {
       if (c.trailer) this.towTrailer(c, step);
 
       // (and the nose up a touch more on the nitrous)
-      const targetPitch = -Math.max(-1, Math.min(1, acceleration / D.acceleration)) * D.pitch - (nos ? nos.on * D.pitch * 0.35 : 0);
+      const targetPitch = -Math.max(-1, Math.min(1, acceleration / Math.max(0.05, D.acceleration))) * D.pitch - (nos ? nos.on * D.pitch * 0.35 : 0);
       // a car's body rolls out of a bend with the tyres' pull; a bike leans into it, as far as the bend needs
       const turnRate = (nextSin * cos - nextCos * sin) / step;
       // (a pedal bike or scooter taken from the lane, `quiet`, leans gently and eases into it, as the player's own
@@ -4569,6 +4746,12 @@ class ThirdPersonControllerManager {
     // (set back on its wheels only with the player in it: left on its side, it lies there till they get back in)
     // (and the wheels turned, either way, rock it back over sooner)
     const state = stepTumble(T, dt, ground, curb, this.activeMode === 'car', +(this.keys.left || 0) + +(this.keys.right || 0));
+    // its roof or side come down hard on the ground: dented there, pushed in the way the ground pushed it (car-damage.js)
+    if (T.hitV > 3 && c === this.entities.car && c.dmg) {
+      const up = (this._tUp ??= new THREE.Vector3()).set(0, 1, 0).applyQuaternion((this._tQ ??= new THREE.Quaternion()).copy(T.q).invert());
+      this.hurtLocal(c, T.hitV * 0.9, T.hitAt, up);
+    }
+    T.hitV = 0;
     if (!big && T.big) log('[crash] the car goes up');
     if (!settling && T.settle) log(`[crash] at rest after ${T.t.toFixed(1)} s${T.settle.up > 0.9 ? '' : ', on its ' + (T.settle.up < -0.5 ? 'roof' : 'side') + ': set back on its wheels'}`);
     if (state !== 'moving' && state !== 'resting') {

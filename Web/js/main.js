@@ -55,6 +55,9 @@ import { createWaterSplash } from './water-splash.js';
 import { createSkidEffects } from './skid-effects.js';
 import { createWireSparks } from './wire-sparks.js';
 import { createWallDebris } from './wall-debris.js';
+import { createExplosions } from './explosions.js';
+import { createDamage, hurt as hurtDamage } from './car-damage.js';
+import { createBuildingDamage } from './building-damage.js';
 import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem } from './city-map.js';
 import { setupSceneCulling, updateSceneCulling, cullAlso, showShadowStandIns } from './scene-culling.js';
@@ -1034,6 +1037,29 @@ async function initApp() {
     audioSystem.cue(brick ? 'thud' : 'fence', at, 0.6 + strength * 0.4);
     audioSystem.cue('crash', at, 0.7 + strength * 0.3);
   };
+  // fire, smoke and blasts: a wrecked car's, burning and going up (explosions.js, car-damage.js), and the push of a
+  // blast on what's round it (onBlast, below)
+  const explosions = createExplosions(scene, { ground: (x, z, y) => controllerManager.getGroundHeight(x, z, 'car', y),
+    cue: (kind, at, i) => audioSystem?.cue(kind, at, i), sparks: wireSparks, debris: wallDebris });
+  controllerManager.explosions = explosions;
+  controllerManager.onNotice = (text) => showNotice(text, 3);
+  // what a heavy hit or a blast does to a building (building-damage.js): cracks, holes broken through, rubble, scorch,
+  // and a house brought down; somebody calls it in when the player's near, and they feel a house come down
+  const buildingDamage = createBuildingDamage(scene, {
+    ground: (x, z) => controllerManager.getGroundHeight(x, z, 'car'),
+    near: (x, z, r) => controllerManager.nearColliders(x, z, r),
+    debris: wallDebris, fx: explosions, cue: (kind, at, i) => audioSystem?.cue(kind, at, i),
+    onDamage: (kind, c, at) => {
+      const me = controllerManager.getActiveEntity().position, d = Math.hypot(me.x - at.x, me.z - at.z);
+      if (d < 80) trafficSystem.offence?.('building');
+      if (kind === 'down' && d < 120) {
+        const k = 1 - d / 120;
+        controllerManager.jolt = Math.max(controllerManager.jolt || 0, k * 0.8);
+        rumble(0, Math.min(1, k), Math.min(1, k * 0.7), 0.6 + k * 0.8);
+      }
+    }
+  });
+  controllerManager.buildingDamage = buildingDamage;
   controllerManager.parkedCars = parkedCars;
   // the cruisers chasing the player see what the player's car does: the things in their way off the road, and the ground
   // (ramps, kerbs, the stadium's stands) to drive up and fly off (traffic.js pursuit)
@@ -1387,20 +1413,124 @@ async function initApp() {
         log(`[crash] the bike flies off a ${v.bodyType}'s rack`);
       }
     }
-    if (dvCar < OTHER_TUMBLE_DV || v.bus || v.trailer || v.moto || v.riderRig || v.held || v.trap) return;
+    // the player's car dented and hurt by it, and the one in traffic hurt too (car-damage.js): enough small knocks
+    // wreck it as one big one does
+    controllerManager.hurtCar(pe, hit.nx, hit.nz, dvPlayer, hit.x, hit.z);
+    if (v.bus || v.trailer || v.moto || v.riderRig || v.held || v.trap) return;
+    const t = trafficHurt(v), before = t.hp;
+    hurtDamage(t, dvCar);
+    if (dvCar < OTHER_TUMBLE_DV && t.hp > 0) return;
+    if (wreckTraffic(v, hit.nx, hit.nz, hit.x, hit.z, dvCar, body.vx, body.vz, body.angularVel, before, tumbleBody(controllerManager.carLook?.kind).b)) {
+      log(`[crash] a ${v.bodyType} in traffic wrecked at ${Math.round(dvCar * 2.237)} mph`);
+    }
+  });
+  // A car in traffic's health (car-damage.js), kept with it while it's the same car: one far from where it was last
+  // hurt has been sent round again as another
+  const trafficHurts = new WeakMap();
+  function trafficHurt(v) {
+    let t = trafficHurts.get(v);
+    if (!t || Math.hypot(v.x - t.x, v.z - t.z) > 120) trafficHurts.set(v, t = createDamage(1500));
+    t.x = v.x; t.z = v.z;
+    return t;
+  }
+  // A car in traffic taken out of it as a wreck (a hard hit or a blast): left as a parked car riding the hit out as a
+  // rigid body (car-tumble.js), going (vx, vz) and turning `w`, the hit (`dv` along -(nx, nz) at (hx, hz)) denting it;
+  // `hp` its health before the hit. Answers the wreck, or null.
+  function wreckTraffic(v, nx, nz, hx, hz, dv, vx, vz, w, hp = 1, atY = null) {
     const taken = trafficSystem.takeCar(v.x, v.z, 0.6);
-    if (!taken) return;
+    if (!taken) return null;
     const done = parkedCars.take(null, { kind: taken.kind, hex: taken.hex, style: taken.style, deco: v.deco ?? taken.deco, ...(taken.rack ? { rack: taken.rack, bikeHex: taken.bikeHex, bike: v.bike } : {}), x: taken.x, z: taken.z, yaw: taken.yaw, y: 0, lit: true });
     const p = done?.collider?.parked;
-    if (!p) return;
+    if (!p) return null;
     addColliders([done.collider]);
-    p.vx = body.vx; p.vz = body.vz; p.w = body.angularVel;
-    parkedCars.tumble(p, -hit.nx, -hit.nz, dvCar, hit.x, hit.z, tumbleBody(controllerManager.carLook?.kind).b);
+    p.vx = vx; p.vz = vz; p.w = w;
+    parkedCars.tumble(p, -nx, -nz, dv, hx, hz, atY);
     // a wreck stays while the player's about, not for good (cleared once they're well away, and not kept for the next play)
     parkedCars.unsave(p);
     wrecks.push(p);
-    log(`[crash] a ${taken.kind} in traffic wrecked at ${Math.round(dvCar * 2.237)} mph`);
-  });
+    // its health as it was in traffic, then this hit's dent (car-damage.js)
+    p.dmg = createDamage(p.mass);
+    p.dmg.hp = hp;
+    parkedCars.hurt(p, dv, hx, hz, -nx, -nz, atY);
+    return p;
+  }
+  // A wrecked parked car going up (car-damage.js): the blast (explosions.js), and the car thrown up and over by it
+  function blowUpParked(c) {
+    explosions.explode(c.x, c.g + c.y + 0.7, c.z, 1, { hex: c.hex, at: c });
+    parkedCars.launch(c, 0, 4 + Math.random() * 2.5, 0, 3.2);
+    log(`[damage] a ${c.kind} goes up`);
+  }
+  // The push of a blast at (x, y, z) (explosions.js, `power` 1 a car's tank) on what's round it: the parked cars and
+  // wrecks dented and thrown (and set alight in turn by a big enough one), the cars in traffic near enough wrecked, the
+  // player's car hurt and shoved, the player on foot and anyone else near knocked off their feet, the poles, trees and
+  // signs near it felled, the buildings' walls scorched and broken (building-damage.js), and the player feels it
+  const _blastNear = [];
+  explosions.onBlast = (x, y, z, power, at) => {
+    const R = 10 * Math.sqrt(power), cm = controllerManager;
+    for (const c of parkedCars.around(x, z, R, _blastNear)) {
+      if (c === at) continue;
+      const dx = c.x - x, dz = c.z - z, d = Math.max(0.5, Math.hypot(dx, dz)), s = 1 - d / R;
+      if (s <= 0) continue;
+      const ux = dx / d, uz = dz / d, dv = 18 * power * s * s;
+      parkedCars.hurt(c, dv, c.x - ux, c.z - uz, ux, uz, 0.8);
+      if (dv > 3) parkedCars.launch(c, ux * dv * 0.5, 1 + dv * 0.3, uz * dv * 0.5, s * 4);
+    }
+    for (const v of trafficSystem.cars) {
+      if (!v.edge || v.bus || v.trailer || v.moto || v.riderRig || v.held || v.trap) continue;
+      const dx = v.x - x, dz = v.z - z;
+      if (dx * dx + dz * dz > R * R) continue;
+      const d = Math.max(0.5, Math.hypot(dx, dz)), s = 1 - d / R, ux = dx / d, uz = dz / d, dv = 18 * power * s * s;
+      const t = trafficHurt(v), before = t.hp;
+      hurtDamage(t, dv);
+      if (dv < 4 && t.hp > 0) continue;
+      const sn = Math.sin(v.yaw || 0), cs = Math.cos(v.yaw || 0), sp = v.speed || 0;
+      const p = wreckTraffic(v, -ux, -uz, v.x - ux, v.z - uz, dv, sn * sp, cs * sp, 0, before, 0.8);
+      if (p && dv > 3) parkedCars.launch(p, ux * dv * 0.3, 1 + dv * 0.3, uz * dv * 0.3, s * 4);
+    }
+    const car = cm.entities.car;
+    if (car && car !== at && !car.train) {
+      const dx = car.position.x - x, dz = car.position.z - z, d = Math.max(0.5, Math.hypot(dx, dz));
+      if (d < R) { const s = 1 - d / R; cm.blastCar(car, dx / d, dz / d, 18 * power * s * s); }
+    }
+    if (cm.activeMode === 'person' || cm.activeMode === 'cyclist') {
+      const me = cm.getActiveEntity().position, dx = me.x - x, dz = me.z - z, d = Math.max(0.5, Math.hypot(dx, dz));
+      if (d < R * 0.85 && Math.abs(me.y - y) < 4) {
+        const s = 1 - d / (R * 0.85), v = 4 + 10 * power * s;
+        if (cm.activeMode === 'cyclist') cm.throwRider(v, dx / d * v, dz / d * v);
+        else cm.knockDown(dx / d * v, 2 + 5 * s, dz / d * v, (Math.random() - 0.5) * 4, 1 + s);
+      }
+    }
+    // the people round it, thrown outward from it
+    if (trafficSystem.knockBy) {
+      for (const r of [2, 5, 8.5]) {
+        if (r > R) break;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2, v = 3 + 9 * power * (1 - r / R);
+          trafficSystem.knockBy(x + Math.cos(a) * r, y, z + Math.sin(a) * r, r * 0.5 + 1, Math.cos(a) * v, Math.sin(a) * v);
+        }
+      }
+    }
+    // the poles, trees, signs and the like near it, felled outward (knockdowns.js)
+    for (const col of cm.nearColliders(x, z, R * 0.6)) {
+      if (!col.knock || col.knock.down) continue;
+      const cx = (col.minX + col.maxX) / 2, cz = (col.minZ + col.maxZ) / 2, dx = cx - x, dz = cz - z, d = Math.max(0.5, Math.hypot(dx, dz));
+      const s = 1 - d / (R * 0.6);
+      if (s > 0) knockdowns.hit(col, 22 * power * s, 1500, dx / d, dz / d);
+    }
+    buildingDamage?.blast(x, y, z, power);
+    // felt by the player, the nearer the harder
+    const me = cm.getActiveEntity().position, dme = Math.hypot(me.x - x, me.z - z);
+    if (dme < 90) {
+      const k = 1 - dme / 90;
+      cm.jolt = Math.max(cm.jolt || 0, k);
+      rumble(0, Math.min(1, k * 1.1), Math.min(1, k * 0.9), 0.3 + k * 0.5);
+      if (dme < 60) trafficSystem.offence?.('explosion');
+    }
+  };
+  // (`?debug-damage` in the page's address: a handle on all of it from the console, to try it without the drive)
+  if (new URLSearchParams(location.search).has('debug-damage')) {
+    window.__damage = { cm: controllerManager, parkedCars, trafficSystem, explosions, buildingDamage, wreckTraffic, blowUpParked };
+  }
   trafficSystem.setPlayerStruckListener?.((vx, vz, speed, type, who = 0) => {
     const cm = who && split.second ? split.second.cm : controllerManager;
     const at = cm.getActiveEntity().position;
@@ -1903,7 +2033,9 @@ async function initApp() {
     p.riding = null;
     cm.setMode('person');
     if (GROUND_KINDS.has(cm.entities.car.machine)) { const c = cm.entities.car; airportPart.made.leaveGround(c.position.x, c.position.z, c.heading, cartYaws(c)); }
-    if (!isOwnLook(cm.carLook)) cm.restyleCar({ kind: 'sports', hex: 0xffcb05, style: 0 });
+    // (their own car made new again if it was hurt or burnt: car-damage.js)
+    const hurtCar = cm.entities.car.dmg && (cm.entities.car.dmg.hp < 1 || cm.entities.car.dmg.dents.length);
+    if (!isOwnLook(cm.carLook) || hurtCar) cm.restyleCar({ kind: 'sports', hex: 0xffcb05, style: 0 });
     // (and a train they drove or left standing back on its timetable: railways.js)
     railways.home?.();
     roadWork.home();
@@ -1918,6 +2050,8 @@ async function initApp() {
     riverPeoplePart.made.release?.();
     // what's been thrown off parked cars cleared away, the kayaks gone into the river with it (car-cargo.js)
     looseCargo.reset();
+    // the buildings' holes, cracks and rubble gone, and every house standing again (building-damage.js)
+    buildingDamage.reset(allColliders);
     kayakLaunches.clearAdrift?.();
     dropColliderCells();
     for (const [mode, s] of Object.entries(SCENIC_STARTS)) {
@@ -2210,6 +2344,10 @@ async function initApp() {
       // the car the player had is left parked where it is (a machine from the road work, back on the ground there)
       drop = { ...cm.carLook, x: car.position.x, z: car.position.z, yaw: car.heading,
         y: Math.max(0, car.position.y - cm.getGroundHeight(car.position.x, car.position.z, 'car', -Infinity)) };
+      // (hurt, it's left as it is: dented, smoking or burnt, and lying as it lies if it's on its side or roof:
+      // car-damage.js, parked-cars.js)
+      if (car.dmg && (car.dmg.hp < 1 || car.dmg.dents.length)) drop.dmg = car.dmg;
+      if (car.tumble?.rested) { drop.q = car.tumble.q.clone(); drop.ty = car.tumble.p.y; }
       // (a train they had stands on its line where they left it: railways.js)
       if (car.train) { cm.leaveTrain(); drop = null; }
       else if (GROUND_KINDS.has(car.machine)) { airportPart.made.leaveGround(drop.x, drop.z, drop.yaw, cartYaws(car)); drop = null; }
@@ -3414,7 +3552,9 @@ async function initApp() {
         // the trailers' ramps and the rollbacks' beds to drive up (the rigs themselves are the first player's to take)
         truckRigs: { rampTop: (x, z, y, wide) => truckRigs.rampTop(x, z, y, wide), nearest: () => null, emptyTrailer: () => null },
         // (and the pieces a wall they hit throws, and its sound: wall-debris.js)
-        wallDebris: cm.wallDebris, onWallSmash: cm.onWallSmash } });
+        wallDebris: cm.wallDebris, onWallSmash: cm.onWallSmash,
+        // (and the fire and blasts of a wrecked car, and what a crash does to the buildings: explosions.js, building-damage.js)
+        explosions: cm.explosions, buildingDamage: cm.buildingDamage, onNotice: cm.onNotice } });
     // the boxes that come and go as the city streams are patched into their cells too (addColliders)
     colliderManagers.push(split.second.cm);
     split.kept = null;
@@ -3485,6 +3625,9 @@ async function initApp() {
     knockdowns.update(dt);
     wireSparks.update(dt);
     wallDebris.update(dt);
+    parkedCars.stepDamage(dt, explosions, blowUpParked);
+    explosions.update(dt, cameraSystem.camera);
+    buildingDamage.update(dt);
     looseCargo.update(dt);
     flyingTrees.update(dt);
     clearWrecks(dt);

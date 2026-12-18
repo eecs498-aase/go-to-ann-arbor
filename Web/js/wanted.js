@@ -25,7 +25,10 @@ const KINDS = {
   sceneHurt: { sev: 3, stars: 'always', fine: 100, jail: 90, law: 'MCL 257.617a', what: 'Leaving the scene of a crash with an injury' },
   pedestrian: { sev: 3, stars: 'always', fine: 500, jail: 93, law: 'MCL 257.626', what: 'Reckless driving: knocking down a pedestrian' },
   cop: { sev: 3, stars: 'seen', fine: 500, jail: 93, law: 'MCL 257.626', what: 'Reckless driving: ramming a police car' },
-  flee: { sev: 2, stars: 'seen', fine: 500, jail: 730, law: 'MCL 257.602a', what: 'Failing to stop for a police officer' }
+  flee: { sev: 2, stars: 'seen', fine: 500, jail: 730, law: 'MCL 257.602a', what: 'Failing to stop for a police officer' },
+  // a car blown up and a building wrecked near the player (main.js onBlast, building-damage.js): somebody calls it in
+  explosion: { sev: 3, stars: 'always', fine: 10000, jail: 1825, law: 'MCL 750.74', what: 'Burning personal property: a car set alight' },
+  building: { sev: 2, stars: 'always', fine: 10000, jail: 1825, law: 'MCL 750.380', what: 'Malicious destruction of a building' }
 };
 const ORDER = Object.keys(KINDS);
 // what's knocked down, by the kind knockdowns.js gives it: one, and more than one
