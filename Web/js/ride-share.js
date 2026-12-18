@@ -1,7 +1,8 @@
 // A2 Rides: drive for a ride-hailing app. In any car (a police cruiser and the ambulance too), U, the pad's d-pad down
 // or the touch Rides button goes online. A request is offered from someone waiting at the curb a few hundred metres
 // away, on a real street (GEO.roadGraph, not the freeways), with the trip and its fare: the same press accepts it,
-// letting it run out declines it. Accepted, a maize beacon stands over them and the map's GPS route (city-map.js
+// letting it run out declines it. Riders are always queued: an offer comes the moment the driver goes online, and the
+// next one as soon as an offer is declined or a ride ends. Accepted, a maize beacon stands over them and the map's GPS route (city-map.js
 // `waypoint`) leads there. The same press with nothing offered goes offline (pressed twice with a passenger aboard);
 // Shift-U always does. Stop beside them and they get in,
 // then it's a blue beacon and the route to one of the town's landmarks (city-config.js LANDMARKS) with a clock on it.
@@ -15,12 +16,14 @@ import { groundHeight } from './terrain.js';
 import { LANDMARKS } from './city-config.js';
 import { findRoute } from './city-map.js';
 import { speedLimitAt } from './speed-limits.js';
+import { PersonCrowd, PersonRig } from './pedestrians.js';
 
 const PICKUP_NEAR = 160, PICKUP_FAR = 520;     // m from the car a request comes from
 const TRIP_NEAR = 700, TRIP_FAR = 3200;        // m from the pickup to the drop-off
 const ARRIVE = 16;                              // m: close enough to the curb spot
 const STOPPED = 3;                              // m/s: slow enough to count as stopped
-const BOARD_SECS = 1.2;                         // stopped beside them this long and they're in
+const BOARD_SECS = 6;                           // stopped beside them, they're in once they reach the car, or after this long
+const WALK = 2.2;                               // m/s: the passenger's walk over to the car
 const LEFT_CAR_SECS = 10;                       // out of the car this long with a passenger and they leave
 const OFFER_SECS = 12;                          // an offer not taken in this long is declined
 const CONFIRM_SECS = 3;                         // a second press within this long goes offline mid-ride
@@ -110,19 +113,40 @@ function nearestCurb(x, z) {
   return best;
 }
 
-// A tall soft column of light over a spot, seen from far off, and a ring on the ground at its foot
+// The marker over a spot: a tall column of light seen from far off, a floating diamond above it, and on the ground
+// the zone to stop in (ARRIVE across, filled, with a bright edge) that brightens while the car is inside it.
+// Normal blending, not additive, so it still shows against a bright daytime sky and pale roads.
 function makeBeacon(color) {
   const group = new THREE.Group();
-  const mat = new THREE.MeshBasicNodeMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false,
-    blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 90, 20, 1, true).translate(0, 45, 0), mat);
-  const ringMat = new THREE.MeshBasicNodeMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(ARRIVE * 0.55, ARRIVE * 0.62, 48).rotateX(-Math.PI / 2).translate(0, 0.15, 0), ringMat);
-  group.add(column, ring);
+  const basic = (opacity, extra = {}) => new THREE.MeshBasicNodeMaterial({ color, transparent: true, opacity,
+    depthWrite: false, side: THREE.DoubleSide, fog: false, ...extra });
+  const columnMat = basic(0.4);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 70, 16, 1, true).translate(0, 35, 0), columnMat);
+  const diamondMat = basic(0.95);
+  const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(1.4).scale(1, 1.6, 1), diamondMat);
+  diamond.position.y = 5.5;
+  // the zone on the ground, drawn over the road (no depth test against it) and lifted clear of the curb
+  const discMat = basic(0.22, { depthTest: false });
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(ARRIVE, 48).rotateX(-Math.PI / 2).translate(0, 0.35, 0), discMat);
+  const edgeMat = basic(0.9, { depthTest: false });
+  const edge = new THREE.Mesh(new THREE.RingGeometry(ARRIVE - 0.9, ARRIVE, 64).rotateX(-Math.PI / 2).translate(0, 0.36, 0), edgeMat);
+  disc.renderOrder = edge.renderOrder = 5;
+  group.add(column, diamond, disc, edge);
   group.visible = false;
-  group.userData.mats = [mat, ringMat];
+  Object.assign(group.userData, { columnMat, discMat, diamond });
   return group;
 }
+// stand the marker's pieces up and let them breathe: the diamond spins and bobs, the zone brightens with the car in it
+function animateBeacon(b, inside, t, far) {
+  const { columnMat, discMat, diamond } = b.userData;
+  // the zone is drawn through walls, so only near enough to be driving for it
+  b.children[2].visible = b.children[3].visible = far < 180;
+  diamond.rotation.y = t * 1.6;
+  diamond.position.y = 5.5 + Math.sin(t * 2.4) * 0.4;
+  columnMat.opacity = 0.32 + 0.12 * Math.sin(t * 4);
+  discMat.opacity = inside ? 0.45 + 0.1 * Math.sin(t * 10) : 0.2;
+}
+const riderGround = (o, x, z) => groundHeight(x, z);
 
 class RideShare {
   constructor({ scene, cm, cameraSystem, mapSystem, trafficSystem, notice, soundOn }) {
@@ -135,6 +159,11 @@ class RideShare {
     this.pickupBeacon = makeBeacon(0xffcb05);
     this.dropBeacon = makeBeacon(0x2f8cff);
     scene.add(this.pickupBeacon, this.dropBeacon);
+    // the passenger waiting at the curb: a real person, standing facing the street until the car stops, then walking
+    // over to it (pedestrians.js, one drawn at most)
+    this.crowd = new PersonCrowd(1, { farDistance: Infinity });
+    this.crowd.meshes.forEach((m) => scene.add(m));
+    this.rider = null;
     this.sounds = {
       ping: sound.tone({ wave: 'sine', from: 880, to: 1320, attack: 0.005, hold: 0.06, release: 0.18, volume: 0.5, name: 'ride-ping' }),
       door: sound.tone({ wave: 'noise', from: 200, attack: 0.002, hold: 0.03, release: 0.09, volume: 0.35, name: 'ride-door' }),
@@ -170,10 +199,12 @@ class RideShare {
     if (!this.inCar) { this.notice('Get in a car to drive for A2 Rides', 2.2); return; }
     this.online = true;
     this.state = 'waiting';
-    this.wait = 2 + random() * 3;
+    this.wait = 0;
     this.el.classList.add('show');
-    this.notice('A2 Rides: you\'re online. Waiting for a request…', 2.5);
     log('[rides] online');
+    // riders are always queued: the first request is offered the moment the driver goes online
+    this.request();
+    if (this.state !== 'offer') this.notice('A2 Rides: you\'re online. Finding a request…', 2);
   }
   goOffline(why) {
     if (this.ride && this.state === 'riding') this.notice(`${this.ride.name} got out. ${why}`, 2.5);
@@ -188,6 +219,7 @@ class RideShare {
     if (this.ride && this.mapSystem.waypoint === this.ride.wp) this.mapSystem.waypoint = null;
     this.ride = null;
     this.pickupBeacon.visible = this.dropBeacon.visible = false;
+    this.rider = null;
   }
   routeTo(x, z, name) {
     const wp = { x, z, name };
@@ -196,16 +228,17 @@ class RideShare {
   }
 
   // a new request: someone at a curb near the car, going to a landmark across town
-  request() {
+  // `quiet`: offered in the panel only, leaving the notice bar to what just happened (a rating, a cancellation)
+  request(quiet = false) {
     const p = this.car.position;
     const near = curbs().filter((c) => { const d = Math.hypot(c.x - p.x, c.z - p.z); return d > PICKUP_NEAR && d < PICKUP_FAR; });
-    if (!near.length) { this.wait = 3; return; }
+    if (!near.length) { this.wait = 1; return; }
     const from = pick(near);
     const places = LANDMARKS.filter((l) => (!l.art || l.art === 'golf') && !/^(fishing|champion)-/.test(l.id))
       .filter((l) => { const d = Math.hypot(l.x - from.x, l.z - from.z); return d > TRIP_NEAR && d < TRIP_FAR; });
-    if (!places.length) { this.wait = 3; return; }
+    if (!places.length) { this.wait = 1; return; }
     const place = pick(places), to = nearestCurb(place.x, place.z);
-    if (!to) { this.wait = 3; return; }
+    if (!to) { this.wait = 1; return; }
     // the trip and the way to the pickup along the streets, as the GPS will draw them
     const kind = pickKind(), trip = routeLength(from.x, from.z, to.x, to.z), toPickup = routeLength(p.x, p.z, from.x, from.z);
     this.ride = { name: pick(NAMES), kind, k: KINDS[kind], from, to, place: place.short || place.name, trip, toPickup,
@@ -213,12 +246,17 @@ class RideShare {
       lastHitAt: this.cm._hitAt || 0, stars: 0, speedingFor: 0, sirenFor: 0 };
     this.state = 'offer';
     this.play('ping');
-    this.notice(`Ride request: ${this.ride.name} → ${this.ride.place} · ${distText(trip)} · ${money(this.ride.fare)}`, 3);
+    if (!quiet) this.notice(`Ride request: ${this.ride.name} → ${this.ride.place} · ${distText(trip)} · ${money(this.ride.fare)}`, 3);
     log(`[rides] offer: ${this.ride.name} (${kind}) ${from.street} → ${this.ride.place}, ${Math.round(trip)} m by road, ${Math.round(toPickup)} m to pick up`);
   }
   accept() {
     const r = this.ride;
     this.state = 'pickup';
+    // dressed by a seed of their own; standing on the curb spot, facing the street
+    const seed = random() * 1000;
+    this.rider = new PersonRig({ seed, scale: 0.92 + random() * 0.14, female: random() < 0.5, girth: 0.9 + random() * 0.2, hair: random() * 0.7 });
+    r.px = r.from.x; r.pz = r.from.z; r.heading = Math.atan2(r.from.cx - r.from.x, r.from.cz - r.from.z);
+    this.rider.reset(r.px, r.pz, r.heading, riderGround);
     this.placeBeacon(this.pickupBeacon, r.from);
     this.routeTo(r.from.x, r.from.z, `Pick up ${r.name}`);
     this.play('door', { pitch: 1.6, volume: 0.6 });
@@ -241,13 +279,38 @@ class RideShare {
   onJump(air) { if (this.ride) this.react('jump', Math.min(2, 0.6 + air / 2), this.ride.k.onJump); }
   onPedestrian() { if (this.ride) this.react('ped', 1, ['WHAT WAS THAT?!', 'Did you just hit someone?!']); }
 
+  // the waiting passenger, drawn each frame: they stand at the curb, and walk to the car once it's stopped by them
+  drawRider(dt) {
+    this.crowd.begin();
+    const r = this.ride, rig = this.rider;
+    if (rig && r && this.state === 'pickup') {
+      const car = this.car?.position;
+      if (car && r.boarding > 0) {
+        const dx = car.x - r.px, dz = car.z - r.pz, d = Math.hypot(dx, dz);
+        if (d > 1.6) { r.heading = Math.atan2(dx, dz); const step = Math.min(d - 1.6, WALK * dt); r.px += dx / d * step; r.pz += dz / d * step; }
+      }
+      rig.update(dt, r.px, r.pz, r.heading, riderGround);
+      this.crowd.add(rig, 0);
+    }
+    this.crowd.end();
+    const t = performance.now() / 1000, p = this.cm.getActiveEntity()?.position;
+    for (const [b, at] of [[this.pickupBeacon, r?.from], [this.dropBeacon, r?.to]]) {
+      if (!b.visible || !at || !p) continue;
+      const far = Math.hypot(p.x - at.x, p.z - at.z);
+      animateBeacon(b, this.inCar && far < ARRIVE, t, far);
+    }
+  }
+
   update(dt) {
+    this.drawRider(dt);
     if (!this.online) return;
     const r = this.ride;
     // an offer runs out whether the driver is in the car or not
     if (this.state === 'offer' && (r.offerLeft -= dt) <= 0) {
       log(`[rides] declined ${r.name}`);
-      this.ride = null; this.state = 'waiting'; this.wait = 4 + random() * 4;
+      // the next rider in the queue is offered at once
+      this.ride = null; this.state = 'waiting'; this.wait = 0;
+      this.request();
       this.render();
       return;
     }
@@ -264,14 +327,15 @@ class RideShare {
     const car = this.car, p = car.position, speed = Math.abs(car.speed || 0);
 
     if (this.state === 'waiting') {
-      if ((this.wait -= dt) <= 0) this.request();
+      if ((this.wait -= dt) <= 0) this.request(true);
     } else if (this.state === 'pickup') {
       r.waitLeft -= dt;
       if (r.waitLeft <= 0) {
         this.notice(`${r.name} cancelled the ride.`, 2.5);
-        this.endRide(); this.state = 'waiting'; this.wait = 4 + random() * 4;
+        this.endRide(); this.state = 'waiting'; this.wait = 0;
       } else if (Math.hypot(p.x - r.from.x, p.z - r.from.z) < ARRIVE && speed < STOPPED) {
-        if ((r.boarding += dt) >= BOARD_SECS) this.board();
+        r.boarding += dt;
+        if (Math.hypot(p.x - r.px, p.z - r.pz) < 2.4 || r.boarding >= BOARD_SECS) this.board();
       } else r.boarding = 0;
     } else if (this.state === 'riding') {
       r.timeLeft -= dt;
@@ -316,6 +380,7 @@ class RideShare {
     const r = this.ride;
     this.state = 'riding';
     this.pickupBeacon.visible = false;
+    this.rider = null;
     this.placeBeacon(this.dropBeacon, r.to);
     this.routeTo(r.to.x, r.to.z, r.place);
     r.timeLimit = r.timeLeft = r.trip / r.k.pace + 20;
@@ -351,7 +416,7 @@ class RideShare {
     log(`[rides] ${how}: ${r.name} ${stars}★ ${money(fare)} + ${money(tip)}; ${st.rides} rides, ${money(st.earned)}`);
     this.endRide();
     this.state = 'waiting';
-    this.wait = 5 + random() * 4;
+    this.wait = 0;
   }
 
   // the panel at the top: what's next, how far, the clock and the passenger's mood, and an arrow toward the spot
@@ -360,7 +425,6 @@ class RideShare {
     const avg = st.rides ? (st.starsSum / st.rides).toFixed(2) : '–';
     this.$('.ride-earned').textContent = `${money(st.earned)} · ${avg}★`;
     const arrow = this.$('.ride-arrow'), l1 = this.$('.ride-line1'), l2 = this.$('.ride-line2');
-    this.pickupBeacon.userData.mats[0].opacity = 0.25 + 0.15 * Math.sin(performance.now() / 250);
     if (!r) {
       this.el.classList.remove('offer');
       l2.classList.remove('late');
@@ -395,6 +459,7 @@ class RideShare {
   dispose() {
     this.endRide();
     this.pickupBeacon.removeFromParent(); this.dropBeacon.removeFromParent();
+    for (const m of this.crowd.meshes) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
     for (const b of [this.pickupBeacon, this.dropBeacon]) b.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     this.el.remove();
   }

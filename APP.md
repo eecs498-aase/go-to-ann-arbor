@@ -179,12 +179,14 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
 - The game remembers where the player was between launches (`save('player')`, version 2 since the move from New York).
 - **A2 Rides** (ride-share.js, a class main.js makes one of; the panel is `.ride-panel` in style.css): drive for a
   ride-hailing app of the town's own (no real company's name or look). In any car, the police cruiser and the ambulance
-  included, U (the pad's d-pad down, a touch Rides button shown only in a car) goes online; a request is offered a few
-  seconds later from a curb spot 160-520 m off on a named street (GEO.roadGraph links, not freeways or ramps, a spot
+  included, U (the pad's d-pad down, a touch Rides button shown only in a car) goes online; riders are always queued, so a
+  request is offered at once (and the next as soon as one is declined or a ride ends) from a curb spot 160-520 m off on a named street (GEO.roadGraph links, not freeways or ramps, a spot
   every 60 m) to one of the town's LANDMARKS 0.7-3.2 km on, with its fare from the GPS route's length (city-map.js
-  `findRoute`): the same press within 12 s accepts it, else it's declined. Accepted: a maize column of light at the
-  pickup and the map's `waypoint` route there; stopped within 16 m for 1.2 s they board, and it's a blue column and the
-  route to the drop-off, with a clock (the trip at the passenger's pace + 20 s). Four kinds of passenger (`KINDS`:
+  `findRoute`): the same press within 12 s accepts it, else it's declined. Accepted: the passenger stands at the curb spot as a real
+  person (pedestrians.js `PersonRig` in a one-person `PersonCrowd`), facing the street, under a maize column of light
+  with a spinning diamond and a filled zone ARRIVE (16 m) across on the ground (drawn through walls within 180 m, brighter
+  with the car inside), and the map's `waypoint` route there; stopped in the zone, they walk over and get in on reaching
+  the car (or after 6 s), and it's the same marker in blue and the route to the drop-off, with a clock (the trip at the passenger's pace + 20 s). Four kinds of passenger (`KINDS`:
   chill, late, nervous, thrill) take crashes (controllers.js `_hitAt`/`_hitS` from `feelHit`), a car jump (main.js
   `onJumpStats`), a person knocked down, police stars, speeding 12 mph over the limit, the siren and lateness each their
   own way, in their mood, and say so in the notice bar; in a cruiser or the ambulance they remark on it first. Stopped
