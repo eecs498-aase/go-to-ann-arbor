@@ -5,12 +5,12 @@ Run it from anywhere inside your clone:
 
     python3 collect-sessions.py
 
-It looks through the sessions Codex keeps in ~/.codex/sessions and the ones
-Claude Code keeps in ~/.claude/projects, and keeps each session that ran in
-this repo (or a folder inside it). Those go into hackathon-3-sessions.zip at
-the top of the repo, which git ignores. Hand that zip in where the course
-tells you to. Do not commit it: session files hold every prompt and tool
-output, and they are yours.
+It checks active and archived Codex sessions in ~/.codex and ~/.codex-umich,
+and Claude Code sessions in ~/.claude/projects. It keeps each session that
+ran in this repo (or a folder inside it). Those go into hackathon-3-sessions.zip
+at the top of the repo, which git ignores. Hand that zip in where the course
+tells you to. Do not commit it: session files hold every prompt and tool output,
+and they are yours.
 
 If you set CODEX_HOME or CLAUDE_CONFIG_DIR, it looks there instead.
 """
@@ -44,7 +44,15 @@ def inside(path, root):
 
 
 def codex_sessions(root):
-    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    home = os.environ.get("CODEX_HOME")
+    if home:
+        return codex_sessions_in(root, Path(home), "codex")
+    found = codex_sessions_in(root, Path.home() / ".codex", "codex")
+    found.extend(codex_sessions_in(root, Path.home() / ".codex-umich", "codex-umich"))
+    return found
+
+
+def codex_sessions_in(root, home, archive_dir):
     found = []
     for folder in ("sessions", "archived_sessions"):
         base = home / folder
@@ -57,7 +65,7 @@ def codex_sessions(root):
                         rec = json.loads(line)
                         if isinstance(rec, dict) and rec.get("type") == "session_meta":
                             if inside(rec.get("payload", {}).get("cwd", ""), root):
-                                found.append((f, Path("codex") / f.relative_to(home)))
+                                found.append((f, Path(archive_dir) / f.relative_to(home)))
                             break
             except (OSError, ValueError):
                 continue

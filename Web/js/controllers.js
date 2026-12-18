@@ -1,3 +1,5 @@
+import { MICHIGAN_OUTFITS, MICHIGAN_HATS, createMichiganHat, disposeMichiganHat } from './michigan-gear.js';
+import { createEagle, eagleSpawn, placeEagle, updateEagle } from './eagle-flight.js';
 import { BIKE_OFF_DV, carBikeGroup, bikeOnCar } from './car-bikes.js';
 import { carCargoGroup } from './car-cargo.js';
 import { carDecorGroup, TREE_OFF_DV } from './holidays.js';
@@ -576,6 +578,8 @@ class ThirdPersonControllerManager {
       kayak: this.createKayakEntity()
     };
     this.carLook = { ...OWN_CAR };
+    this.wardrobe = { outfit: 'everyday', hat: 'none' };
+    this.wardrobeHat = null;
     // the player starts in their car; everything else waits empty where it stands, with nobody drawn in it
     this.entities.person.riding = 'car';
     this.entities.car.leftEmpty = false;
@@ -608,6 +612,28 @@ class ThirdPersonControllerManager {
     this.parachute();
 
     this.bindKeyboard();
+  }
+
+  setWardrobe(choices) {
+    const outfit = Object.hasOwn(MICHIGAN_OUTFITS, choices?.outfit) ? choices.outfit : 'everyday';
+    const hat = MICHIGAN_HATS.includes(choices?.hat) ? choices.hat : 'none';
+    const { person, cyclist, kayak } = this.entities;
+    for (const crowd of [person.crowd, cyclist.riderCrowd, kayak.paddlerCrowd]) {
+      crowd.outfit.value = MICHIGAN_OUTFITS[outfit];
+    }
+    if (hat !== this.wardrobe.hat) {
+      this.disposeWardrobeHat();
+      if (hat !== 'none') {
+        this.wardrobeHat = createMichiganHat(hat);
+        this.scene.add(this.wardrobeHat);
+      }
+    }
+    this.wardrobe = { outfit, hat };
+  }
+
+  disposeWardrobeHat() {
+    if (this.wardrobeHat) disposeMichiganHat(this.wardrobeHat);
+    this.wardrobeHat = null;
   }
 
   setCollisionListener(listener) {
@@ -718,6 +744,14 @@ class ThirdPersonControllerManager {
 
   setMode(mode) {
     if (!this.entities[mode]) return;
+    if (this.activeMode === 'eagle') {
+      this.eagle.mesh.visible = false;
+      this.activeMode = 'person';
+      this.resetInput();
+      const { x, y, z } = this.entities.person.position;
+      this.teleportActiveTo(x, z, this.entities.person.heading, y);
+      if (mode === 'person') { this.onModeChange?.('person', 'eagle'); return; }
+    }
     const person = this.entities.person;
     if (person.onBus && mode !== 'person') this.getOffBus(this.traffic?.leaveBus());
     // On foot from inside something: out beside it
@@ -766,7 +800,33 @@ class ThirdPersonControllerManager {
   }
 
   getActiveEntity() {
-    return this.entities[this.activeMode];
+    return this.activeMode === 'eagle' ? this.eagle : this.entities[this.activeMode];
+  }
+
+  beginEagleFlight(saved = null) {
+    if (this.activeMode !== 'person') return false;
+    const p = this.entities.person;
+    const { x, y, z } = p.position;
+    if (saved && ![saved.x, saved.y, saved.z, saved.heading].every(Number.isFinite)) return false;
+    const pose = saved
+      ? eagleSpawn(this, saved.x, saved.z, saved.heading, saved.y)
+      : eagleSpawn(this, x, z, p.heading, y + 5, y);
+    if (!pose) return false;
+    // The human remains at the departure point while the eagle is active.
+    const eagle = this.eagle ??= createEagle(this.scene);
+    placeEagle(eagle, pose, Number.isFinite(saved?.speed) ? saved.speed : undefined,
+      Number.isFinite(saved?.verticalSpeed) ? saved.verticalSpeed : undefined);
+    eagle.mesh.visible = true;
+    this.resetInput();
+    this.activeMode = 'eagle';
+    this.onModeChange?.('eagle', 'person');
+    return true;
+  }
+
+  eagleBlockedAt(x, y, z) {
+    return this.nearColliders(x, z, 0.5).some(c =>
+      !c.knock && !c.parked && y + 0.45 >= (c.minY ?? -Infinity) &&
+      y - 0.35 <= roofHeightAt(c, x, z));
   }
 
   teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
@@ -777,6 +837,11 @@ class ThirdPersonControllerManager {
     if (this.activeMode === 'car' && ent.train) this.restyleCar({ ...OWN_CAR });
     this.resetInput();
     if (!Number.isFinite(heading)) heading = ent.heading;
+    if (this.activeMode === 'eagle') {
+      const pose = eagleSpawn(this, x, z, heading, savedAltitude);
+      if (pose) placeEagle(ent, pose);
+      return { x: ent.position.x, z: ent.position.z };
+    }
     if (this.activeMode === 'kayak') {
       // in the Argo Cascades' channel, shallower than the river, it stays where it was put and faces as it was asked
       const inChannel = Number.isFinite(x) && Number.isFinite(z) && inCascades(x, z);
@@ -930,7 +995,7 @@ class ThirdPersonControllerManager {
     root.name = 'PlayerPerson';
 
     // One skinned person, posed in world space every frame by its rig (walk, run, turn, jump)
-    const crowd = new PersonCrowd(1, { farDistance: Infinity });
+    const crowd = new PersonCrowd(1, { farDistance: Infinity, wardrobe: true });
     crowd.meshes.forEach((m) => this.scene.add(m));
     const rig = new PersonRig({ ...PLAYER_LOOK, armSwing: 1.0 });
 
@@ -1693,7 +1758,7 @@ class ThirdPersonControllerManager {
 
     // Skinned rider (see pedestrians.js), posed every frame with its hands on the grips and feet on the pedals; the
     // helmet rides on its head
-    const riderCrowd = new PersonCrowd(1, { farDistance: Infinity });
+    const riderCrowd = new PersonCrowd(1, { farDistance: Infinity, wardrobe: true });
     riderCrowd.meshes.forEach((m) => this.scene.add(m));
     const riderRig = new PersonRig(PLAYER_LOOK); // the player themselves, as dressed on foot
     const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), helmetMat);
@@ -2063,7 +2128,7 @@ class ThirdPersonControllerManager {
     tiltPivot.add(pedalBoat);
 
     // The paddler (see pedestrians.js), sitting in the cockpit with their hands on the shaft
-    const paddlerCrowd = new PersonCrowd(1, { farDistance: Infinity });
+    const paddlerCrowd = new PersonCrowd(1, { farDistance: Infinity, wardrobe: true });
     paddlerCrowd.meshes.forEach((m) => this.scene.add(m));
     const paddlerRig = new PersonRig(PLAYER_LOOK);
 
@@ -3212,7 +3277,7 @@ class ThirdPersonControllerManager {
         h.updateMatrixWorld(true);
         placeEarbuds(p.earbuds, p.rig, this.earbuds && !h.isMesh); // not under a helmet
         if (p.cap) { p.cap.removeFromParent(); p.cap = null; }
-      } else if (!p.riding && !p.onBus && (this.activeMode === 'person' || dx * dx + dz * dz <= maxDistSq)) {
+      } else if (this.activeMode !== 'eagle' && !p.riding && !p.onBus && (this.activeMode === 'person' || dx * dx + dz * dz <= maxDistSq)) {
         p._charHidden = false;
         if (p.mesh) p.mesh.visible = true;
         const groundY = this.personFloor(p.position.x, p.position.z);
@@ -3326,6 +3391,12 @@ class ThirdPersonControllerManager {
         if (k.paddlerCrowd.updates > 2) k._paddlerHidden = true;
       }
     }
+
+    if (this.wardrobeHat) {
+      const onFoot = this.activeMode === 'person' && !p.riding && !p.onBus && !b?._thrown;
+      const paddling = this.activeMode === 'kayak' && !k._paddlerHidden;
+      placeOnHead(this.wardrobeHat, paddling ? k.paddlerRig : p.rig, onFoot || paddling);
+    }
   }
 
   update(dt, elapsed, focusPos = null) {
@@ -3372,6 +3443,8 @@ class ThirdPersonControllerManager {
       this.updateHelicopter(dt, elapsed);
     } else if (this.activeMode === 'kayak') {
       this.updateKayak(dt, elapsed);
+    } else if (this.activeMode === 'eagle') {
+      updateEagle(this.eagle, this, dt);
     }
     // a car left on the track (standing or rolling on its own) is shoved by a train as the driven one is, and rolls on
     // from it
