@@ -1659,7 +1659,7 @@ async function initApp() {
   for (const [mode, hints] of Object.entries(controlHints)) {
     hints.push({ keys: ['KeyF'], pad: [BUTTON.X], does: mode === 'person' ? '' : 'Get out', getOut: mode !== 'person', getIn: mode === 'person' });
     // View: into the toolbar (gamepad-controls.js)
-    hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
+    hints.push({ pad: [BUTTON.VIEW], does: 'HUD controls' });
   }
   // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and
   // swing is held to fill the meter and let go to hit

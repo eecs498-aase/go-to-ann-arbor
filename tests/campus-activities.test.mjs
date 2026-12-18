@@ -43,6 +43,58 @@ const ANSWERS = [
 ];
 const BIKE_ROADS = ['E University Ave', 'E University Ave', 'Hill St', 'Church St', 'Church St'];
 
+test('map canvas teleports near tour pins and the controller selects pins', (t) => {
+  const f = fixture(t);
+  const { map, el } = f;
+  el('tour-start').click();
+  el('tour-map').click();
+  const rect = map.fullCanvas.getBoundingClientRect();
+  for (const pointerType of ['mouse', 'touch']) {
+    for (const type of ['pointerdown', 'pointerup']) {
+      map.fullCanvas.dispatchEvent(new PointerEvent(type, {
+        button: 0, pointerId: 1, pointerType,
+        clientX: rect.left + rect.width / 2 + 15,
+        clientY: rect.top + rect.height / 2
+      }));
+    }
+  }
+  assert.equal(f.mapTeleports(), 2);
+  map.campusClue.hidden = true;
+  map.gamepad({ move: { x: 0, y: 0 }, pan: { x: 0, y: 0 }, zoom: 0, go: true }, 0);
+  assert.equal(map.campusClue.hidden, false);
+  assert.match(map.campusClue.textContent, /East Quad/);
+  assert.equal(f.mapTeleports(), 2);
+});
+
+test('the stop picker opens every tour clue when map pins overlap', (t) => {
+  const { map, el, mapTeleports } = fixture(t);
+  assert.equal(map.campusMapTour.hidden, true);
+  el('tour-start').click();
+  el('tour-map').click();
+  const position = map.campusStops[0];
+  map.setCampusTour(map.campusStops.map((stop) => ({ ...stop, x: position.x, z: position.z })), 0);
+  assert.equal(map.campusMapTour.hidden, false);
+  assert.equal(new Set(map.campusPinButtons.map((pin) => pin.style.transform)).size, 1);
+  const canvas = map.fullCanvas.getBoundingClientRect();
+  const left = canvas.left + 300, top = canvas.top + 200;
+  map.campusPicker.getBoundingClientRect = () => ({ left, top, right: left + 264, bottom: top + 44 });
+  for (const [index, button] of map.campusPickerButtons.entries()) {
+    button.getBoundingClientRect = () => ({
+      left: left + index * 44, right: left + (index + 1) * 44, top, bottom: top + 44, width: 44, height: 44
+    });
+  }
+  for (const [index, button] of map.campusPickerButtons.entries()) {
+    assert.match(button.getAttribute('aria-label'), new RegExp(TOUR_STOPS[index]));
+    button.click();
+    assert.match(map.campusClue.textContent, new RegExp(TOUR_STOPS[index]));
+    map.selectCampusStop((index + 1) % TOUR_STOPS.length);
+    Object.assign(map.cursor, { on: true, x: 322 + index * 44, y: 222 });
+    map.gamepad({ move: { x: 0, y: 0 }, pan: { x: 0, y: 0 }, go: true }, 0);
+    assert.match(map.campusClue.textContent, new RegExp(TOUR_STOPS[index]));
+  }
+  assert.equal(mapTeleports(), 0);
+});
+
 function fixture(t, { savedBest = null, storage } = {}) {
   let now = 0;
   installPage(() => now, storage);
@@ -74,6 +126,7 @@ function fixture(t, { savedBest = null, storage } = {}) {
     saveBest: (ms) => save(storageKey, ms)
   });
   t.after(() => {
+    if (map.isFullMapOpen) map.toggleFullMap(false);
     bike.dispose();
     tour.dispose();
     map.release();

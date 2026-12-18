@@ -759,11 +759,14 @@ class CityMapSystem {
     this.fullCanvas = document.getElementById('fullmap-canvas');
     this.fullCanvasWrap = document.getElementById('fullmap-canvas-wrap');
     this.campusPins = document.getElementById('campus-map-pins');
+    this.campusMapTour = document.getElementById('campus-map-tour');
+    this.campusPicker = document.getElementById('campus-map-stops');
     this.campusClue = document.getElementById('campus-map-clue');
     this.campusStops = [];
     this.campusNext = 0;
     this.bikeTrial = null;
     this.campusPinButtons = [];
+    this.campusPickerButtons = [];
     this.fullCtx = this.fullCanvas ? this.fullCanvas.getContext('2d') : null;
     this.fullDpr = 1;
     this.fullStatic = null; // the full map's ground layers & labels for the current view
@@ -1105,27 +1108,39 @@ class CityMapSystem {
   }
 
   setCampusTour(stops, next) {
-    if (this.campusStops !== stops && this.campusPins) {
-      this.campusPins.textContent = '';
-      this.campusPinButtons = stops.map((stop, index) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'campus-map-pin';
-        button.addEventListener('click', () => this.selectCampusStop(index));
-        button.addEventListener('keydown', (event) => {
-          if (event.code === 'Space' || event.key === 'Enter') event.stopPropagation();
+    if (this.campusStops !== stops) {
+      const makeButtons = (container, className) => {
+        if (!container) return [];
+        container.replaceChildren();
+        return stops.map((stop, index) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = className;
+          button.addEventListener('click', () => this.selectCampusStop(index));
+          button.addEventListener('keydown', (event) => {
+            if (event.code === 'Space' || event.key === 'Enter') event.stopPropagation();
+          });
+          container.appendChild(button);
+          return button;
         });
-        this.campusPins.appendChild(button);
-        return button;
-      });
+      };
+      this.campusPinButtons = makeButtons(this.campusPins, 'campus-map-pin');
+      this.campusPickerButtons = makeButtons(this.campusPicker, 'campus-map-stop');
     }
     this.campusStops = stops;
     this.campusNext = next;
-    this.campusPinButtons.forEach((pin, index) => {
+    if (this.campusMapTour) this.campusMapTour.hidden = stops.length === 0;
+    stops.forEach((stop, index) => {
       const state = index < next ? 'Completed' : index === next ? 'Next' : 'Upcoming';
-      pin.dataset.state = state.toLowerCase();
-      pin.textContent = index < next ? '✓' : String(index + 1);
-      pin.setAttribute('aria-label', `Stop ${index + 1}, ${stops[index].landmark}, ${state}`);
+      const pin = this.campusPinButtons[index], pickerButton = this.campusPickerButtons[index];
+      const label = `Stop ${index + 1}, ${stop.landmark}, ${state}`;
+      for (const button of [pin, pickerButton]) {
+        if (!button) continue;
+        button.dataset.state = state.toLowerCase();
+        button.textContent = button === pin && index < next ? '✓' : String(index + 1);
+        button.setAttribute('aria-label', label);
+        button.title = label;
+      }
     });
     if (this.campusClue) this.campusClue.hidden = true;
     if (this.isFullMapOpen) this.renderFullMap();
@@ -1144,7 +1159,7 @@ class CityMapSystem {
     this.toggleFullMap(true, stop);
     this.selectCampusStop(this.campusNext < this.campusStops.length ? this.campusNext : this.campusStops.length - 1);
     const index = Math.min(this.campusNext, this.campusStops.length - 1);
-    this.campusPinButtons[index]?.focus();
+    (this.campusPickerButtons[index] ?? this.campusPinButtons[index])?.focus();
   }
 
   openBikeTrialMap() {
@@ -1167,23 +1182,35 @@ class CityMapSystem {
     });
   }
 
-  // Teleports to a point on the full map, clearing any GPS route (you're there)
-  teleportAt(mx, my, w, h) {
-    const point = this.screenToWorld(mx, my, w, h);
-    // The controller cursor can activate the same pins as the full map's buttons.
+  campusStopAt({ x, z }) {
     let closest = 16 / this.viewZoom;
     let campusIndex = -1;
     this.campusStops.forEach((stop, index) => {
-      const distance = Math.hypot(stop.x - point.x, stop.z - point.z);
+      const distance = Math.hypot(stop.x - x, stop.z - z);
       if (distance < closest) {
         closest = distance;
         campusIndex = index;
       }
     });
-    if (campusIndex >= 0) {
-      this.selectCampusStop(campusIndex);
-      return;
-    }
+    return campusIndex;
+  }
+
+  campusPickerStopAt(x, y) {
+    if (!this.campusPicker || !this.campusPickerButtons.length) return -1;
+    const canvas = this.fullCanvas.getBoundingClientRect();
+    const px = x + canvas.left, py = y + canvas.top;
+    const picker = this.campusPicker.getBoundingClientRect();
+    if (px < picker.left || px >= picker.right || py < picker.top || py >= picker.bottom) return -1;
+    return this.campusPickerButtons.findIndex((button) => {
+      const bounds = button.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0 &&
+        px >= bounds.left && px < bounds.right && py >= bounds.top && py < bounds.bottom;
+    });
+  }
+
+  // Teleports to a point on the full map, clearing any GPS route (you're there)
+  teleportAt(mx, my, w, h) {
+    const point = this.screenToWorld(mx, my, w, h);
     let wPos = this.clampToTown(point);
     // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water)
     const r = 12 / this.viewZoom;
@@ -1257,11 +1284,16 @@ class CityMapSystem {
       this.waypoint = null;
       changed = true;
     }
+    const overviewPoint = this.overviewHit(c.x, c.y);
+    const at = this.screenToWorld(c.x, c.y, w, h);
+    const pickerIndex = this.campusPickerStopAt(c.x, c.y);
+    const campusIndex = pickerIndex >= 0 ? pickerIndex : overviewPoint ? -1 : this.campusStopAt(at);
     if (go) {
-      const there = this.overviewHit(c.x, c.y);
-      if (there) {
-        this.viewCenterX = there.x;
-        this.viewCenterZ = there.z;
+      if (campusIndex >= 0) {
+        this.selectCampusStop(campusIndex);
+      } else if (overviewPoint) {
+        this.viewCenterX = overviewPoint.x;
+        this.viewCenterZ = overviewPoint.z;
         changed = true;
       } else {
         this.teleportAt(c.x, c.y, w, h);
@@ -1269,8 +1301,10 @@ class CityMapSystem {
       }
     }
     if (changed) this.queueFullMap();
-    const at = this.screenToWorld(c.x, c.y, w, h);
-    this.cursorPlace = getLocationLabel(at.x, at.z);
+    this.cursorOnCampusStop = campusIndex >= 0;
+    this.cursorPlace = this.cursorOnCampusStop
+      ? this.campusStops[campusIndex].landmark
+      : getLocationLabel(at.x, at.z);
     this.drawCursorHint();
   }
 
@@ -1295,7 +1329,7 @@ class CityMapSystem {
     if (!el || !this.cursor.on) return;
     const place = this.cursorPlace || '';
     // (written again when the route is set or cleared, as Y's part comes and goes with it)
-    const key = `${place}|${this.waypoint ? 1 : 0}`;
+    const key = `${place}|${this.waypoint ? 1 : 0}|${this.cursorOnCampusStop ? 1 : 0}`;
     if (!force && el.dataset.place === key) return;
     el.dataset.place = key;
     el.replaceChildren(place);
@@ -1304,7 +1338,7 @@ class CityMapSystem {
       if (!g) return;
       el.append(' · ', g, ` ${text}`);
     };
-    part(BUTTON.A, 'teleport here');
+    part(BUTTON.A, this.cursorOnCampusStop ? 'read clue' : 'teleport here');
     part(BUTTON.X, 'set route');
     if (this.waypoint) part(BUTTON.Y, 'clear route');
     part(STICK.RIGHT, 'pan');
@@ -1323,6 +1357,7 @@ class CityMapSystem {
 
   toggleFullMap(open, focus = null, focusPoints = this.campusStops) {
     this.isFullMapOpen = Boolean(open);
+    this.cursorOnCampusStop = false;
     if (this.campusClue) this.campusClue.hidden = true;
     if (!this.isFullMapOpen) {
       this.cancelPan();
