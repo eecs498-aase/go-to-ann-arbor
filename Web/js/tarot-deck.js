@@ -271,41 +271,86 @@ const FAE = {
   closing: 'The tiny door shuts. Somewhere, a tinier bell rings.'
 };
 
-// La Lotería de la abuela. Each: its number in the deck, the caller's verse, its English sense, and her reading.
-// `colors`: [ink, fill, accent] for the card's picture (card-art.js).
+// La Lotería de la abuela, SHPE edition: her grandmother's deck as her granddaughters, SHPEtinas, redrew it. The
+// vintage look and numbering of the classic deck, without the cards built on racist caricatures: their numbers went to
+// La Borracha (26) and La SHPEtina (38). Le Valiente carries no weapon, and every verse that mocked a body, poverty or a
+// disability, or treated a woman as a prize, was written over: this deck welcomes everyone. El Borracho stays (he's family). Then the new cards, 55 on, for the engineers:
+// El Código, El Puente, La Familia, El Birrete… and for everybody: love is love here.
+// Each: its number, the caller's verse, its English sense, and her reading; `motif` the picture (card-art.js).
 const LOTERIA = [
   { id: 'L2', n: 2, name: 'El Diablito', motif: 'diablito', verse: 'Pórtate bien, cuatito, si no te lleva el coloradito.',
     gloss: 'Behave, buddy, or the little red one takes you.', reading: 'Mischief is close. Enjoy it, but say your prayers after.' },
+  { id: 'L6', n: 6, name: 'La Sirena', motif: 'sirena', verse: 'Con los cantos de sirena no te vayas a marear.',
+    gloss: 'Don’t get dizzy on the mermaid’s songs.', reading: 'She knew who she was before anyone else did. Sing it, and let them get dizzy.' },
   { id: 'L7', n: 7, name: 'La Escalera', motif: 'escalera', verse: 'Súbeme paso a pasito, no quieras pegar brinquitos.',
     gloss: 'Climb me step by step, don’t go hopping.', reading: 'One rung at a time, corazón. The top isn’t going anywhere.' },
   { id: 'L8', n: 8, name: 'La Botella', motif: 'botella', verse: 'La herramienta del borracho.',
     gloss: 'The drunkard’s tool.', reading: 'Not every bottle holds trouble. Some hold a message. Some hold a spirit. Careful which.' },
-  { id: 'L14', n: 14, name: 'La Muerte', motif: 'muerte', verse: 'La muerte, tilica y flaca.',
-    gloss: 'Death, skinny and scrawny.', reading: 'She’s not here for you. She’s here to dance. Let her lead.' },
+  { id: 'L12', n: 12, name: 'Le Valiente', motif: 'valiente', verse: 'Valiente es quien se muestra tal como es.',
+    gloss: 'Brave is whoever shows up just as they are.', reading: 'The old card carried a knife. This one carries itself. That’s braver.' },
+  { id: 'L14', n: 14, name: 'La Muerte', motif: 'muerte', verse: 'La Muerte baila con todos, así que a bailar.',
+    gloss: 'Death dances with everyone, so let’s dance.', reading: 'She’s not here for you. She’s here to dance. Let her lead.' },
+  { id: 'L16', n: 16, name: 'La Bandera', motif: 'bandera', verse: 'Verde, blanco y colorado, la bandera del pasado y del mañana.',
+    gloss: 'Green, white and red, the flag of yesterday and tomorrow.', reading: 'Carry where you’re from into every room. It fits.' },
   { id: 'L23', n: 23, name: 'La Luna', motif: 'luna', verse: 'El farol de los enamorados.',
     gloss: 'The lovers’ lantern.', reading: 'Somebody is looking at the same moon and thinking of you.' },
+  { id: 'L25', n: 25, name: 'El Borracho', motif: 'borracho', verse: '¡Qué borracho tan necio, ya no lo puedo aguantar!',
+    gloss: 'What a stubborn drunk, I can’t stand him anymore!', reading: 'Every family has one. Love him, and take his keys. Drink some water, corazón.' },
+  { id: 'L26', n: 26, name: 'La Borracha', motif: 'borracha', verse: 'Ay, comadre, ¿otra ronda? Mañana hay laboratorio.',
+    gloss: 'Ay, comadre, another round? There’s lab tomorrow.', reading: 'Celebrate. You earned it. Then set an alarm. Then set two.' },
   { id: 'L27', n: 27, name: 'El Corazón', motif: 'corazon', verse: 'No me extrañes, corazón, que regreso en el camión.',
     gloss: 'Don’t miss me, sweetheart, I’ll be back on the bus.', reading: 'Whoever you miss is closer than you think. Check the bus schedule.' },
-  { id: 'L28', n: 28, name: 'La Sandía', motif: 'sandia', verse: 'La barriga que Juan tenía era empacho de sandía.',
-    gloss: 'That belly Juan had was too much watermelon.', reading: 'Sweetness is coming. Don’t eat it all at once.' },
+  { id: 'L28', n: 28, name: 'La Sandía', motif: 'sandia', verse: 'Verde por fuera, roja por dentro, y dulce para todo el que llega.',
+    gloss: 'Green outside, red inside, and sweet for everyone who comes.', reading: 'Sweetness is coming. Don’t eat it all at once.' },
   { id: 'L33', n: 33, name: 'La Araña', motif: 'arana', verse: 'Atarántamela a palos, no me la dejes llegar.',
     gloss: 'Swat it with a stick, don’t let it reach me.', reading: 'A web is being spun. Make sure it’s yours.' },
   { id: 'L35', n: 35, name: 'La Estrella', motif: 'estrella', verse: 'La guía de los marineros.',
     gloss: 'The sailors’ guide.', reading: 'You’re not lost. You’re just navigating.' },
+  { id: 'L38', n: 38, name: 'La SHPEtina', motif: 'shpetina', verse: 'Con casco y con trenza, la ingeniería comienza.',
+    gloss: 'With a hard hat and a braid, engineering begins.', reading: 'The room wasn’t built for you. Good thing you know how to build.' },
   { id: 'L39', n: 39, name: 'El Nopal', motif: 'nopal', verse: 'Al nopal lo van a ver nomás cuando tiene tunas.',
     gloss: 'They only visit the cactus when it has fruit.', reading: 'Bear your fruit anyway. The right ones stay through the thorns.' },
-  { id: 'L41', n: 41, name: 'La Rosa', motif: 'rosa', verse: 'Rosita, Rosaura, ven que te quiero ahora.',
-    gloss: 'Rosita, Rosaura, come, I want you now.', reading: 'Somebody wants to bring you flowers. Let them.' },
+  { id: 'L41', n: 41, name: 'La Rosa', motif: 'rosa', verse: 'Con espinas y con flor, así se cuida el amor.',
+    gloss: 'With thorns and with flowers: that’s how love is looked after.', reading: 'Somebody wants to bring you flowers. Let them.' },
   { id: 'L42', n: 42, name: 'La Calavera', motif: 'calavera', verse: 'Al pasar por el panteón me encontré un calaverón.',
     gloss: 'Passing the graveyard I met a big old skull.', reading: 'Your ancestors are nosy. They’re watching. Make them proud.' },
-  { id: 'L43', n: 43, name: 'La Campana', motif: 'campana', verse: 'Tú con la campana y yo con tu hermana.',
-    gloss: 'You with the bell, and me with your sister.', reading: 'A bell is about to ring for you. Burton’s, maybe.' },
-  { id: 'L46', n: 46, name: 'El Sol', motif: 'sol', verse: 'La cobija de los pobres.',
-    gloss: 'The blanket of the poor.', reading: 'Warmth costs nothing today. Go stand in it.' },
-  { id: 'L47', n: 47, name: 'La Corona', motif: 'corona', verse: 'El sombrero de los reyes.',
-    gloss: 'The hat of kings.', reading: 'Walk like you’re wearing it. Nobody will argue.' },
-  { id: 'L50', n: 50, name: 'El Pescado', motif: 'pescado', verse: 'El que por la boca muere, aunque mudo fuera.',
-    gloss: 'The one who dies by its mouth, even if it were mute.', reading: 'Keep a secret this week. Just one. You’ll know which.' }
+  { id: 'L43', n: 43, name: 'La Campana', motif: 'campana', verse: 'Tilín, tilín, suena la campana: se aprende hoy, no mañana.',
+    gloss: 'Ding, ding, the bell: we learn today, not tomorrow.', reading: 'A bell is about to ring for you. Burton’s, maybe.' },
+  { id: 'L46', n: 46, name: 'El Sol', motif: 'sol', verse: 'La cobija de todos, y nadie paga.',
+    gloss: 'Everyone’s blanket, and nobody pays.', reading: 'Warmth costs nothing today. Go stand in it.' },
+  { id: 'L47', n: 47, name: 'La Corona', motif: 'corona', verse: 'Corona para todes, que aquí todes reinan.',
+    gloss: 'A crown for everyone: everyone reigns here.', reading: 'Walk like you’re wearing it. Nobody will argue.' },
+  { id: 'L50', n: 50, name: 'El Pescado', motif: 'pescado', verse: 'Por la boca muere el pez: cuida lo que dices.',
+    gloss: 'The fish is caught by its mouth: mind what you say.', reading: 'Keep a secret this week. Just one. You’ll know which.' },
+  // the new ones: the SHPE edition
+  { id: 'L55', n: 55, name: 'El Código', motif: 'codigo', verse: 'Si compila a la primera, desconfía de cualquiera.',
+    gloss: 'If it compiles on the first try, trust no one.', reading: 'The bug is in the line you were sure about. Read it again, slowly.' },
+  { id: 'L56', n: 56, name: 'La Familia', motif: 'familia', verse: 'Aquí nadie llega solo: en SHPE somos familia.',
+    gloss: 'Nobody gets here alone: in SHPE we’re family.', reading: 'Ask for help this week. Somebody is waiting to be asked.' },
+  { id: 'L57', n: 57, name: 'El Puente', motif: 'puente', verse: 'El puente se hace con muchas manos y se cruza con más.',
+    gloss: 'A bridge is built with many hands and crossed by more.', reading: 'Build it so the next one crosses easier than you did.' },
+  { id: 'L58', n: 58, name: 'El Café', motif: 'cafe', verse: 'Combustible de ingenieros, a las tres de la mañana.',
+    gloss: 'Engineer fuel, at three in the morning.', reading: 'One more cup, then sleep. The problem set will still be wrong tomorrow, but you’ll see why.' },
+  { id: 'L59', n: 59, name: 'El Circuito', motif: 'circuito', verse: 'Cierra el circuito y que se haga la luz.',
+    gloss: 'Close the circuit and let there be light.', reading: 'Something half-finished just needs its last connection. Find the loose wire.' },
+  { id: 'L60', n: 60, name: 'El Cohete', motif: 'cohete', verse: 'Pa’ arriba y pa’ adelante, hasta la luna y de regreso.',
+    gloss: 'Upward and onward, to the moon and back.', reading: 'Launch window’s open. Countdown from ten, then go.' },
+  { id: 'L61', n: 61, name: 'La Calculadora', motif: 'calculadora', verse: 'Saca la cuenta y no te asustes, que el examen es el lunes.',
+    gloss: 'Do the math and don’t panic, the exam is Monday.', reading: 'The numbers add up better than you fear. Check your units.' },
+  { id: 'L62', n: 62, name: 'La Mentora', motif: 'mentora', verse: 'La que abrió la puerta te la deja abierta.',
+    gloss: 'She who opened the door leaves it open for you.', reading: 'Someone opened a door for you. Hold one for the next.' },
+  { id: 'L63', n: 63, name: 'El Birrete', motif: 'birrete', verse: 'Primera generación, pero no la última.',
+    gloss: 'First generation, but not the last.', reading: 'Your abuela is already telling the whole family. Walk across that stage.' },
+  { id: 'L64', n: 64, name: 'La Beca', motif: 'beca', verse: 'Con beca o sin beca, la meta no se seca.',
+    gloss: 'Scholarship or not, the goal doesn’t dry up.', reading: 'Apply. The worst they say is no, and the best is yes.' },
+  { id: 'L65', n: 65, name: 'El Robot', motif: 'robot', verse: 'Hace lo que le dices, no lo que tú quieres.',
+    gloss: 'It does what you tell it, not what you want.', reading: 'Say exactly what you mean this week. To people too.' },
+  { id: 'L66', n: 66, name: 'El Currículum', motif: 'curriculum', verse: 'Una sola página y mil desvelos.',
+    gloss: 'A single page and a thousand sleepless nights.', reading: 'The career fair is a party with handshakes. Bring your story, not just your GPA.' },
+  { id: 'L67', n: 67, name: 'El Arcoíris', motif: 'arcoiris', verse: 'Todos los colores caben en el cielo.',
+    gloss: 'Every color fits in the sky.', reading: 'Be every color you are. The sky has room, and so does this table.' },
+  { id: 'L68', n: 68, name: 'Les Enamorades', motif: 'enamorades', verse: 'Ama a quien ames, que el amor es amor.',
+    gloss: 'Love whoever you love: love is love.', reading: 'Love is coming the way it comes. Open the door all the way.' }
 ];
 
 // the Celtic Cross's ten places, laid at full moon
@@ -477,7 +522,7 @@ const GUIDANCE_DECKS = [
     num('48104', 'Four Eight One Oh Four', 'An Ann Arbor zip code. Wherever you are is a real place. Live there.'),
     num('107601', 'One Hundred Seven Thousand', 'The Big House holds 107,601. You are never as alone as you feel.')
   ] },
-  { id: 'loteria', name: 'La Lotería de la abuela', about: 'Her grandmother’s cards, drawn on purpose this time', cards: LOTERIA }
+  { id: 'loteria', name: 'La Lotería de la abuela', about: 'Her grandmother’s deck, SHPE edition: the classics, La SHPEtina, El Código, La Borracha', cards: LOTERIA }
 ];
 // numerology's number of a day: the digits of its date added up, again and again, to one digit (11, 22 and 33, the
 // master numbers, are kept as they are)

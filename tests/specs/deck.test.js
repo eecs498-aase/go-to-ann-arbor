@@ -43,14 +43,43 @@ suite('Decks (tarot-deck.js)', () => {
     assert(FAE.secret && FAE.message, 'The Fae');
     eq(ORACLE_BY_ID.get('fae'), FAE);
   });
-  test('La Lotería de la abuela: 16 numbered cards with a verse, its gloss and a reading', () => {
-    eq(LOTERIA.length, 16);
+  test('La Lotería de la abuela, SHPE edition: 36 numbered cards with a verse, its gloss and a reading', () => {
+    eq(LOTERIA.length, 36);
     for (const l of LOTERIA) {
-      assert(Number.isInteger(l.n) && l.n >= 1 && l.n <= 54, `${l.name} number`);
-      assert(l.verse && l.gloss && l.reading, l.name);
+      assert(Number.isInteger(l.n) && l.n >= 1, `${l.name} number`);
+      assert(l.verse && l.gloss && l.reading && l.motif, l.name);
       eq(l.id, `L${l.n}`);
     }
+    eq(new Set(LOTERIA.map((l) => l.n)).size, 36, 'no number twice');
+    eq(new Set(LOTERIA.map((l) => l.motif)).size, 36, 'a picture each');
     eq(LOTERIA_BY_ID.get('L27').name, 'El Corazón');
+  });
+  test('the Lotería is exactly these 36 cards, nothing else slipped back in; 26 and 38 went to La Borracha and La SHPEtina', () => {
+    eq(LOTERIA.map((l) => l.name), ['El Diablito', 'La Sirena', 'La Escalera', 'La Botella', 'Le Valiente', 'La Muerte', 'La Bandera', 'La Luna',
+      'El Borracho', 'La Borracha', 'El Corazón', 'La Sandía', 'La Araña', 'La Estrella', 'La SHPEtina', 'El Nopal', 'La Rosa', 'La Calavera',
+      'La Campana', 'El Sol', 'La Corona', 'El Pescado', 'El Código', 'La Familia', 'El Puente', 'El Café', 'El Circuito', 'El Cohete',
+      'La Calculadora', 'La Mentora', 'El Birrete', 'La Beca', 'El Robot', 'El Currículum', 'El Arcoíris', 'Les Enamorades']);
+    eq(LOTERIA_BY_ID.get('L26').name, 'La Borracha');
+    eq(LOTERIA_BY_ID.get('L38').name, 'La SHPEtina');
+    eq(LOTERIA_BY_ID.get('L12').name, 'Le Valiente');
+    const all = LOTERIA.map((l) => `${l.verse} ${l.gloss} ${l.reading}`).join(' ');
+    for (const old of ['empacho', 'yo con tu hermana', 'ven que te quiero ahora', 'sombrero de los reyes', 'pobres', 'mudo', 'tilica']) assert(!all.includes(old), `the old verse “${old}” is written over`);
+  });
+  test('the Lotería keeps El Borracho, and he has La Borracha now', () => {
+    eq(LOTERIA_BY_ID.get('L25').name, 'El Borracho');
+    eq(LOTERIA_BY_ID.get('L26').name, 'La Borracha');
+  });
+  test('the Lotería’s SHPE cards: La SHPEtina, El Código, La Familia, El Puente, El Birrete and the rest', () => {
+    const names = new Set(LOTERIA.map((l) => l.name));
+    for (const n of ['La SHPEtina', 'El Código', 'La Familia', 'El Puente', 'El Café', 'El Circuito', 'El Cohete', 'La Calculadora', 'La Mentora', 'El Birrete', 'La Beca', 'El Robot', 'El Currículum']) assert(names.has(n), n);
+    assert(LOTERIA_BY_ID.get('L56').verse.includes('SHPE'), 'La Familia: in SHPE we’re family');
+    assert(LOTERIA_BY_ID.get('L63').verse.includes('Primera generación'));
+  });
+  test('the Lotería is for everybody: love is love', () => {
+    eq(LOTERIA_BY_ID.get('L68').name, 'Les Enamorades');
+    assert(LOTERIA_BY_ID.get('L68').verse.includes('el amor es amor'));
+    eq(LOTERIA_BY_ID.get('L67').name, 'El Arcoíris');
+    assert(LOTERIA_BY_ID.get('L47').verse.includes('todes'), 'a crown for everyone');
   });
   test('the Wolverine is XXII and in no deck', () => {
     eq(WOLVERINE.numeral, 'XXII');
@@ -63,8 +92,8 @@ suite('Decks (tarot-deck.js)', () => {
     for (const sp of SPREADS) { assert(sp.name && sp.about); eq(new Set(sp.positions).size, sp.positions.length, `${sp.id} positions`); }
     eq(SPREAD_BY_ID.get('celtic').positions, CELTIC);
   });
-  test('five guidance decks: the Kitchen Witch (36), the Cat Oracle (36), the Moon Oracle (30), the Numerology Deck (36), the Lotería (16)', () => {
-    eq(GUIDANCE_DECKS.map((d) => [d.id, d.cards.length]), [['kitchen', 36], ['cats', 36], ['moon', 30], ['numerology', 36], ['loteria', 16]]);
+  test('five guidance decks: the Kitchen Witch (36), the Cat Oracle (36), the Moon Oracle (30), the Numerology Deck (36), the Lotería (36)', () => {
+    eq(GUIDANCE_DECKS.map((d) => [d.id, d.cards.length]), [['kitchen', 36], ['cats', 36], ['moon', 30], ['numerology', 36], ['loteria', 36]]);
     const ids = GUIDANCE_DECKS.flatMap((d) => d.cards.map((c) => c.id));
     eq(new Set(ids).size, ids.length, 'unique ids');
     for (const id of ids) { const c = GUIDANCE_BY_ID.get(id); assert(c.name && (c.message || c.reading) && c.motif && c.deckName, id); }

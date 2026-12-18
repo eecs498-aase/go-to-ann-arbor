@@ -14,8 +14,12 @@ function painted(canvas) {
 suite('Card art (card-art.js)', () => {
   test('every tarot card, The Wolverine, all 38 oracle cards and every Lotería card draws a 120 × 200 face', () => {
     const all = [...TAROT.map((c) => drawTarot(c)), drawTarot(WOLVERINE), ...[...ORACLE, FAE].map((c) => drawOracle(c)), ...LOTERIA.map((c) => drawLoteria(c))];
-    eq(all.length, 78 + 1 + ORACLE.length + 1 + 16);
+    eq(all.length, 78 + 1 + ORACLE.length + 1 + 36);
     for (const c of all) { eq([c.width, c.height], [Math.round(120 * k), Math.round(200 * k)]); assert(painted(c) > 50, 'not blank'); }
+  });
+  test('every Lotería card has its own picture: 36 cards, 36 different faces', () => {
+    const sig = (cv) => { const d = cv.getContext('2d').getImageData(cv.width * 0.15, cv.height * 0.2, cv.width * 0.7, cv.height * 0.55).data; let h = 0; for (let i = 0; i < d.length; i += 8) h = (h * 31 + d[i]) >>> 0; return h; };
+    eq(new Set(LOTERIA.map((c) => sig(drawLoteria(c)))).size, 36);
   });
   test('the card back is drawn once and shared as an image', () => {
     eq(cardBack(), cardBack(), 'cached');
