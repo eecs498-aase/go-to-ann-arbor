@@ -1,4 +1,6 @@
 .lamp/
 .build/
 build/
+__pycache__/
 hackathon-3-sessions.zip
+serve.py

@@ -22,6 +22,51 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   and stands (it flies into the bowl; `helicopterFloor` in `controllers.js` uses `bowlSurface`), and any roof it
   was above: a house's own pitched roofs (houses.js gives the house's collider `roofs`, each a plane set), other
   buildings' flat tops. A roof it rests on doesn't push it sideways; one above it is still a wall.
+- **The Apache** (design.md, phases P1, P2 and P5 built; guided missiles, flares and the TADS view not built): the
+  player's own helicopter is an AH-64D Apache Longbow (apache-model.js, all made in code: lofted faceted fuselage with
+  the stepped tandem canopies, TADS/PNVS nose, chin gun turned to where the gun aims, nacelles with IR-suppressing
+  exhausts, stub wings with the loadout's stores, the Longbow radome on the mast, fin with the tail rotor on its left,
+  low stabilator, two main wheels and a tail wheel; FS 34031 Helo Drab, "U.S. ARMY" on the boom). The police
+  helicopter taken and the ones parked at the airport stay H145s (`fitCraft`, called from airport.js dress, swaps the
+  parts, rotors, landing points `contacts`, rotor radius, exits and chase camera). The fire-control radar
+  (apache-radar.js) runs while the weapons are up: U steps GTM (90° ahead, a sweep every 2.4 s) / ATM (all round,
+  3.6 s) / off; a target is looked at as the beam passes it, from the radome at the mast's top, and found only if the
+  ground and buildings between leave it in sight (`clear`); traffic, buses, parked cars within 3 km, the police
+  helicopter and the made-up flights (never real ones, nor people or animals); classed and ranked, 16 shown, Z the next.
+  The helmet display (apache-hud.js) adds the heading tape, airspeed, radar and barometric altitude, vertical speed,
+  torque, horizon and pitch ladder, the velocity vector, each radar target's symbol and number where it was last seen,
+  the selected one boxed (an arrow at the edge when it's out of view), and a radar scope on the right. \ on the
+  ground changes the loadout (its stores show on the pylons). The weapons: the player's helicopter (not a plane off the apron) carries an M230 chain gun and Hydra 70 rockets, on the
+  first player's view only (not in split screen) and only in the chase, action and first-person views. The hardpoints
+  and the four preset loadouts are apache.js's (`HARDPOINTS` at placeholder spots on the H145 until P5, `LOADOUTS`,
+  Escort by default: 1,200 rounds and 38 rockets). The line of sight is the middle of the view, cast into the city each
+  frame (apache-weapons.js `castLos`); where it meets something is the aim point and its distance the laser range. The
+  gun follows it within its turret's limits (±110°, +11/-60°), leading for the helicopter's motion and lifting for the
+  drop; rockets fly the fire control's ballistic solution once the nose is within 12° of it. Every round and rocket is
+  tested along the whole stretch it flew each frame (`sweep`: the ground, the river, colliders, traffic, parked cars,
+  people, the police helicopter; never animals) and explodes where it first meets one (explosions.js: fireball, a flash
+  from a few point lights kept at zero, none on a phone or the Xbox, smoke, dust, debris, a scorch mark; spray on the
+  water, a building's own wall pieces off it; the bang heard late with distance). Nothing hit is harmed. With the
+  weapons up the chase view looks past the helicopter (cameras.js `weaponsUp`), so the sight clears the rotor. Green
+  helmet symbology over the city (apache-hud.js: reticle, laser range, weapon and rounds, burst or salvo, LIMIT,
+  ALIGN, the rockets' steering cursor), hidden in clean view. Keys: Tab weapon, K held or a click fire (a click, not a
+  drag), ] and [ burst (10/20/50/100) or salvo (1/2/4/8), P the laser designator, U radar mode, Z next radar target,
+  \ loadout (landed); no pad or touch controls yet.
+  Landing and sitting still 3 s rearms. Gun, rocket and explosion sounds are synthesized (audio-events.js `gunShot`,
+  `rocketMotor`, `explosionBoom`). The first-person view (8) in the Apache is its cockpit: the eye in the pilot's back
+  seat (`APACHE.eye`, as the entity's `povEye`), carried with the tilt pivot as it pitches, rolls and bobs, the head
+  turned and tipped in the aircraft's frame and the horizon leaning with the bank (upright for reduced motion); the
+  canopies seen through from inside but for their frames and the cockpits drawn (tubs, the pilot's panel and two
+  screens, the gunner ahead: `setInside`, only from that view), the near plane brought in to 0.2 m; the head looks
+  down about 26° there, and the view doesn't swing back ahead on its own while the weapons are up. The H145 and the
+  plane ride their tilt pivots the same way from their old eye points. Every first-person view tips with real angles
+  now (`PITCH_RANGE`, level at `POV_LEVEL`), further up and down than the chase view.
+- **The keys card** (key-card.js, on the left under the place name): the keys for the way the player travels now (on
+  foot, car, train, bike, helicopter, plane, kayak, motorboat, golf, fishing, a swing), F's words, the views and H;
+  with the Apache's weapons up its weapons' and radar's keys too, each with what it's set to now (weapon, burst or
+  salvo, laser, loadout, radar mode). / or a click on its title folds it, remembered (localStorage `keyCardOpen`);
+  while it's open the hint bar along the bottom stands aside. Not with a controller, on a touch screen, below 760 by
+  520 px, or in clean view. Rebuilt only when what it shows changes (main.js calls `update` each frame).
 - **Cameras**: V (Shift-V back): chase, action, first person and scenic ones (`diag`, `mainStreet`, `stateLiberty`,
   `burtonTower`, `burtonTop`, `bigHouse`, `arbRiver` in `cameras.js`). Looking back (X or the left stick's click,
   held: `keys.lookBack`) turns the chase, action and first-person views to see behind at once, and back as it's let go.

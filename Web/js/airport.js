@@ -1404,6 +1404,8 @@ function createAirport(group) {
     h.chaseDistance = kind === 'plane' ? 16 : 11.4;
     h.chaseHeight = kind === 'plane' ? 4.4 : 3.3;
     if (kind !== 'plane') h.tiltPivot.rotation.set(h.pitchAngle || 0, 0, h.rollAngle || 0);
+    // the player's own helicopter is the Apache, the police's an H145 (apache-model.js fitCraft)
+    h.fitCraft?.(kind);
   }
 
   const planes = craft.filter((c) => c.kind === 'plane').length;
