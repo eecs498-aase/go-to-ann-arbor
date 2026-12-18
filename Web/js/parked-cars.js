@@ -10,6 +10,7 @@ import { curbStalls } from './curb-parking.js';
 import { vehicleContact, resolveVehicleContact } from './vehicle-physics.js';
 import { TIER } from './device-tier.js';
 import { decoOf, createCarDecor } from './holidays.js';
+import { claimSpecialSpots } from './car-songs.js';
 import { rackOf, bikeHexOf, createCarBikes } from './car-bikes.js';
 import { cargoOf, cargoHexOf, createCarCargo } from './car-cargo.js';
 import { OTHER_TUMBLE_DV, createTumble, kickTumble, pushTumble, stepTumble, poseOf, tumbleMatrix } from './car-tumble.js';
@@ -233,6 +234,8 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw);
     return ![0, 2.2, -2.2].some((d) => nearTrack(s.x + sn * d, s.z + cs * d, 3.2));
   });
+  // Lamp: the cars with a song of their own, each given its stall (car-songs.js: the Michigan car by the Big House)
+  claimSpecialSpots(spots);
   const streamed = TIER.stream > 0;
   const colliders = [];
   const byKind = {};
@@ -302,6 +305,8 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   };
   const carOf = (s) => {
     const kind = kindAt(s);
+    // (a car-songs.js car comes in its own paint, bare: no tree, rack or cargo on it)
+    if (s.special) return record({ ...s, deco: 0, rack: 0, cargo: 0 }, kind, s.hex, s.style);
     const look = annArborCar(kind, Math.floor(hash(s.x + lift(s), s.z, 5) * 1000));
     // (a Christmas tree or antlers in their weeks: holidays.js)
     // (and now and then a bike on a roof rack or a hitch rack: car-bikes.js)

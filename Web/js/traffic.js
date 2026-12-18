@@ -4676,6 +4676,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     setCrowdBusy: pedestrianSystem.setBusy,
     setTrafficShare,
     setNotice(fn) { onNotice = fn; },
+    // Lamp: how many stars the police want the player at (wanted.js), for the Witch of the Diag (witch.js)
+    wantedStars: () => wanted.stars,
     // the static colliders near (x, z): fn(x, z, r) -> a list (controllers.js nearColliders), so a cruiser after the
     // player across the ground goes round the trees and poles (groundClear)
     setColliderQuery(fn) { colliderQuery = fn; },

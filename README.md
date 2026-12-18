@@ -14,7 +14,23 @@
 
 ## Running it
 
-It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
+It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The easiest way:
+
+    python3 vibe-server.py
+
+It serves the game, opens it in Chrome, and moves to the next free port if 8000 is taken (Docker uses 8000). Leave its
+window open while you play; Ctrl+C stops it. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
+
+## Testing
+
+The Witch of the Diag, your vibe, the chase beat and the Michigan car have tests: with Google Chrome installed, run
+
+    python3 run-tests.py
+
+It runs the browser tests (tests/specs/) in headless Chrome with Chrome's own JavaScript coverage on, prints each test
+and each new module's line coverage (each must reach 80%), starts the game with `vibe-server.py` and plays it (a witch's reading, the Michigan car's song, the pocket deck)
+once the city is built, and runs the vibe server's Python tests. `python3 run-tests.py --show` opens the browser tests in Chrome to watch them pass;
+`--streams` also checks each radio stream is live.
 
 ## Credits
 
@@ -50,6 +66,8 @@ It's a web page with no build step: serve `Web/` with any static web server and 
 - Uses [MiDrive construction and closures](https://mdotjboss.state.mi.us/MiDrive/map) by Michigan Department of Transportation
 - Uses [OpenSky Network live aircraft states](https://opensky-network.org) by The OpenSky Network
 - Uses [Ann Arbor scooter locations (GBFS)](https://gbfs.spin.pm/api/gbfs/v2_3/ann_arbor/gbfs) by Bird Rides (Spin), LicenseRef-Bird-GBFS-Data-License
+- Uses [The Victors (Hail to the Victors), 1914 recording](https://commons.wikimedia.org/wiki/File:The_Victors_March_(1914)_-_Victor_17672-A.ogg) by Louis Elbel (composer, 1898) and Victor Records (17672-A, 1914), Public domain
+- Uses [Rider–Waite–Smith tarot, 1909 "Roses & Lilies" printing](https://commons.wikimedia.org/wiki/Category:Rider-Waite_tarot_deck_(Roses_%26_Lilies)) by Pamela Colman Smith (art) and A. E. Waite, Public domain
 
 Map data is ODbL-1.0: it stays under that license, credited, in this remix.
 

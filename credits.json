@@ -253,6 +253,18 @@
       "licenseFile": "Web/LICENSE-d3-celestial",
       "name": "Star catalogue",
       "url": "https://github.com/ofrohn/d3-celestial"
+    },
+    {
+      "author": "Louis Elbel (composer, 1898); Victor Records recording 17672-A (1914)",
+      "license": "LicenseRef-Public-Domain",
+      "name": "The Victors (Hail to the Victors), 1914 recording (the Michigan car's song)",
+      "url": "https://commons.wikimedia.org/wiki/File:The_Victors_March_(1914)_-_Victor_17672-A.ogg"
+    },
+    {
+      "author": "Pamela Colman Smith (art) and Arthur Edward Waite; Rider & Son, 1909",
+      "license": "LicenseRef-Public-Domain",
+      "name": "Rider–Waite–Smith tarot, 1909 \"Roses & Lilies\" printing (the Witch of the Diag's cards)",
+      "url": "https://commons.wikimedia.org/wiki/Category:Rider-Waite_tarot_deck_(Roses_%26_Lilies)"
     }
   ]
 }
