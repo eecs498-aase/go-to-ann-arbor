@@ -18,6 +18,7 @@ import {
 import { cityUniforms, createCarPaintMaterial, createContactShadowMaterial } from './tsl-materials.js';
 import {
   BODY_SPECS,
+  frontSeats,
   kindNow,
   buildCarGeometry,
   buildCarSidePatch,
@@ -807,6 +808,7 @@ class ThirdPersonControllerManager {
       ent.position.z = destination.z;
       ent.heading = heading;
       ent.position.y = heli ? altitude : this.getGroundHeight(destination.x, destination.z, this.activeMode, atY);
+      if (this.activeMode === 'person') ent.teleports = (ent.teleports ?? 0) + 1;
     }
     ent.speed = 0;
     ent.airborne = false; ent.vy = 0; ent.tumble = null;
@@ -1087,6 +1089,7 @@ class ThirdPersonControllerManager {
       wheelRadius: spec.wheelRadius || 0.35,
       mesh: root,
       chassisPivot,
+      frontSeats: frontSeats(spec),
       carState,
       headLights,
       wheels,
@@ -1878,6 +1881,7 @@ class ThirdPersonControllerManager {
     const root = car.mesh;
     for (const spot of car.headLights || []) { spot.removeFromParent(); spot.target.removeFromParent(); }
     for (const child of [...root.children]) root.remove(child);
+    delete car.frontSeats;
     // what only a bike has goes with it, so a car after a bike neither leans like one nor throws its driver
     car.riderMesh?.removeFromParent();
     // (and a trailer only behind what's towing it)

@@ -573,6 +573,45 @@ function chirp(ctx, seed) {
   }, 0.45, ANIMAL_RATE);
 }
 
+function bark(ctx, seed) {
+  const random = randomSource(seed);
+  let phase = 0, rasp = 0;
+  return makeBuffer(ctx, 0.25, (t) => {
+    const f0 = 155 + 115 * Math.exp(-(((t - 0.035) / 0.046) ** 2));
+    phase += TAU * f0 / ANIMAL_RATE;
+    rasp += 0.27 * (random() * 2 - 1 - rasp);
+    const envelope = (1 - Math.exp(-t * 270)) * Math.exp(-t * 19);
+    return envelope * (voiced(phase, f0, 730, 1450, 360) + rasp * 0.85);
+  }, 0.65, ANIMAL_RATE);
+}
+
+function meow(ctx) {
+  let phase = 0;
+  return makeBuffer(ctx, 0.68, (t) => {
+    const progress = t / 0.68;
+    const f0 = 390 + 240 * Math.sin(Math.PI * progress) - 120 * progress + 14 * Math.sin(TAU * 8 * t);
+    phase += TAU * f0 / ANIMAL_RATE;
+    const envelope = Math.sin(Math.PI * progress) ** 1.2;
+    return envelope * voiced(phase, f0, 760 - progress * 360, 1850 - progress * 660, 350, 12);
+  }, 0.60, ANIMAL_RATE);
+}
+
+function dook(ctx, seed) {
+  const random = randomSource(seed);
+  const count = 3 + Math.floor(random() * 2);
+  const spacing = 0.09 + random() * 0.025;
+  let phase = 0;
+  return makeBuffer(ctx, count * spacing, (t) => {
+    const pulse = Math.floor(t / spacing);
+    const age = t - pulse * spacing;
+    if (age < 1 / ANIMAL_RATE) phase = 0;
+    const f0 = 310 + 260 * Math.exp(-age * 55) - pulse * 17;
+    phase += TAU * f0 / ANIMAL_RATE;
+    const envelope = (1 - Math.exp(-age * 420)) * Math.exp(-age * 55) * (1 - pulse * 0.12);
+    return envelope * voiced(phase, f0, 650, 1280, 270, 10);
+  }, 0.58, ANIMAL_RATE);
+}
+
 // A car into the Cube (the-cube.js): a deep metallic clang, a big hollow steel box struck, its low modes ringing on
 function clang(ctx, seed) {
   const random = randomSource(seed);
@@ -833,7 +872,10 @@ export function createEventResources(ctx, resources) {
     snort: () => [snort(ctx, 1801), snort(ctx, 1802)],
     coo: () => [coo(ctx, 1901), coo(ctx, 1902)],
     caw: () => [caw(ctx, 2001), caw(ctx, 2002), caw(ctx, 2003)],
-    chirp: () => [chirp(ctx, 2101), chirp(ctx, 2102), chirp(ctx, 2103)]
+    chirp: () => [chirp(ctx, 2101), chirp(ctx, 2102), chirp(ctx, 2103)],
+    bark: () => bark(ctx, 2801),
+    meow: () => meow(ctx),
+    dook: () => dook(ctx, 2901)
   };
   for (const kind in animals) lazy(out.animals, kind, animals[kind]);
   // (not the old train horn: the railroad's own horns are rail-sounds.js's, and it's made only if ever asked for)
@@ -851,7 +893,8 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const intensity = clamp(finite(options.intensity, 1));
   const levels = { pop: 0.5, footstep: 0.22, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.22, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
-    coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5 };
+    coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5,
+    bark: 0.29, meow: 0.25, dook: 0.20 };
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
   const gain = ctx.createGain();
   gain.gain.value = intensity * levels[kind];
@@ -1024,6 +1067,8 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     play(resources.animals.wingbeat, start, 0.85 + random() * 0.3 + intensity * 0.1, 0.7 + intensity * 0.3);
   } else if (kind === 'hawk') {
     play(resources.animals.hawk, start, 0.95 + random() * 0.08);
+  } else if (kind === 'bark' || kind === 'meow' || kind === 'dook') {
+    play(resources.animals[kind], start, 0.9 + random() * 0.2);
   } else {
     play(options.walk ? resources.signalWalk : resources.signalTick, start);
   }

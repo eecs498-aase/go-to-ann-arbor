@@ -730,6 +730,19 @@ class CameraSystem {
       }
 
       case 'pov': {
+        if (entity.frontSeats) {
+          const { x, z, eyeY } = entity.frontSeats;
+          const yaw = this.orbitYawOffset + back;
+          const pitch = this.orbitPitchOffset - 0.09;
+          const reach = 40 * Math.cos(pitch);
+          entity.chassisPivot.localToWorld(desiredPos.set(x, eyeY, z - 0.12));
+          entity.chassisPivot.localToWorld(desiredLook.set(
+            x + Math.sin(yaw) * reach,
+            eyeY - Math.sin(pitch) * 40,
+            z - 0.12 + Math.cos(yaw) * reach
+          ));
+          break;
+        }
         let fwdOffset = 0.35;
         let eyeY = 1.68;
         if (entity.type === 'car') {

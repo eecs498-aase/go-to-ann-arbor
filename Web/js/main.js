@@ -10,6 +10,8 @@ import { fsr1 } from 'three/addons/tsl/display/FSR1Node.js';
 import { createPostProcessing } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
+import { bindPetPicker } from './pet-picker.js?v=20261217-companion-view';
+import { PetCompanion } from './pet-companion.js?v=20261217-pet-sounds';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
 import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
 import { buildKayakLaunches } from './kayak-launches.js';
@@ -1534,6 +1536,17 @@ async function initApp() {
   }
 
   // 6. Wire UI Controls (Strictly using safe DOM APIs: textContent, classList, addEventListener)
+  // Continue the traffic clock when Lamp reloads the code in place.
+  let elapsed = trafficSystem.clock ?? 0;
+  const companion = new PetCompanion(controllerManager, (kind, locate) => audioSystem.petCall(kind, locate));
+  const petPickerListeners = new AbortController();
+  const setPetTravel = bindPetPicker(document.getElementById('pets-popover'), {
+    load, save, signal: petPickerListeners.signal,
+    onEquip(species) {
+      companion.equip(species);
+      return companion.update(0, elapsed);
+    }
+  });
   const modeButtons = document.querySelectorAll('[data-mode]');
   const cameraButtons = document.querySelectorAll('[data-camera]');
   const timeButtons = document.querySelectorAll('[data-time]');
@@ -3333,9 +3346,6 @@ async function initApp() {
   await showLoadingStage(LAST_STAGE);
 
   // 6. The frame, which Lamp's runtime calls about 60 times a second (and its preview at exactly 1/60 s)
-  // (the game's clock goes on from where it was when the code runs again for a change: traffic and what it keeps —
-  // the police's record and pursuit, the cruisers' calls — is kept from the run before and times itself by it)
-  let elapsed = trafficSystem.clock ?? 0;
   let frameCount = 0;
   let checkTick = 0, wasSplit = false;
   const lastChecked = new THREE.Vector3(1e9, 0, 1e9);
@@ -3561,6 +3571,7 @@ async function initApp() {
       }
       waterSplash.update(dt, cameraSystem.camera);
     }
+    setPetTravel(companion.update(dt, elapsed));
     cameraSystem.update(dt, elapsed);
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off
@@ -4026,7 +4037,8 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { petPickerListeners.abort(); companion.equip(null);
+      stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

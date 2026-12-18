@@ -62,7 +62,7 @@
   <link rel="modulepreload" href="./js/audio-sources.js" />
   <link rel="modulepreload" href="./js/audio-acoustics.js" />
   <link rel="modulepreload" href="./js/audio-system.js" />
-  <link rel="modulepreload" href="./js/main.js" />
+  <link rel="modulepreload" href="./js/main.js?v=20261217-pet-sounds" />
   <script>
     // A script or the city's data that didn't come, or a browser too old for them, stops the game before its code
     // runs (main.js says it has): the loading screen says so rather than sweeping on
@@ -80,13 +80,14 @@
       addEventListener('unhandledrejection', failed);
     })();
   </script>
-  <script type="module" src="./js/main.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=20261031-titlebar" />
+  <script type="module" src="./js/main.js?v=20261217-pet-sounds"></script>
+  <link rel="stylesheet" href="./css/style.css?v=20261217-companion" />
 </head>
 <body>
   <!-- Icon sprite (24 × 24 stroke icons, drawn in currentColor) -->
   <svg class="icon-sprite" width="0" height="0" aria-hidden="true" focusable="false">
     <defs>
+      <symbol id="i-paw" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><ellipse cx="4" cy="10" rx="2" ry="3"/><ellipse cx="9" cy="6" rx="2" ry="3"/><ellipse cx="15" cy="6" rx="2" ry="3"/><ellipse cx="20" cy="10" rx="2" ry="3"/><path d="M5 18Q5 15 10 11Q12 9 14 11Q19 15 19 18C19 24 14 20 12 20S5 24 5 18"/></g></symbol>
       <symbol id="i-jump" viewBox="0 0 24 24"><circle cx="12" cy="4.2" r="2"/><path d="M12 7.6v6M12 9.4 8 7.4M12 9.4l4-2M12 13.6l-3.2 3M12 13.6l3.2 3M5.5 21h13"/></symbol>
       <symbol id="i-handbrake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.4"/><path d="M10 15.3V8.7h2.4a2 2 0 0 1 0 4H10"/><path d="M4.4 6.2a9.6 9.6 0 0 0 0 11.6M19.6 6.2a9.6 9.6 0 0 1 0 11.6"/></symbol>
       <symbol id="i-ascend" viewBox="0 0 24 24"><path d="M6 12.5 12 6.5l6 6M6 18.5l6-6 6 6"/></symbol>
@@ -174,6 +175,9 @@
       </button>
       <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
+      </button>
+      <button id="btn-pets" class="tool-btn" type="button" popovertarget="pets-popover">
+        <svg class="icon" aria-hidden="true"><use href="#i-paw"/></svg>Pets<span data-equipped-pet hidden></span>
       </button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
@@ -292,8 +296,8 @@
       </button>
       <kbd class="pad-only" data-pad="RB" aria-hidden="true"></kbd>
     </nav>
-    <!-- On a touch screen: one bar of three choosers (how you travel, the view, the music), each opening its list -->
-    <nav id="compact-bar" class="panel compact-bar" aria-label="Travel, view and music">
+    <!-- Compact controls for touch screens and narrow windows -->
+    <nav id="compact-bar" class="panel compact-bar" aria-label="Travel, view, music and pets">
       <button id="cb-mode" class="compact-btn" type="button" popovertarget="mode-popover" aria-label="Travel by">
         <svg class="icon" aria-hidden="true"><use href="#i-walk"/></svg>
       </button>
@@ -302,6 +306,9 @@
       </button>
       <button id="cb-radio" class="compact-btn" type="button" popovertarget="radio-popover" aria-label="Music" hidden>
         <svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><span id="cb-radio-name">Off</span>
+      </button>
+      <button id="cb-pets" class="compact-btn" type="button" popovertarget="pets-popover">
+        <svg class="icon" aria-hidden="true"><use href="#i-paw"/></svg>Pets<span data-equipped-pet hidden></span>
       </button>
     </nav>
   </footer>
@@ -385,6 +392,15 @@
     <button class="pop-item pop-mode" data-mode="kayak" type="button"><svg class="icon" aria-hidden="true"><use href="#i-kayak"/></svg><span class="pop-name">Paddle</span></button>
   </div>
   <div id="radio-popover" class="popover" popover data-side="above" aria-label="Radio stations"></div>
+  <div id="pets-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Pets">
+    <div class="pop-title" data-pet-status role="status">No pet equipped</div>
+    <button class="pop-item" data-pet="dog" type="button" aria-pressed="false"><span class="pop-name">Dog</span><span class="pop-sub" aria-hidden="true" hidden>Equipped</span></button>
+    <button class="pop-item" data-pet="cat" type="button" aria-pressed="false"><span class="pop-name">Cat</span><span class="pop-sub" aria-hidden="true" hidden>Equipped</span></button>
+    <button class="pop-item" data-pet="rabbit" type="button" disabled><span class="pop-name">Rabbit</span><span class="pet-availability">Coming soon</span></button>
+    <button class="pop-item" data-pet="ferret" type="button" aria-pressed="false"><span class="pop-name">Ferret</span><span class="pop-sub" aria-hidden="true" hidden>Equipped</span></button>
+    <button class="pop-item" data-pet="parrot" type="button" disabled><span class="pop-name">Parrot</span><span class="pet-availability">Coming soon</span></button>
+    <button class="pop-item" data-unequip-pet type="button"><span class="pop-name">Unequip</span></button>
+  </div>
 
   <!-- All Cameras: 3 Follow Cameras + 7 Ann Arbor Vantage Cameras + Auto-Director Drone -->
   <div id="camera-popover" class="popover" popover data-side="above" data-anchor="hud-cluster" data-align="hud-cluster" aria-label="Multiple Camera Angles">
