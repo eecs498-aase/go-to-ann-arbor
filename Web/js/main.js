@@ -41,7 +41,9 @@ import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
 import { gpuOnly, releaseUploaded, useRenderer } from './gpu-only.js';
 import { multiRange, setMultiRangeRenderer } from './multi-range.js';
-import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
+import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice, markSafeGraphics } from './device-tier.js';
+import { initMultiplayer } from './net/index.js';
+import { signalShift } from './net/room-clock.js';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
@@ -167,14 +169,31 @@ async function initApp() {
     loadingFill.style.transform = `scaleX(${Math.min(1, Math.max(0, p))})`;
   };
 
-  // The words over everything once the graphics are gone (see the renderer below)
+  // The words over everything once the graphics are gone (see the renderer below). In a browser on a computer, the
+  // first time, the game starts again by itself in safe graphics (device-tier.js): a laptop's Intel graphics under
+  // Windows stopped while the city loaded, and opening it again only stopped them again. Not on the Xbox, whose browser
+  // refuses WebGL to the page until the app opens again, nor in Lamp's preview.
   function graphicsGone(why) {
     log(`[device] graphics lost (${why})`);
     if (document.getElementById('graphics-gone')) return;
+    const restart = !TIER.safe && !XBOX && TIER.name !== 'phone' && !window.lampPreview && markSafeGraphics(why);
+    const noWebGL = /no WebGL/.test(why);
     const d = document.createElement('div');
     d.id = 'graphics-gone';
     d.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0d1117;color:#fff;font:600 44px system-ui,sans-serif;text-align:center;padding:60px';
-    d.innerHTML = '<div>The graphics stopped</div><div style="font-weight:400;font-size:30px;opacity:.75;max-width:1100px">Close Go To Ann Arbor and open it again. You\'ll be back where you were.</div>';
+    const small = (t) => `<div style="font-weight:400;font-size:clamp(15px,2.4vw,30px);opacity:.75;max-width:1100px">${t}</div>`;
+    d.style.fontSize = 'clamp(22px,3.6vw,44px)';
+    if (restart) {
+      d.innerHTML = '<div>The graphics stopped</div>' + small('Starting again with simpler graphics…');
+      setTimeout(() => location.reload(), 1500);
+    } else if (noWebGL && !XBOX) {
+      // (the browser gave the page no 3D at all: its graphics turned off, or the driver blocked)
+      d.innerHTML = '<div>This browser isn\'t giving the game 3D graphics</div>' + small('Turn on “Use graphics acceleration when available” in the browser\'s settings (System), update the computer\'s graphics driver (Intel, NVIDIA or AMD), then restart the browser and open Go To Ann Arbor again.');
+    } else {
+      d.innerHTML = '<div>The graphics stopped</div>' + small(TIER.safe && !XBOX
+        ? 'They stopped with simpler graphics too. Updating the computer\'s graphics driver (Intel, NVIDIA or AMD) usually fixes this. Then restart the browser and open Go To Ann Arbor again.'
+        : 'Close Go To Ann Arbor and open it again. You\'ll be back where you were.');
+    }
     document.body.appendChild(d);
   }
 
@@ -226,7 +245,8 @@ async function initApp() {
   };
   // Kept through a change: a new one would compile every shader again.
   const renderer = await live.keep('renderer', async () => {
-    const made = new THREE.WebGPURenderer({ antialias: QUALITY.antialias, powerPreference: 'high-performance', reversedDepthBuffer: true, forceWebGL: true });
+    // (in safe graphics, device-tier.js: the plain depth buffer and the graphics the browser picks)
+    const made = new THREE.WebGPURenderer({ antialias: QUALITY.antialias, powerPreference: TIER.safe ? 'default' : 'high-performance', reversedDepthBuffer: !TIER.safe, forceWebGL: true });
     try {
       await made.init();
     } catch (e) {
@@ -1611,6 +1631,8 @@ async function initApp() {
   const carRadio = new CarRadio();
   // split screen's state (see showSplit), here before anything that reads it
   const split = { on: false, second: null, view: null, offered: false, kept: null, drawn: false };
+  // Multiplayer (net/index.js), made once the loop's pieces are ready (below); here so anything sooner can ask it
+  let multiplayer = null;
   const swingFoci = [null, null];
   // a swing's chain creaking on its hook at the end of its arc (audio-events.js creak)
   const swingCreak = (at, loud) => audioSystem?.cue('creak', at, loud);
@@ -2640,7 +2662,10 @@ async function initApp() {
 
   timeButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
+      // in a multiplayer room the host sets the time for everyone (net/index.js)
+      if (multiplayer?.inRoom && !multiplayer.isHost) { showNotice('In a room, the host sets the time of day', 3); return; }
       selectTime(btn.getAttribute('data-time'), 2);
+      multiplayer?.shareSettings({ timeOfDay: btn.getAttribute('data-time') });
     });
   });
 
@@ -3074,6 +3099,9 @@ async function initApp() {
   const askWeather = () => {
     weatherAskedAt = Date.now();
     fetchWeather().then((w) => {
+      // in a multiplayer room everyone has the host's weather (net/index.js), and the host's goes to them
+      if (multiplayer?.inRoom && !multiplayer.isHost) return;
+      multiplayer?.shareSettings({ weatherObs: w });
       lightingSystem.weather = w;
       log(`[weather] ${w.live ? 'Ann Arbor now' : 'offline, so'}: ${w.text}${w.tempF != null ? `, ${w.tempF}°F` : ''}`);
       if (lightingSystem.activePresetId === 'now') selectTime('now');
@@ -3096,7 +3124,8 @@ async function initApp() {
 
   // Compile shaders behind the loading screen. Overlapping compileAsync() jobs keep compilation moving
   // while individual jobs yield to the browser.
-  const COMPILE_POOL = 16;
+  // (two at a time in safe graphics: a pile of them at once kept an Intel GPU busy past Windows' 2 s limit)
+  const COMPILE_POOL = TIER.safe ? 2 : 16;
   const nextTask = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((resolve) => setTimeout(resolve, 0)));
   async function precompileShaders() {
     await showLoadingStage('Preparing reflections and bloom...');
@@ -3467,6 +3496,37 @@ async function initApp() {
     ph.camera = cameraSystem.camera; // (its searchlight's glare, blinding looking up the beam)
     controllerManager.policeHeli = ph;
   }
+  // Multiplayer (net/index.js, design.md): nothing goes over the network until a room is started or opened (?room=)
+  try {
+    multiplayer = initMultiplayer({
+      scene, controllerManager, tier: TIER.name, railways,
+      // the room's time of day and weather are its host's
+      getSettings: () => ({ timeOfDay: lightingSystem.activePresetId || 'now', weatherObs: lightingSystem.weather ?? null }),
+      onSettings: (s) => {
+        const weather = s.weatherObs && typeof s.weatherObs === 'object' ? s.weatherObs : null;
+        if (weather) lightingSystem.weather = weather;
+        const time = typeof s.timeOfDay === 'string' && document.querySelector(`[data-time="${CSS.escape(s.timeOfDay)}"]`) ? s.timeOfDay : null;
+        if (time && time !== lightingSystem.activePresetId) selectTime(time, 2);
+        else if (weather && lightingSystem.activePresetId === 'now') selectTime('now');
+      },
+      getCameraPosition: () => cameraSystem.camera?.position,
+      // the paintball marker's aim, mouse and sounds (net/paintball.js)
+      cameraSystem, canvas: renderer.domElement, cue: (kind, at, k) => audioSystem.cue(kind, at, k),
+      // the mode as others should draw it: the same rules as the control hints (renderControlHints)
+      getDisplayMode: () => {
+        const cm = controllerManager, mode = cm.activeMode;
+        if (mode === 'helicopter' && cm.entities.helicopter.craft === 'plane') return 'plane';
+        if (mode === 'kayak' && cm.entities.kayak.boat === 'motorboat') return 'motorboat';
+        if (mode === 'car' && cm.entities.car.train) return 'train';
+        if (mode === 'person' && golf.active) return 'golf';
+        if (mode === 'person' && fishing.active) return 'fishing';
+        if (mode === 'person' && cm.entities.person.swing) return 'swing';
+        return mode;
+      }
+    });
+  } catch (e) {
+    console.error('[multiplayer] could not start', e);
+  }
   const frame = (f) => {
     profAt = performance.now();
     prof.cur.clear();
@@ -3566,14 +3626,19 @@ async function initApp() {
       // a second controller: offered split screen once, and View on either controller turns it on and off
       const two = Boolean(f.pads[1]?.connected);
       // (View is split screen's while a second controller's in, not the toolbar's too: gamepad-controls.js)
-      gamepadControls.viewIsSplit = two;
-      if (two && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
-      if (two && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
+      // (not in a multiplayer room: one player per screen there, design.md §5.5)
+      const inRoom = Boolean(multiplayer?.inRoom);
+      gamepadControls.viewIsSplit = two && !inRoom;
+      if (two && !inRoom && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
+      if (two && !inRoom && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
       if (two && ((f.pads[0].pressed | f.pads[1].pressed) & BUTTON.VIEW)) {
-        split.on = !split.on;
-        if (!split.on) splitNotice('One view');
+        if (inRoom) showNotice('Split screen is off in a multiplayer room', 3);
+        else {
+          split.on = !split.on;
+          if (!split.on) splitNotice('One view');
+        }
       }
-      showSplit(split.on && two);
+      showSplit(split.on && two && !inRoom);
       if (split.drawn) split.second.update(dt, elapsed, f.pads[1], !mapSystem.isFullMapOpen);
     }
     tickRecording(rawDt);
@@ -3591,9 +3656,12 @@ async function initApp() {
         underwaterEl.style.clipPath = !split.drawn || (under && under2) ? '' : under ? 'inset(0 50% 0 0)' : 'inset(0 0 0 50%)';
       }
     }
-    streetDetails.signalClock.value = elapsed;
-    controlsPart.made.update(elapsed);
-    pedSignalsPart.made.update(elapsed);
+    // signals run on the room's shared clock in multiplayer (net/room-clock.js), so every player sees the same phase
+    multiplayer?.tick(dt, elapsed);
+    const signalTime = elapsed + signalShift();
+    streetDetails.signalClock.value = signalTime;
+    controlsPart.made.update(signalTime);
+    pedSignalsPart.made.update(signalTime);
     midblockPart.made.update(elapsed);
     trafficSystem.setStillBodies?.(stillBodies());
     syncSiren();

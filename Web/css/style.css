@@ -1829,3 +1829,62 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* Multiplayer panel (js/net/ui.js) */
+.mp { position: fixed; left: 16px; top: 50%; transform: translateY(-50%); z-index: 40; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-family: var(--font-sans); color: var(--text); pointer-events: none; }
+.mp > * { pointer-events: auto; }
+.mp button { font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--glass-border); border-radius: 999px; padding: 7px 14px; cursor: pointer; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.mp button:hover { background: var(--glass-strong); }
+.mp .mp-toggle { font-size: 13px; font-weight: 600; }
+.mp-panel { width: 260px; max-height: 60vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--glass-strong); border: 1px solid var(--glass-border); border-radius: 16px; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); font-size: 13px; }
+.mp-panel[hidden], .mp-panel [hidden] { display: none !important; }
+.mp-panel input { font: inherit; color: var(--text); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--divider); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.mp-name { display: flex; flex-direction: column; gap: 4px; opacity: 0.9; }
+.mp-link { display: flex; gap: 6px; }
+.mp-link input { flex: 1; font-size: 11px; }
+.mp-link button { padding: 5px 10px; font-size: 12px; white-space: nowrap; }
+.mp-status { color: var(--taxi); }
+.mp-status:empty { display: none; }
+.mp-players { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mp-players li { display: flex; align-items: center; gap: 8px; }
+.mp-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.mp-note { margin: 0; font-size: 11px; opacity: 0.6; line-height: 1.4; }
+.mp-chat { display: flex; flex-direction: column; gap: 2px; max-height: 120px; overflow-y: auto; font-size: 12px; overflow-wrap: anywhere; }
+.mp-chat:empty { display: none; }
+.mp .mp-start { background: var(--taxi); color: var(--taxi-ink); font-weight: 600; border: none; }
+.mp .mp-leave { align-self: flex-start; font-size: 12px; opacity: 0.8; }
+.mp-toasts { display: flex; flex-direction: column; gap: 6px; }
+.mp-toast { font-size: 12px; padding: 6px 12px; background: var(--glass-strong); border: 1px solid var(--glass-border); border-radius: 999px; max-width: 280px; transition: opacity 0.5s; }
+.mp-toast.out { opacity: 0; }
+@media (max-width: 600px) { .mp { top: auto; bottom: 140px; transform: none; } .mp-panel { width: min(260px, calc(100vw - 32px)); } }
+
+.mp-or { margin: 6px 0 0; font-size: 12px; opacity: 0.7; }
+.mp-error { margin: 0; font-size: 12px; color: #ff8a8a; }
+.mp-code input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; }
+.mp-join input { text-transform: lowercase; }
+
+/* Paintball (js/net/paintball.js): ammo and health at the top, under the time-of-day bar; the crosshair; the paint
+   flash when hit; the "tagged out" notice */
+.pb-hud { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 14px; background: rgba(16, 18, 22, 0.72); color: #fff; font: 600 14px system-ui, sans-serif; pointer-events: none; backdrop-filter: blur(6px); flex-wrap: wrap; justify-content: center; max-width: min(92vw, 520px); }
+.pb-hud[hidden] { display: none; }
+.pb-ammo { display: flex; align-items: center; gap: 6px; }
+.pb-ammo-icon { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff8 0 18%, #ffcb05 20% 100%); box-shadow: 9px 0 0 -2px #ff5a5f, 16px 0 0 -4px #4fa3ff; margin-right: 12px; }
+.pb-ammo-count { font-size: 18px; font-variant-numeric: tabular-nums; min-width: 2ch; }
+.pb-ammo-spare { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.pb-ammo.low .pb-ammo-count { color: #ffb400; }
+.pb-health { position: relative; width: 140px; height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.pb-health i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #3fbf5a, #7ee08c); transition: width 0.25s; }
+.pb-health.low i { background: linear-gradient(90deg, #d93636, #ff6b6b); }
+.pb-health span { position: absolute; inset: 0; text-align: center; font-size: 11px; line-height: 14px; text-shadow: 0 1px 2px #000; }
+.pb-keys { flex-basis: 100%; text-align: center; font-size: 11px; font-weight: 500; opacity: 0.65; }
+.pb-cross { position: fixed; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; z-index: 39; pointer-events: none; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); transition: transform 0.12s, border-color 0.12s; }
+.pb-cross::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #fff; }
+.pb-cross[hidden] { display: none; }
+.pb-cross.aiming { transform: scale(0.6); }
+.pb-cross.on-player { border-color: #ff4d4d; }
+.pb-flash { position: fixed; inset: 0; z-index: 38; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, var(--paint, #ff5a5f) 120%); }
+.pb-flash.on { animation: pb-flash 0.7s ease-out; }
+@keyframes pb-flash { from { opacity: 0.85; } to { opacity: 0; } }
+.pb-out { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 41; padding: 14px 22px; border-radius: 16px; background: rgba(16, 18, 22, 0.82); color: #fff; font: 700 20px system-ui, sans-serif; pointer-events: none; text-align: center; }
+.pb-out::after { content: 'Back in ' attr(data-left) ' s'; display: block; margin-top: 4px; font-size: 13px; font-weight: 500; opacity: 0.75; }
+.pb-out[hidden] { display: none; }
