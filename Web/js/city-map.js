@@ -1083,11 +1083,11 @@ class CityMapSystem {
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
     let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
-    // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water)
+    // Snap activity signs to their landmark so main.js can place the player on foot.
     const r = 12 / this.viewZoom;
     let spot = null, best = r;
     for (const l of LANDMARKS) {
-      if (l.art !== 'fish') continue;
+      if (l.art !== 'fish' && l.art !== 'golf') continue;
       const d = Math.hypot(l.x - (this.viewCenterX + (mx - w * 0.5) / this.viewZoom), l.z - (this.viewCenterZ + (my - h * 0.5) / this.viewZoom));
       if (d < best) { best = d; spot = l; }
     }
