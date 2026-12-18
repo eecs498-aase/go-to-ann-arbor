@@ -5,7 +5,7 @@ import { makeWitch, fakeAudio, WITCH_TABLE } from '/tests/specs/helpers.js';
 import { WITCH_SITES, WITCH_POCKET, witchPlaceAt, WITCH_EXTRA_PLACES } from '/js/witch.js';
 import { LANDMARKS } from '/js/city-config.js';
 import { GOLF_COURSES } from '/js/golf-courses.js';
-import { TAROT, ORACLE, SPREADS, GUIDANCE_DECKS, GUIDANCE_BY_ID, dayNumber } from '/js/tarot-deck.js';
+import { TAROT, ORACLE, LOTERIA, SPREADS, GUIDANCE_DECKS, GUIDANCE_BY_ID, dayNumber } from '/js/tarot-deck.js';
 import { TELEPORT_LOCATIONS } from '/js/city-config.js';
 import { setBellTower } from '/js/burton-bells.js';
 
@@ -309,9 +309,9 @@ suite('Witch: keys, music, grimoire and past readings', () => {
     w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: 'L2' });
     at(THE_ROCK.x, THE_ROCK.z);
     w.openGrimoire('cards');
-    eq(w.grimoire.querySelector('.witch-count').textContent, `3 / 78 · 1 / ${ORACLE.length} oracle · 1 / 16 lotería`);
+    eq(w.grimoire.querySelector('.witch-count').textContent, `3 / 78 · 1 / ${ORACLE.length} oracle · 1 / 36 lotería`);
     eq(w.grimoire.querySelectorAll('.witch-grid .tcard.known').length, 3 + 1 + 1);
-    eq(w.grimoire.querySelectorAll('.witch-grid .tcard.unknown').length, 75 + (ORACLE.length - 1) + 15);
+    eq(w.grimoire.querySelectorAll(".witch-grid .tcard.unknown").length, 75 + (ORACLE.length - 1) + (LOTERIA.length - 1));
   });
   test('past readings: each kept with its cards, peeks, Lotería and what came of it', () => {
     const { w, at, home } = makeWitch();
@@ -488,9 +488,9 @@ suite('Witch of Georgetown: the country club, and Maui, Ada and Nova', () => {
     assert(nova.position.y > 0.7, 'Nova sits on the table');
     eq(t.tails.length, 3);
   });
-  test('the other witches keep one cat each', () => {
+  test('the Diag witch keeps her black cat and the Diag’s five on the grass; Kerrytown keeps one', () => {
     const { w } = makeWitch();
-    eq(w.tables[0].cats.length, 1); eq(w.tables[1].cats.length, 1);
+    eq(w.tables[0].cats.length, 6); eq(w.tables[1].cats.length, 1);
   });
   test('walking up, she introduces them by name, once a visit', () => {
     const h = makeWitch();
@@ -768,4 +768,202 @@ suite('Saves from earlier versions still load', () => {
       eq(h.w.reading.cards.length, 3);
     });
   }
+});
+
+suite('The three sisters: the youngest, the middle one, the eldest', () => {
+  const [DIAG, KT, GT] = WITCH_SITES;
+  const atTable = (h, site) => h.at(site.table.x + 1.5, site.table.z);
+  test('the Diag’s is the youngest, Kerrytown’s the middle one, Georgetown’s the eldest', () => {
+    eq(WITCH_SITES.map((s) => [s.id, s.sister]), [['diag', 'youngest'], ['kerrytown', 'middle'], ['georgetown', 'eldest']]);
+    assert(GT.eldest && !DIAG.eldest && !KT.eldest);
+  });
+  test('each talks like it: the baby of the family, the middle child, the one who taught them both', () => {
+    assert(DIAG.shuffles.some((l) => l.includes('big sisters')));
+    assert(KT.shuffles.some((l) => l.includes('Middle child')) && KT.shuffles.some((l) => l.includes('Either of them')));
+    assert(GT.shuffles.some((l) => l.includes('taught both my sisters')) && GT.shuffles.some((l) => l.includes('I read you')));
+    assert(!GT.shuffles.some((l) => l.includes('youngest')) && !KT.shuffles.some((l) => l.includes('I taught her everything')), 'the old order is gone');
+    assert(GT.greet.includes('eldest'));
+  });
+  test('the middle one shuffles hard: one card in two reversed (one in three elsewhere)', () => {
+    eq(KT.reversals, 1 / 2); eq(DIAG.reversals, 1 / 3); eq(GT.reversals, 1 / 3); eq(WITCH_POCKET.reversals, 1 / 3);
+    stubRandom(0.4); // between 1/3 and 1/2
+    const { w } = makeWitch();
+    w.deal({ table: w.tables[1], spread: 'three' });
+    assert(w.reading.cards.every((c) => c.rev), 'all reversed at Kerrytown');
+    w.deal({ table: w.tables[0], spread: 'three' });
+    assert(w.reading.cards.every((c) => !c.rev), 'none on the Diag');
+  });
+  test('the eldest reads through sirens; her sisters won’t', () => {
+    const h = makeWitch({ wantedStars: () => 4 });
+    atTable(h, GT);
+    h.w.pressF();
+    assert(h.w.choosing, 'she asks what kind of reading');
+    assert(h.last().includes('Sirens? They can wait'), h.last());
+    h.w.cancelChooser();
+    atTable(h, KT);
+    h.w.pressF();
+    assert(!h.w.choosing && h.last().includes('sirens'), 'Kerrytown refuses');
+  });
+  test('the eldest reads through sirens all the way to the cards', async () => {
+    const h = makeWitch({ wantedStars: () => 3 });
+    atTable(h, GT);
+    h.w.pressF(); key('KeyF');
+    await waitFor(() => h.w.panelOpen, 2500, 'her reading');
+    eq(h.w.reading.table.site.id, 'georgetown');
+  });
+  test('the block M’s curse stops at the eldest’s table', () => {
+    stubRandom(0.9);
+    const h = makeWitch();
+    h.at(DIAG_M.x, DIAG_M.z);
+    h.w.deal({ table: h.w.tables[2], spread: 'three' });
+    assert(h.w.reading.cards.every((c) => !c.rev), 'nothing reversed');
+    assert(h.w.reading.said.includes('Not at my table'), h.w.reading.said);
+    h.w.deal({ table: h.w.tables[0], spread: 'three' });
+    assert(h.w.reading.cards.every((c) => c.rev), 'still cursed on the Diag');
+  });
+});
+
+suite('The cat mob: draw a cat’s card and the cats follow you', () => {
+  const QUEEN = [['Wands-13', 0], ['Cups-2', 0], ['Swords-9', 0]];
+  const MOON = [['Cups-3', 0], ['M18', 0], ['Wands-5', 0]];
+  const mobAt = (w) => w.mobCats.map((m) => m.cat.position);
+  test('the Diag’s cats wait on the grass round her table, each named', () => {
+    const { w } = makeWitch();
+    const t = w.tables[0];
+    eq(t.cats.map((c) => c.name), ['cat', 'Concha', 'Humo', 'Tamal', 'Señor Bigotes', 'Canela']);
+    for (const c of t.cats.slice(1)) {
+      const d = Math.hypot(c.position.x, c.position.z);
+      assert(d > 1.2 && d < 3.5 && c.position.y === 0, `${c.name} on the grass, ${d.toFixed(1)} m out`);
+      assert(c.visible, `${c.name} there`);
+    }
+    eq(t.tails.length, 6);
+  });
+  test('no cat card, no cats', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    eq(w.state.mob, 0); eq(w.mobCats.length, 0);
+    assert(!w.reading.said.includes('cats'));
+  });
+  test('the Queen of Wands (her black cat at her feet): the Diag’s five leave the grass and come with you', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: QUEEN, oracle: 'rock', loteria: null });
+    eq(w.state.mob, 5); eq(w.mobCats.length, 5);
+    eq(w.mobCats.map((m) => m.cat.name), ['Concha', 'Humo', 'Tamal', 'Señor Bigotes', 'Canela']);
+    assert(w.reading.said.includes('Queen of Wands') && w.reading.said.includes('every errand'), w.reading.said);
+    assert(w.tables[0].cats.slice(1).every((c) => !c.visible), 'gone from the grass');
+    assert(w.tables[0].cats[0].visible, 'her own black cat stays with her');
+    eq(w.reading.cats.joined.length, 5);
+  });
+  test('The Moon and The High Priestess call them too, anywhere in the spread, upright or reversed', () => {
+    for (const cards of [MOON, [['M2', 1], ['Cups-2', 0], ['Swords-9', 0]]]) {
+      const { w } = makeWitch();
+      w.deal({ cards, oracle: 'rock', loteria: null });
+      eq(w.state.mob, 5, cards[0][0]);
+      localStorage.removeItem('lamp.save.witch');
+    }
+  });
+  test('so does any card of the Cat Oracle, as guidance', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null, guidance: 'cats', guidanceCard: 'C-loaf' });
+    eq(w.state.mob, 5);
+    assert(w.reading.said.includes('The Loaf'), w.reading.said);
+  });
+  test('they follow you, on foot, sitting round you and watching you', () => {
+    const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;
+    const h = makeWitch({ scene });
+    h.w.deal({ cards: QUEEN, oracle: 'rock', loteria: null });
+    h.at(THE_ROCK.x, THE_ROCK.z);
+    for (let i = 0; i < 8; i++) h.w.update(0.3);
+    for (const m of h.w.mobCats) {
+      const c = m.cat.position, d = Math.hypot(c.x - THE_ROCK.x, c.z - THE_ROCK.z);
+      assert(m.cat.visible && d > 0.8 && d < 3.5, `${m.cat.name} ${d.toFixed(1)} m from you`);
+      const drawn = new THREE.Vector3().setFromMatrixPosition(m.cat.matrixWorld);
+      near(drawn.x, c.x, 0.01, `${m.cat.name} drawn where she is`);
+    }
+    const spots = mobAt(h.w).map((c) => `${c.x.toFixed(1)},${c.z.toFixed(1)}`);
+    eq(new Set(spots).size, 5, 'each in her own spot');
+  });
+  test('they trot after you as you walk, and catch up when you drive off', () => {
+    const h = makeWitch();
+    h.w.deal({ cards: QUEEN, oracle: 'rock', loteria: null });
+    h.at(1000, 500);
+    for (let i = 0; i < 8; i++) h.w.update(0.3);
+    h.person.position.set(1006, 0, 500);
+    h.w.update(0.1);
+    const moving = h.w.mobCats.map((m) => m.cat.position.x);
+    h.w.update(0.1);
+    assert(h.w.mobCats.every((m, i) => m.cat.position.x > moving[i]), 'trotting after you');
+    h.cm.activeMode = 'car';
+    h.person.position.set(1600, 0, 900);
+    for (let i = 0; i < 10; i++) h.w.update(0.3);
+    for (const c of mobAt(h.w)) assert(Math.hypot(c.x - 1600, c.z - 900) < 8, 'caught up with the car, round it');
+  });
+  test('on every errand after: the errand coming true, new readings and a reload all keep them', () => {
+    const h = makeWitch();
+    h.w.deal({ cards: QUEEN, oracle: 'rock', loteria: null });
+    h.at(THE_ROCK.x, THE_ROCK.z);
+    assert(h.w.state.quest.done, 'the errand came true');
+    eq(h.w.mobCats.length, 5);
+    h.home();
+    h.w.deal({ cards: THREE_MINORS, oracle: 'alley', loteria: null });
+    eq(h.w.state.mob, 5, 'a reading with no cat card keeps them');
+    eq(JSON.parse(localStorage.getItem('lamp.save.witch')).mob, 5, 'saved');
+    const b = makeWitch();
+    eq(b.w.mobCats.length, 5, 'back after a reload');
+    assert(b.w.tables[0].cats.slice(1).every((c) => !c.visible), 'and not back on the grass');
+  });
+  test('each cat card after brings more, up to thirteen; then she says so', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: QUEEN, oracle: 'rock', loteria: null }); eq(w.state.mob, 5);
+    w.deal({ cards: MOON, oracle: 'rock', loteria: null }); eq(w.state.mob, 8);
+    assert(w.reading.said.includes('More cats'), w.reading.said);
+    w.deal({ cards: QUEEN, oracle: 'rock', loteria: null }); eq(w.state.mob, 11);
+    w.deal({ cards: QUEEN, oracle: 'rock', loteria: null }); eq(w.state.mob, 13);
+    eq(w.mobCats.length, 13);
+    w.deal({ cards: QUEEN, oracle: 'rock', loteria: null }); eq(w.state.mob, 13);
+    assert(w.reading.said.includes('already following'), w.reading.said);
+    eq(w.state.history[0].cats, undefined, 'none joined');
+    eq(w.state.history[1].cats, 2);
+  });
+  test('the pocket deck calls them too', () => {
+    const { w } = makeWitch();
+    w.deal({ table: w.pocket, cards: QUEEN, oracle: 'rock', loteria: null });
+    eq(w.state.mob, 5);
+  });
+  test('the grimoire names who follows you; Past readings say when they joined', () => {
+    const { w } = makeWitch();
+    w.deal({ cards: QUEEN, oracle: 'rock', loteria: null });
+    w.closePanel?.();
+    w.openGrimoire('cards');
+    eq(w.grimoire.querySelector('.witch-mob').textContent, '🐈‍⬛ Following you: Concha, Humo, Tamal, Señor Bigotes and Canela');
+    w.openGrimoire('past');
+    eq(w.grimoire.querySelector('.witch-past-cats').textContent, '🐈‍⬛ 5 cats started following you');
+  });
+  test('the cats joining meow (on the game’s own sound)', () => {
+    const audio = fakeAudio();
+    const { w } = makeWitch({ audio });
+    let oscillators = 0;
+    const make = audio.context.createOscillator.bind(audio.context);
+    audio.context.createOscillator = () => { oscillators++; return make(); };
+    w.deal({ cards: THREE_MINORS, oracle: 'rock', loteria: null });
+    const plain = oscillators;
+    w.deal({ cards: QUEEN, oracle: 'rock', loteria: null });
+    eq(oscillators - plain, plain + 3, 'the deal, and three meows');
+  });
+  test('a save with a broken count of cats is put right', () => {
+    for (const [kept, want] of [['lots', 0], [99, 13], [-2, 0], [4.7, 4]]) {
+      localStorage.setItem('lamp.save.witch', JSON.stringify({ mob: kept }));
+      const { w } = makeWitch();
+      eq(w.state.mob, want, String(kept));
+      eq(w.mobCats.length, want);
+    }
+  });
+  test('dispose takes the cats away too', () => {
+    const scene = new THREE.Scene();
+    const { w } = makeWitch({ scene });
+    w.deal({ cards: QUEEN, oracle: 'rock', loteria: null });
+    assert(scene.children.includes(w.mob));
+    w.dispose();
+    assert(!scene.children.includes(w.mob));
+  });
 });

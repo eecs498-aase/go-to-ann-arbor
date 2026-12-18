@@ -2008,6 +2008,7 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 @keyframes witch-in-book { from { opacity: 0; transform: scale(0.97); } }
 .witch-count { margin: 0; font-size: 14px; color: var(--witch-gold); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.witch-mob, .witch-past-cats { margin: 8px 0 0; font-size: 13px; color: var(--witch-gold-dim); font-style: italic; }
 .witch-book section { margin-top: 14px; }
 .witch-book h3 { margin: 0 0 8px; font: 400 11px/1 var(--witch-font); letter-spacing: 0.24em; text-transform: uppercase; color: var(--witch-gold-dim); }
 .witch-grid { display: flex; flex-wrap: wrap; gap: 8px; }
