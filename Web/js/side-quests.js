@@ -122,21 +122,21 @@ export class SideQuests {
     for (const [key, w] of want) {
       if (this.markers.has(key)) continue;
       const obj = new THREE.Group(), y = this.groundHeight(w.x, w.z);
-      let spin = null;
+      let spin = null, beam = null;
       if (w.kind === 'giver') {
-        obj.add(new THREE.Mesh(this.geo.beam, this.mat.giverBeam));
+        obj.add(beam = new THREE.Mesh(this.geo.beam, this.mat.giverBeam));
         spin = new THREE.Mesh(this.geo.gem, this.mat.giver);
         spin.position.y = 3.2;
         obj.add(spin);
       } else if (w.kind === 'pickup') {
-        obj.add(new THREE.Mesh(this.geo.thinBeam, this.mat.pickupBeam));
+        obj.add(beam = new THREE.Mesh(this.geo.thinBeam, this.mat.pickupBeam));
         spin = new THREE.Mesh(this.geo[w.item] || this.geo.crate, this.mat[w.item] || this.mat.crate);
         spin.position.y = 1.2;
         obj.add(spin);
-      } else obj.add(new THREE.Mesh(this.geo.beam, this.mat.targetBeam));
+      } else obj.add(beam = new THREE.Mesh(this.geo.beam, this.mat.targetBeam));
       obj.position.set(w.x, y, w.z);
       this.group.add(obj);
-      this.markers.set(key, { obj, x: w.x, z: w.z, spin });
+      this.markers.set(key, { obj, x: w.x, z: w.z, spin, beam });
     }
   }
 
@@ -146,6 +146,10 @@ export class SideQuests {
     if (!ent) return;
     const p = ent.position, t = now / 1000;
     for (const m of this.markers.values()) if (m.spin) { m.spin.rotation.y = t * 1.6; m.spin.position.y = (m.spin.geometry === this.geo.gem ? 3.2 : 1.2) + Math.sin(t * 2.2) * 0.18; }
+    // (a beam with the camera all but inside it is a sheet of colour across half the view: gone until the camera's
+    // a few metres off. The Diag has a giver among the witch, the shrine and the block M: student-features)
+    const cam = this.camera?.position;
+    for (const m of this.markers.values()) if (m.beam) m.beam.visible = !cam || Math.hypot(cam.x - m.x, cam.z - m.z) > 6;
     if (this.boostLeft > 0 && (this.boostLeft -= dt) <= 0) { this.cm.walkBoost = 1; this.say('The coffee wore off', 1.6); }
     // the ground streams in after the markers are made: set them on it again now and then
     if ((this.groundIn -= dt) <= 0) {
@@ -271,8 +275,11 @@ export class SideQuests {
     this.elTracker = document.createElement('div');
     this.elTracker.className = 'panel sq-tracker';
     this.elHud.appendChild(this.elTracker);
-    // (under the top-right toolbar, so the toolbar can wrap without covering it: student-features)
-    (document.querySelector('.hud-top-right') || document.body).appendChild(this.elHud);
+    // (in the left column under the place's name, the first of the cards there: the middle of the screen under the
+    // toolbar is kept for what's on now, a race's clock, the ride you're driving, a bout: student-features)
+    const loc = document.getElementById('hud-location');
+    if (loc?.parentElement?.classList.contains('hud-top-left')) loc.after(this.elHud);
+    else (document.querySelector('.hud-top-right') || document.body).appendChild(this.elHud);
     this.elTracker.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (!b) return;

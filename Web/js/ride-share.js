@@ -321,9 +321,13 @@ class RideShare {
         r.outOfCar += dt;
         if (r.outOfCar > LEFT_CAR_SECS) { this.rate(1, 0, 0, 'left'); return; }
       } else if (this.state === 'pickup') { /* they wait */ }
+      // (no rider booked, and out of the car a few seconds: offline, so the app isn't left on while you're on foot:
+      // student-features)
+      else if ((this.awayFor = (this.awayFor || 0) + dt) > 3) { this.awayFor = 0; this.goOffline('A2 Rides: offline while you\'re out of the car'); return; }
       this.render();
       return;
     }
+    this.awayFor = 0;
     if (r) r.outOfCar = 0;
     const car = this.car, p = car.position, speed = Math.abs(car.speed || 0);
 

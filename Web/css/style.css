@@ -4140,7 +4140,7 @@ body:not([data-input="controller"]) .hud-top-right .tool-btn kbd,
 /* A2 Rides (ride-share.js): the driver's panel at the top middle while online, an arrow toward the pickup (maize) or
    the drop-off (blue) */
 .ride-panel {
-  position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 50%; transform: translateX(-50%);
+  position: fixed; top: var(--under-bar, 78px); left: 50%; transform: translateX(-50%);
   min-width: 280px; padding: 10px 16px 12px; border-radius: 14px; background: rgba(12, 16, 22, 0.78); color: #fff;
   font: 500 14px/1.35 system-ui, sans-serif; pointer-events: none; display: none; z-index: 40;
   -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
@@ -4498,3 +4498,13 @@ body:not([data-input="controller"]) .hud-top-right .tool-btn kbd,
 .witch-past-lines .witch-past-guide { color: #cfe3ff; }
 @media (max-width: 700px) { .witch-guidance { gap: 12px; padding: 10px; } .witch-guidance .tcard { --w: 70px; } .witch-choose { grid-template-columns: 1fr; } }
 .witch-guidance .witch-today { color: var(--witch-gold); font-style: italic; }
+
+/* student-features, Dec 19: the Active panel is the left column's first card (side-quests.js makeHud), and what sits at
+   the top middle (a lap clock, A2 Rides' panel, a work shift's card) starts under the toolbar, one row or two */
+.hud-top-left > .sq-hud { position: static; top: auto; right: auto; width: 272px; max-width: 100%; margin: 0; }
+:root { --under-bar: calc(max(var(--edge), env(safe-area-inset-top)) + var(--bar-h) + 12px); }
+@media (max-width: 1200px) { :root { --under-bar: calc(max(var(--edge), env(safe-area-inset-top)) + 2 * var(--bar-h) + 6px); } }
+html.mac-window { --under-bar: calc(58px + var(--bar-h) + 12px); }
+.hud-top-center, html.mac-window .hud-top-center { top: var(--under-bar); }
+.ride-panel, .work-hud { top: var(--under-bar); }
+.nightrun-hud { top: calc(var(--under-bar) + 4px); }
