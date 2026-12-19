@@ -18,6 +18,8 @@ import { fsr1 } from 'three/addons/tsl/display/FSR1Node.js';
 import { createPostProcessing, createTrialSmokeView } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
+import { bindPetPicker } from './pet-picker.js';
+import { PetCompanion } from './pet-companion.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
 import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS, TOWN_BOUNDS, inTown } from './city-config.js';
 import { GEO } from './city-geodata.js';
@@ -1928,6 +1930,17 @@ async function initApp() {
   }
 
   // 6. Wire UI Controls (Strictly using safe DOM APIs: textContent, classList, addEventListener)
+  // Continue the traffic clock when Lamp reloads the code in place.
+  let elapsed = trafficSystem.clock ?? 0;
+  const companion = new PetCompanion(controllerManager, (kind, locate) => audioSystem.petCall(kind, locate));
+  const petPickerListeners = new AbortController();
+  const setPetTravel = bindPetPicker(document.getElementById('pets-popover'), {
+    load, save, signal: petPickerListeners.signal,
+    onEquip(species) {
+      companion.equip(species);
+      return companion.update(0, elapsed);
+    }
+  });
   const modeButtons = document.querySelectorAll('[data-mode]');
   const cameraButtons = document.querySelectorAll('[data-camera]');
   const timeButtons = document.querySelectorAll('[data-time]');
@@ -5835,9 +5848,6 @@ async function initApp() {
   await showLoadingStage(LAST_STAGE);
 
   // 6. The frame, which Lamp's runtime calls about 60 times a second (and its preview at exactly 1/60 s)
-  // (the game's clock goes on from where it was when the code runs again for a change: traffic and what it keeps —
-  // the police's record and pursuit, the cruisers' calls — is kept from the run before and times itself by it)
-  let elapsed = trafficSystem.clock ?? 0;
   let frameCount = 0;
   let checkTick = 0, wasSplit = false;
   const lastChecked = new THREE.Vector3(1e9, 0, 1e9);
@@ -6403,6 +6413,7 @@ async function initApp() {
       }
       waterSplash.update(dt, cameraSystem.camera);
     }
+    setPetTravel(companion.update(dt, elapsed));
     cameraSystem.update(dt, elapsed);
     golf.updateGrass();
     updateMouseLookHint();
@@ -7020,7 +7031,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
+    dispose() { petPickerListeners.abort(); companion.equip(null); rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
       combatDamage.classList.remove('flash'); combatDamage.style.removeProperty('--low-health-opacity');
       combatCombo.textContent = ''; combatCombo.classList.remove('pop');
       combat.reset(); combatKnockout.hidden = true; combatHud.hidden = true; combatRating.classList.remove('flash');

@@ -1,0 +1,44 @@
+<!doctype html>
+<title>Pet pose review</title>
+<style>
+body { margin:0; background:#dce6eb; font:16px system-ui; color:#234 }
+canvas { width:100%; display:block }
+header { display:flex; justify-content:space-around; padding:12px }
+</style>
+<header><b>Idle</b><b>Trotting</b><b>Seated</b></header>
+<script type="importmap">
+{"imports":{"three/webgpu":"./three-fork/three.webgpu.js","three/tsl":"./three-fork/three.tsl.js","three":"./three-fork/three.webgpu.js"}}
+</script>
+<script type="module">
+import * as T from 'three/webgpu';
+import { createPetModel, updatePetPose } from './js/pet-models.js';
+const renderer = new T.WebGPURenderer({ antialias:true, forceWebGL:true });
+await renderer.init();
+renderer.setSize(1200, 900, false);
+document.body.append(renderer.domElement);
+const scene = new T.Scene();
+scene.background = new T.Color(0xdce6eb);
+const camera = new T.OrthographicCamera(-18,18,13.5,-13.5,.1,100);
+camera.position.z = 40;
+const light = new T.DirectionalLight(0xfff5de, 2.4);
+light.position.set(3,6,4);
+scene.add(light, new T.HemisphereLight(0xffffff,0xd2d8ee,1.7));
+const models = [];
+for (const [row, species] of ['dog','cat','ferret'].entries()) {
+  for (const [col, pose] of ['idle','trotting','seated'].entries()) {
+    const pet = createPetModel(species);
+    pet.root.scale.setScalar(1);
+    pet.root.rotation.set(.18,.95,0);
+    pet.root.position.set((col-1)*12, 6-row*9, 0);
+    scene.add(pet.root);
+    models.push({pet, pose});
+  }
+}
+function draw(ms) {
+  for (const {pet, pose} of models) updatePetPose(pet, pose, ms/1000);
+  renderer.render(scene,camera);
+  requestAnimationFrame(draw);
+}
+draw(0);
+window.preview = { models, updatePetPose };
+</script>

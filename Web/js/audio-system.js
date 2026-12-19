@@ -80,7 +80,8 @@ function fitResources(context, resources) {
 const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], scrape: [5, 110], arc: [8, 220], vent: [3, 50], fence: [3, 70] };
 // the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
 const OWN_REACH = { pop: [3, 60] };
-const ANIMAL_REACH = { chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [1.2, 18], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28] };
+const ANIMAL_REACH = { chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [1.2, 18], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28],
+  bark: [2, 24], meow: [1.6, 20], dook: [1.5, 15] };
 
 // Direct sound is muffled behind buildings; the shared reflection path keeps some diffuse sound around corners.
 // All voices share one short convolution and the existing collision grid, with no mesh traversal or per-voice reverb.
@@ -472,7 +473,8 @@ class CityAudioSystem {
     emitter.update(source, this.listener, now, range, true, true);
     const voice = kind === 'bells' ? playBells(this.context, emitter.input, { seed: source.seed, ...options })
       : playEvent(this.context, this.resources, kind, emitter.input, { seed: source.seed, ...options });
-    this.events.push({ kind, voice, emitter, id: source.id, range, severity, position: { ...source }, follow: kind === 'talk' || kind === 'shout' || kind === 'horn' });
+    this.events.push({ kind, voice, emitter, id: source.id, range, severity, position: { ...source }, locate: options.locate,
+      follow: kind === 'talk' || kind === 'shout' || kind === 'horn' });
     if (voice.endTime > now + 0.04) this.caption(kind, source, range, { text: options.captionText });
     return true;
   }
@@ -608,6 +610,12 @@ class CityAudioSystem {
   stopCarillonNote() {
     this.stopCarillonVoice?.();
     this.stopCarillonVoice = null;
+  }
+
+  petCall(kind, locate) {
+    if (!this.ready || !this.enabled || !this.haveListener || this.context?.state !== 'running' || document.hidden) return;
+    const at = locate();
+    if (at) this.emit(kind, { x: at.x, y: at.y, z: at.z, seed: ++this.collisionSequence }, { locate });
   }
 
   // Lamp: a cyclist on the Border to Border Trail ringing to pass (traffic.js, b2b-riders.js): the player's own bell's
@@ -948,6 +956,17 @@ class CityAudioSystem {
       if (now >= event.voice.endTime) {
         this.removeEvent(i);
       } else {
+        if (event.locate) {
+          const at = event.locate();
+          if (at) {
+            event.position.x = at.x;
+            event.position.y = at.y;
+            event.position.z = at.z;
+          } else {
+            event.voice.dispose();
+            event.locate = null;
+          }
+        }
         const pair = event.position.conversation;
         if (pair && (pair.a.conversation !== pair || pair.b.conversation !== pair)) {
           event.voice.dispose();
