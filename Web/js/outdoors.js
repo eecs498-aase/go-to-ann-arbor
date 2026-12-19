@@ -8,6 +8,7 @@ import { cityUniforms, treeWind, waterDisturb } from './tsl-materials.js';
 import { sunTimes } from './lighting.js';
 import { TIER, XBOX } from './device-tier.js';
 import { OutdoorsAudio } from './audio-outdoors.js';
+import { fightCrowdSound } from './fight-night-crowd.js';
 import { log } from '../lamp-game.js';
 
 // Lamp: the outdoors as the weather, the river and the season make it (made in main.js, updated each frame):
@@ -255,6 +256,8 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     if (real && real.live) hydrantSpray?.setWind(wx * 0.45, wz * 0.45);
     else hydrantSpray?.setWind(0.9, 0.35);
     if (controllerManager) {
+      // Horizontal air velocity at the 10 m mast, east and south in world metres per second.
+      controllerManager.flightWind = real?.live ? { x: wx, z: wz } : { x: wind.dir.x * wind.speed, z: wind.dir.y * wind.speed };
       const k = real && real.live ? Math.min(0.25, speed * 0.02) / Math.max(speed, 0.001) : 0;
       controllerManager.windDrift = { x: wx * k, z: wz * k };
       // and a golf ball's (golf-play.js): the wind up where it flies, a little under the airport's 10 m mast; a light
@@ -411,6 +414,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     state.snow = cityUniforms.uSnow?.value ?? 0;
     const fireflies = season() || 0;
     state.wind = weather?.live ? wind.speed : 2;
+    state.crowd = fightCrowdSound(); // the Fight Night crowd at the Big House (fight-night-crowd.js)
     sound.update(dt, state);
     if (flies) {
       const on = state.altitude < 60 ? fireflies : 0;

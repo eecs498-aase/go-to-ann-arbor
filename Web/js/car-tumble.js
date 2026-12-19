@@ -18,6 +18,9 @@ const TUMBLE_BODY = {
   sports: { h: 0.48, b: 0.42, size: [1.9, 1.3, 4.5], k: [1.15, 1.22, 0.6] },
   muscle: { h: 0.52, b: 0.45, size: [1.88, 1.32, 4.85], k: [1.25, 1.32, 0.6] },
   supercar: { h: 0.42, b: 0.38, size: [2.0, 1.15, 4.55], k: [1.12, 1.2, 0.6] },
+  aventador: { h: 0.41, b: 0.38, size: [2.06, 1.12, 4.78], k: [1.14, 1.22, 0.6] },
+  gt3rs: { h: 0.47, b: 0.41, size: [1.98, 1.32, 4.56], k: [1.12, 1.2, 0.6] },
+  r8spyder: { h: 0.43, b: 0.38, size: [1.98, 1.16, 4.44], k: [1.1, 1.18, 0.6] },
   roadster: { h: 0.46, b: 0.4, size: [1.74, 1.25, 4.0], k: [1.0, 1.08, 0.55] },
   coupe: { h: 0.54, b: 0.45, size: [1.8, 1.43, 4.24], k: [1.12, 1.18, 0.6] },
   gt: { h: 0.52, b: 0.44, size: [1.92, 1.36, 4.93], k: [1.28, 1.34, 0.62] },
@@ -148,6 +151,9 @@ function stepTumble(T, dt, ground, curb, right = true, rock = 0) {
       if (_c.y >= g) continue;
       _vp.crossVectors(T.w, r).add(T.v);
       if (_vp.y < 0) {
+        // (the hardest the body, not a wheel, comes down on the ground this step, and where on it: its roof or side
+        // dented by it, car-damage.js, read by whoever steps it)
+        if ((cy > 0 || !upright) && -_vp.y > (T.hitV || 0)) { T.hitV = -_vp.y; (T.hitAt ??= {}).x = cx; T.hitAt.y = cy + CH; T.hitAt.z = cz; }
         _d.set(0, 1, 0);
         const jn = -(1 + (_vp.y < -2 ? 0.25 : 0)) * _vp.y / along(_d, Iinv);
         apply(jn, _d, Iinv);

@@ -66,6 +66,7 @@ class GamepadControls {
     this.suppressedButtons = [];
     this.syncButtons = true;
     this.revision = 0;
+    this.bankActionHeld = false;
     this.focused = typeof document.hasFocus !== 'function' || document.hasFocus();
 
     window.addEventListener('blur', () => {
@@ -175,6 +176,7 @@ class GamepadControls {
 
   reset() {
     this.revision++;
+    this.finishBankAction('cancel');
     this.controller.clearGamepadInput();
     const pad = this.readPad();
     if (pad && pad.index === this.padIndex && pad.id === this.padId) {
@@ -193,20 +195,39 @@ class GamepadControls {
     this.reset();
   }
 
+  finishBankAction(phase) {
+    if (!this.bankActionHeld) return;
+    this.bankActionHeld = false;
+    this.callbacks.onBankAction?.(phase);
+  }
+
+  startBankAction() {
+    if (!this.callbacks.onBankAction) return false;
+    this.bankActionHeld = true;
+    if (this.callbacks.onBankAction('press')) return true;
+    this.bankActionHeld = false;
+    return false;
+  }
+
   update(dt) {
     const pad = this.readPad();
     const connected = Boolean(pad);
     const changedPad = pad ? pad.index !== this.padIndex || pad.id !== this.padId : this.connected;
     if (changedPad) {
+      this.finishBankAction('cancel');
       this.controller.clearGamepadInput();
       this.padIndex = pad ? pad.index : null;
       this.padId = pad ? pad.id : null;
       this.syncButtons = true;
     }
     this.connected = connected;
-    if (!pad) return;
+    if (!pad) {
+      this.finishBankAction('cancel');
+      { const b = this.controller.entities?.person?.basketball; if (b?.padHeld) b.cancelInput(); return;
+    } }
 
     const pressed = buttons(pad);
+    if (!pressed[2]) this.finishBankAction('release');
     if (this.syncButtons) {
       // Connecting, switching pads, or resetting must not turn a held button into a fresh action.
       this.previousButtons = pressed.slice();
@@ -217,14 +238,17 @@ class GamepadControls {
     const edge = (i) => pressed[i] && !this.previousButtons[i] && !this.suppressedButtons[i];
     const held = (i) => pressed[i] && !this.suppressedButtons[i];
     // Capture edges before callbacks: changing mode or opening the map may synchronously call reset().
-    const toggleMap = edge(9), closeMap = edge(1), go = edge(0), mark = edge(2);
-    const cycleMode = Number(Boolean(edge(5))) - Number(Boolean(edge(4)));
+    const toggleMap = edge(9), closeMap = edge(1), go = edge(0), mark = edge(2), inventory = edge(13);
+    const previousMode = edge(4);
+    const cycleMode = Number(Boolean(edge(5))) - Number(Boolean(previousMode));
     const cycleCamera = edge(3), recenter = edge(11), getInOut = edge(2);
     const radio = Number(Boolean(edge(15))) - Number(Boolean(edge(14)));
     // View: the toolbar; B: the horn (a bicycle's bell; on the map B is back); Y on the map: clear the route set with X
     const menu = edge(8) && !this.viewIsSplit, horn = edge(1), clear = edge(3);
     // the pad's up: a cruiser's or the ambulance's lights and siren (main.js toggleSiren)
     const siren = edge(12);
+    // the pad's down: a Night Run from the grid again (main.js onRetry), and in a car A2 Rides (onRides; main.js skips it in a run)
+    const retry = edge(13);
     const menuEdges = Array.from({ length: BUTTON_COUNT }, (_, i) => edge(i));
     this.previousButtons = pressed;
 
@@ -233,6 +257,8 @@ class GamepadControls {
     // Lamp's pad is only what reached this page (its preview has no focus to lose).
     const away = this.supplied === undefined && (!this.focused || document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
     if (away || typing) {
+      this.finishBankAction('cancel');
+      this.controller.entities?.person?.basketball?.cancelInput();
       this.suppressedButtons = pressed.slice();
       this.controller.clearGamepadInput();
       // in the map's search field the pad still has B (back to the map's cursor) and Menu (close the map)
@@ -243,13 +269,19 @@ class GamepadControls {
       return;
     }
 
+    if (this.callbacks.onCampusInput?.(menuEdges)) {
+      this.controller.clearGamepadInput();
+      return;
+    }
     const revision = this.revision;
     // (the mouse took the focus out of the toolbar: no longer the pad's)
     if (this._padFocus && !inMenu(target)) { this._padFocus.classList.remove('pad-focus'); this._padFocus = null; }
     // in the toolbar or one of its lists (View): the pad works the toolbar until it's left. Only by the pad's own way
     // in: a toolbar button clicked with the mouse keeps the focus, and the pad still drives
     if (this.enabled && !toggleMap && ((this._padFocus && inMenu(target)) || menu)) {
+      this.finishBankAction('cancel');
       this.controller.clearGamepadInput();
+      this.controller.entities?.person?.basketball?.cancelInput();
       if (menu) this.toggleMenu();
       else this.menuInput(pad, (i) => menuEdges[i], pressed);
       // what's held as the toolbar is left does nothing until it's let go
@@ -257,12 +289,14 @@ class GamepadControls {
       return;
     }
     if (toggleMap) {
+      this.finishBankAction('cancel');
       if (this._padFocus) this.leaveMenu();
       this.controller.clearGamepadInput();
       this.callbacks.onToggleMap?.();
       return;
     }
     if (!this.enabled) {
+      this.finishBankAction('cancel');
       this.controller.clearGamepadInput();
       // the map's cursor: the left stick moves it, the right pans, the triggers or the pad's up and down zoom, A goes there, X routes there, Y clears the route,
       // View types in the search field
@@ -272,21 +306,28 @@ class GamepadControls {
         return;
       }
       const zoom = buttonValue(pad, 7) - buttonValue(pad, 6) + Number(pressed[12]) - Number(pressed[13]);
-      this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu }, dt);
+      this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu, imagery: previousMode }, dt);
       return;
     }
-    if (cycleMode) this.callbacks.onCycleMode?.(cycleMode);
+    const basketball = this.controller.entities?.person?.basketball;
+    if (basketball) basketball.gamepad({ shoot: !!held(0), crossover: !!menuEdges[1], spin: !!menuEdges[3],
+      stepback: !!menuEdges[6], recall: !!menuEdges[4], target: !!menuEdges[5] });
+    if (cycleMode && !basketball) this.callbacks.onCycleMode?.(cycleMode);
     if (revision !== this.revision) return;
-    if (getInOut) this.callbacks.onGetInOut?.();
+    const inventoryUsed = inventory && this.callbacks.onInventory?.() === true;
+    if (closeMap && this.callbacks.onBack?.()) { this.controller.clearGamepadInput(); return; }
     if (revision !== this.revision) return;
-    if (cycleCamera) this.callbacks.onCycleCamera?.(1);
+    if (getInOut && !this.startBankAction()) this.callbacks.onGetInOut?.();
+    if (revision !== this.revision) return;
+    if (cycleCamera && !basketball) this.callbacks.onCycleCamera?.(1);
     if (revision !== this.revision) return;
     // the right stick's click: in a car with nitrous, held, the nitrous (controllers.js); otherwise the camera recentred
     const bottle = this.controller.activeMode === 'car' && !!this.controller.entities?.car?.nos;
     if (recenter && !bottle) this.camera.resetOrbit();
-    if (horn) this.callbacks.onHorn?.();
+    if (horn && !basketball) this.callbacks.onHorn?.();
     if (siren) this.callbacks.onSiren?.();
     if (radio) this.callbacks.onRadio?.(radio);
+    if (retry) { this.callbacks.onRetry?.(); if (this.controller.activeMode === 'car') this.callbacks.onRides?.(); }
 
     const mode = this.controller.activeMode;
     const driving = mode === 'car' || mode === 'cyclist';
@@ -296,7 +337,7 @@ class GamepadControls {
     let vertical = 0;
     if (driving) {
       drive = buttonValue(pad, 7) - buttonValue(pad, 6);
-    } else if (mode === 'helicopter') {
+    } else if (mode === 'helicopter' || mode === 'eagle') {
       vertical = buttonValue(pad, 7) - buttonValue(pad, 6);
     }
     // (both triggers in a car stopped or near it: the throttle and the brake both held, for a burnout, controllers.js)
@@ -312,11 +353,12 @@ class GamepadControls {
     // the left stick's click, held: look behind (cameras.js)
     this.controller.setGamepadInput('lookBack', Boolean(held(10)));
     this.controller.setGamepadInput('boost', bottle && Boolean(held(11)));
+    this.controller.setGamepadInput('water', mode === 'car' && own?.special === 'firetruck' ? lt : 0);
     this.controller.setGamepadInput('down', Math.max(0, -vertical));
     // (towing, the pad's up held is the trailer let go at speed (main.js tickTowHold), not the zoom)
     const towing = mode === 'car' && !!(this.controller.entities?.car?.trailer || this.controller.entities?.car?.lifted);
     this.callbacks.onTowHold?.(mode === 'car' && Boolean(held(12)));
-    const zoom = Number(Boolean(held(13))) - Number(Boolean(held(12)) && !towing);
+    const zoom = Number(Boolean(held(13)) && !inventoryUsed && !this.callbacks.inventoryOpen?.()) - Number(Boolean(held(12)) && !towing);
     this.camera.applyGamepadInput(look.x, look.y, zoom, Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0);
   }
 }

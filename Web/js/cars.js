@@ -545,6 +545,95 @@ BODY_SPECS.supercar = {
   rearWiper: false
 };
 
+// Lamp: the garage's three (main.js pickCar), each in its own shape over the rare ones': a V12 wedge (the supercar's
+// layout longer, wider and lower still, the cabin pushed right forward under a flat screen, knife-slim lamps over big
+// intakes), a track-bred rear-engined coupe (one long arc of roof down to the engine lid, upright round-ish lamps on
+// the fenders, and a tall swan-neck wing: `wing`) and a mid-engined V10 with its roof off (`open`: just the screen
+// and its frame, the cockpit, seats and the two humps behind them showing; a contrast blade down each side: `blade`)
+BODY_SPECS.aventador = Object.assign({}, BODY_SPECS.supercar, {
+  name: 'aventador',
+  zFront: 2.42,
+  zRear: -2.36,
+  wheelRadius: 0.37,
+  wheelZ: 1.38,
+  wheelX: 0.9,
+  archFlare: 0.08,
+  halfWidth: [[2.42, 0.9], [1.38, 1.0], [0.2, 0.98], [-1.38, 1.04], [-2.36, 0.98]],
+  sill: [[2.42, 0.13], [1.2, 0.12], [-1.2, 0.13], [-2.36, 0.2]],
+  shoulder: [[2.42, 0.36], [1.7, 0.47], [1.38, 0.51], [0, 0.53], [-1.38, 0.63], [-2.36, 0.6]],
+  edge: [[2.3, 0.44], [1.75, 0.64], [1.38, 0.77], [1.0, 0.71], [0.7, 0.69], [-0.8, 0.82], [-1.5, 0.9], [-2.0, 0.87], [-2.28, 0.8]],
+  nose: { halfWidth: [0.4, 0.56, 2.2], edge: [0.2, 0.36, 2.2], crown: [0.2, 0.008, 2], sill: [0.2, 0.16, 2], shoulder: [0.26, 0.32, 2.2] },
+  cabin: Object.assign({}, BODY_SPECS.supercar.cabin, {
+    cowl: 0.85,
+    roofFront: 0.02,
+    roofRear: -0.7,
+    deck: -2.05,
+    roofY: [[0.02, 1.06], [-0.32, 1.09], [-0.7, 1.05]],
+    rail: [0.55, 0.48],
+    glassEnd: -1.0
+  }),
+  doors: [0.85, -0.7],
+  handles: [-0.55],
+  headlight: [0.66, 0.43, 0.22, 0.018],
+  taillight: [0.6, 0.66, 0.38, 0.02],
+  intake: [0.28, 0.78, 0.1]
+});
+
+BODY_SPECS.gt3rs = Object.assign({}, BODY_SPECS.sports, {
+  name: 'gt3rs',
+  zFront: 2.2,
+  zRear: -2.36,
+  wheelRadius: 0.36,
+  wheelZ: 1.24,
+  wheelX: 0.84,
+  archFlare: 0.07,
+  halfWidth: [[2.2, 0.86], [1.24, 0.95], [0, 0.93], [-1.24, 0.99], [-2.36, 0.93]],
+  shoulder: [[2.2, 0.56], [1.6, 0.64], [1.24, 0.67], [0, 0.66], [-1.24, 0.72], [-2.36, 0.7]],
+  edge: [[2.08, 0.62], [1.5, 0.72], [0.8, 0.78], [0.3, 0.8], [-0.6, 0.82], [-1.3, 0.86], [-1.9, 0.86], [-2.28, 0.84]],
+  cabin: Object.assign({}, BODY_SPECS.sports.cabin, {
+    cowl: 0.5,
+    roofFront: -0.18,
+    roofRear: -0.78,
+    deck: -1.95,
+    roofY: [[-0.18, 1.29], [-0.48, 1.31], [-0.78, 1.28]],
+    rail: [0.6, 0.54],
+    roofRound: 5,
+    glassEnd: -1.55
+  }),
+  doors: [0.45, -0.75],
+  handles: [-0.6],
+  headlight: [0.64, 0.64, 0.11, 0.07],
+  taillight: [0.62, 0.8, 0.34, 0.022],
+  // the wing: its blade's middle (z, y), half its span, its chord and its endplates' height
+  wing: { z: -2.0, y: 1.42, half: 0.84, chord: 0.34, plate: 0.2 }
+});
+
+BODY_SPECS.r8spyder = Object.assign({}, BODY_SPECS.supercar, {
+  name: 'r8spyder',
+  zFront: 2.2,
+  zRear: -2.24,
+  wheelX: 0.86,
+  halfWidth: [[2.2, 0.9], [1.33, 0.96], [0.2, 0.95], [-1.33, 0.99], [-2.24, 0.94]],
+  shoulder: [[2.2, 0.42], [1.6, 0.52], [1.33, 0.55], [0, 0.57], [-1.33, 0.66], [-2.24, 0.64]],
+  edge: [[2.08, 0.52], [1.65, 0.66], [1.33, 0.75], [1.0, 0.72], [0.6, 0.73], [-0.6, 0.84], [-1.3, 0.9], [-1.9, 0.9], [-2.18, 0.86]],
+  cabin: Object.assign({}, BODY_SPECS.supercar.cabin, {
+    cowl: 0.7,
+    roofFront: 0.02,
+    roofRear: -0.6,
+    deck: -1.45,
+    roofY: [[0.02, 1.13], [-0.3, 1.15], [-0.6, 1.12]],
+    glassEnd: -0.9
+  }),
+  doors: [0.7, -0.7],
+  handles: [-0.55],
+  headlight: [0.64, 0.5, 0.2, 0.03],
+  taillight: [0.6, 0.72, 0.3, 0.03],
+  grille: [0.42, 0.16, 0.05],
+  // roof off: the cockpit open back to `rear`; the blade: [front, back, bottom, top] down each side behind the doors
+  open: { rear: -0.95 },
+  blade: [-0.55, -0.92, 0.24, 0.56]
+});
+
 BODY_SPECS.roadster = {
   name: 'roadster',
   zFront: 1.98,
@@ -1012,6 +1101,20 @@ function carLayout(spec) {
   return spec._layout;
 }
 
+function frontSeats(spec) {
+  const layout = carLayout(spec);
+  const { roofFront, roofRear } = spec.cabin;
+  const z = roofFront - Math.min(0.22, (roofFront - roofRear) * 0.3);
+  const section = layout.cabin(z);
+  const x = section.railX * 0.65;
+  const floor = layout.body(z).yT + 0.025;
+  // Allow for the windshield slope ahead of the seat and the roof's curved edge.
+  const roof = layout.cabinTop(layout.cabin(Math.min(z + 0.26, spec.cabin.cowl)), x + 0.10);
+  const eyeY = layout.cabinTop(section, x) - 0.09;
+  // +Z is forward, so the passenger sits at -X, to the driver's right.
+  return { x, z, floor, roof, eyeY };
+}
+
 const BODY_LOWER_ROUND = 2.8;
 const BODY_UPPER_ROUND = 3.2;
 
@@ -1232,7 +1335,10 @@ function cabinStations(spec, detail) {
 function buildCarCabin(spec, detail = 1) {
   if (spec.cargo) return buildCargoCabin(spec, detail);
   const L = carLayout(spec);
-  const sections = cabinStations(spec, detail).map((z) => cabinSection(L.cabin(z), detail, spec.cabin.roofRound));
+  // (roof off: only the windscreen, up to a slim header just behind its top)
+  let zs = cabinStations(spec, detail);
+  if (spec.open) zs = [...zs.filter((z) => z > spec.cabin.roofFront), spec.cabin.roofFront, spec.cabin.roofFront - 0.06];
+  const sections = zs.map((z) => cabinSection(L.cabin(z), detail, spec.cabin.roofRound));
   return part(new LoftGeometry(sections, { closed: false }), CAR_PARTS.WINDOW);
 }
 
@@ -1447,6 +1553,11 @@ function buildSteerableWheelGeo(spec, side) {
   return mergeGeometries(buildWheelParts(spec, side, false));
 }
 
+// Lamp: the tyre alone, for a wheel whose rim is built in its own parts (garage-details.js)
+function buildTyreGeo(spec, side) {
+  return buildWheelParts(spec, side, false)[0];
+}
+
 function buildMirrors(spec) {
   const L = carLayout(spec);
   const z = spec.cabin.cowl - 0.17;
@@ -1545,6 +1656,39 @@ function buildBedCover(spec) {
   return [part(new LoftGeometry(sections, { closed: false, capStart: false, capEnd: true }), CAR_PARTS.TRIM)];
 }
 
+// Lamp: a swan-neck rear wing (spec.wing): a blade tipped up at the back between two endplates, hung from two
+// uprights standing on the engine lid
+function buildWing(spec) {
+  const w = spec.wing;
+  const base = bodyProfile(spec)(w.z).yT;
+  const list = [part(new THREE.BoxGeometry(w.half * 2, 0.035, w.chord).rotateX(0.12).translate(0, w.y, w.z - 0.04), CAR_PARTS.TRIM)];
+  for (const side of [-1, 1]) {
+    list.push(part(new THREE.BoxGeometry(0.02, w.plate, w.chord + 0.08).translate(side * (w.half + 0.01), w.y - w.plate * 0.3, w.z - 0.04), CAR_PARTS.TRIM));
+    const h = w.y - base;
+    list.push(part(new THREE.BoxGeometry(0.03, h, 0.1).translate(side * w.half * 0.55, base + h / 2, w.z + 0.02), CAR_PARTS.TRIM));
+  }
+  return list;
+}
+
+// Lamp: the open cockpit of a car with its roof off (spec.open): a dark tub over the body's top from the screen back,
+// two seat backs, and a body-coloured hump behind each
+function buildCockpit(spec) {
+  const body = bodyProfile(spec);
+  const zF = spec.cabin.roofFront - 0.04, zR = spec.open.rear;
+  const sections = [0, 0.33, 0.66, 1].map((t) => {
+    const z = lerp(zF, zR, t), s = body(z), x = s.xE - 0.07, y = s.yT + 0.006;
+    return [new THREE.Vector3(x, y, z), new THREE.Vector3(-x, y, z)];
+  });
+  const list = [part(new LoftGeometry(sections, { closed: false }), CAR_PARTS.TRIM)];
+  for (const side of [-1, 1]) {
+    const seatZ = zR + 0.28, seatY = body(seatZ).yT;
+    list.push(part(new THREE.BoxGeometry(0.44, 0.5, 0.09).rotateX(-0.25).translate(side * 0.3, seatY + 0.12, seatZ), CAR_PARTS.TRIM));
+    const humpZ = zR - 0.3;
+    list.push(part(roundedBox(0.18, 0.1, 0.55, 0.08, 0.02).translate(side * 0.3, body(humpZ).yT + 0.03, humpZ), CAR_PARTS.BODY));
+  }
+  return list;
+}
+
 // Bumpers are part of the body loft (the raked nose & tail): body-coloured fascias, like modern cars'
 function buildCarGeometry(spec, includeWheels = true) {
   const parts = [buildCarBody(spec, 1), buildCarCabin(spec, 1), ...buildMirrors(spec)];
@@ -1557,6 +1701,9 @@ function buildCarGeometry(spec, includeWheels = true) {
   if (spec.rails) parts.push(...buildRoofRails(spec));
   if (spec.bedCover) parts.push(...buildBedCover(spec));
   if (spec.sign) parts.push(...buildTaxiSign(spec));
+  if (spec.wing) parts.push(...buildWing(spec));
+  if (spec.open) parts.push(...buildCockpit(spec));
+  if (spec.blade) for (const side of [-1, 1]) parts.push(part(buildCarSidePatch(spec, side, spec.blade[1], spec.blade[0], spec.blade[2], spec.blade[3], 0.004), CAR_PARTS.TRIM));
   return mergeGeometries(parts);
 }
 
@@ -1724,8 +1871,19 @@ const ANN_ARBOR_PAINT = {
   coupe: [[0xc8102e, 1], [0xf2f3f4, 0], [0x121417, 1], [0x1e5bd8, 1], [0xc3c8cd, 1], [0x5c6066, 1], [0xe0601b, 1],
     [0x00274c, 1], [0xf2c230, 0], [0x2f6b3a, 1], [0x6a1420, 1]],
   // the grand tourers in their deep, quiet colours: racing green, silver, black, midnight blue, deep red, white
-  gt: [[0x1f4a32, 1], [0xbfc4c9, 1], [0x111214, 1], [0x1b2a4a, 1], [0x6a1420, 1], [0xf2f3f4, 0]]
+  gt: [[0x1f4a32, 1], [0xbfc4c9, 1], [0x111214, 1], [0x1b2a4a, 1], [0x6a1420, 1], [0xf2f3f4, 0]],
+  // the garage's three, in their signature colours: a bright green, a bright blue, a red (and others for a parked one)
+  aventador: [[0x8fd21e, 1], [0xf26a1b, 1], [0xffcb05, 0], [0x121417, 1]],
+  gt3rs: [[0x2f7fd8, 1], [0xf2f3f4, 0], [0x7fbf2a, 1], [0xf26a1b, 1]],
+  r8spyder: [[0xc8102e, 1], [0xf5c400, 0], [0x5c6066, 1], [0xf2f3f4, 0]]
 };
+// Lamp: the cars the garage offers (main.js pickCar): their name, kind and look
+const GARAGE_CARS = [
+  { id: 'aventador', name: 'Lamborghini Aventador', sub: 'V12 · 217 mph', kind: 'aventador', hex: 0x8fd21e, style: carStyleCode({ metallic: 1, wheel: 1 }) },
+  { id: 'gt3rs', name: 'Porsche 911 GT3 RS', sub: 'Flat-six · big wing', kind: 'gt3rs', hex: 0x2f7fd8, style: carStyleCode({ metallic: 1, wheel: 2 }) },
+  { id: 'r8spyder', name: 'Audi R8 Spyder', sub: 'V10 · roof off', kind: 'r8spyder', hex: 0xc8102e, style: carStyleCode({ metallic: 1, wheel: 3 }) },
+  { id: 'own', name: 'Your Go Blue car', sub: 'The maize sports car you start in', kind: 'sports', hex: 0xffcb05, style: 0 }
+];
 // One of them for car number i (or a hash 0..1 times 1000), with its own trim, wheels and plate
 function annArborCar(kind, i) {
   const list = ANN_ARBOR_PAINT[kind] || ANN_ARBOR_PAINT.sedan;
@@ -2018,8 +2176,11 @@ function ambulanceDecalTexture() {
 // ready in advance: main.js) builds and compiles nothing.
 // A fixed car's `style` (carStyleCode: livery, finish, trim, wheels, plate) is a uniform beside its paint, so a car
 // taken from traffic or a parking spot keeps its markings, roof, finish and plate without another shader.
-function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, style = 0 } = {}) {
-  const cacheKey = slot !== null && fixedColorHex !== null ? `${spec.name}_slot${slot}` : `${spec.name}_${fixedColorHex ?? 'instanced'}`;
+// `damage`: the model is one a crash can hurt (car-damage.js damageable): its paint, lamps and glass drawn from where
+// its corners were (`restPosition`), not where a dent has pushed them, and scraped, creased, crazed, broken and burnt
+// as its `damage` says (x scraped, y burnt, z glass broken). A model without those attributes takes the plain one.
+function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, style = 0, damage = false } = {}) {
+  const cacheKey = (slot !== null && fixedColorHex !== null ? `${spec.name}_slot${slot}` : `${spec.name}_${fixedColorHex ?? 'instanced'}`) + (damage ? '_dmg' : '');
   if (_carMaterialCache.has(cacheKey)) {
     const made = _carMaterialCache.get(cacheKey);
     if (fixedColorHex !== null) made.userData.paint?.value.setHex(fixedColorHex);
@@ -2089,7 +2250,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
   const trunkBot = Math.min(spec.bumperLine[1], plateR - 0.115);
   const one = float(1.0);
 
-  const p = attribute('position', 'vec3');
+  const p = damage ? attribute('restPosition', 'vec3') : attribute('position', 'vec3');
   const n = attribute('normal', 'vec3');
   const partId = attribute('partId', 'float');
   const isPart = (id) => step(abs(partId.sub(id)), 0.25);
@@ -2140,6 +2301,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
   const isBoro = isLivery(2.0);
   const isTLC = isLivery(3.0);
   const isAmbulance = isLivery(5.0); // a plain ambulance: a red band and pinstripe, no lettering
+  const isMichigan = isLivery(7.0); // Game Day reward: blue paint with a maize roof and side stripe
   const isTwoTone = max(isLivery(4.0), step(abs(trimCode.sub(3.0)), 0.25));
   const isBlackout = step(abs(trimCode.sub(2.0)), 0.25);
   const hasChrome = max(float(spec.chrome ? 1.0 : 0.0), step(abs(trimCode.sub(1.0)), 0.25)).mul(one.sub(isBlackout));
@@ -2288,10 +2450,12 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
 
       // Side doors, handles & liveries (evaluated only on side-facing body fragments)
       If(abs(n.x).greaterThan(0.2), () => { // (wider than isSide: the ambulance band runs on round the curved panels)
-        const hasLivery = max(max(max(isPolice, isPoliceEV), isAmbulance), max(isBoro, float(spec.sign ? 1.0 : 0.0)));
+        const hasLivery = max(max(max(isPolice, isPoliceEV), isAmbulance), max(max(isBoro, isMichigan), float(spec.sign ? 1.0 : 0.0)));
         If(hasLivery.greaterThan(0.5), () => {
           const along = smoothstep(spec.zRear + 0.22, spec.zRear + 0.3, p.z).mul(smoothstep(spec.zFront - 0.28, spec.zFront - 0.36, p.z));
           const stripe = band(p.y.sub(0.57), 0.072, fwY).mul(along);
+          const maizeStripe = band(p.y.sub(0.73), 0.11, fwY).mul(along).mul(isMichigan).mul(isSide);
+          bCol.assign(mix(bCol, color(0xffcb05), maizeStripe));
           const pin = band(p.y.sub(0.675), 0.011, fwY).mul(along);
           const letterPattern = mix(float(0.35), smoothstep(0.2, 0.55, sin(p.z.mul(72.0))), fadeFine(fwZ));
           const lettering = letterPattern
@@ -2468,6 +2632,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
         .mul(isTLC);
       const glassCol = mix(glassBase, color(0x3a88e8), tlcSticker.mul(0.65));
       let roofPaint = mix(basePaint.mul(ao), color(0x111418), isTwoTone.mul(cov(float(rf.y - 0.04).sub(p.y), fwY)));
+      roofPaint = mix(roofPaint, color(0xffcb05), isMichigan.mul(cov(float(rf.y - 0.04).sub(p.y), fwY)));
       if (spec.slidingDoor) {
         const [sdFront, sdRear, sdTop] = spec.slidingDoor;
         const sdMidZ = (sdFront + sdRear) * 0.5;
@@ -2600,13 +2765,58 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
     return emit;
   });
 
+  // ---- A crash's marks (only on a model a crash can hurt: car-damage.js) -----------------------------------------
+  // scraped to primer and bare steel in streaks where a dent is, darkened in its creases; glass crazed in a web of
+  // cracks, or broken out to the dark inside with a few shards left in the frame; and soot over all of it as it burns,
+  // with embers glowing along the edge of the fire as it spreads
+  let hurtColor = (c) => c, hurtRough = (r) => r, hurtMetal = (m) => m, embers = null;
+  if (damage) {
+    const dmg = attribute('damage', 'vec3');
+    // (ragged patches where the paint's gone, and fine scratches through them along the car, the way it slid)
+    const blotchWave = sin(p.x.mul(7.1).add(p.y.mul(13.7)).add(sin(p.z.mul(5.3)).mul(2.0))).mul(sin(p.z.mul(9.7).sub(p.y.mul(6.1)).add(sin(p.x.mul(4.1)).mul(2.0))));
+    const blotch = smoothstep(-0.25, 0.45, blotchWave);
+    const scratch = smoothstep(0.82, 1.0, sin(p.y.mul(170.0).add(sin(p.z.mul(3.0)).mul(4.0)).add(p.x.mul(9.0)))).mul(fadeFine(fwY));
+    const grain = blotch.mul(0.6).add(scratch.mul(0.4));
+    const scrape = smoothstep(0.12, 0.55, dmg.x).mul(one.sub(isTyre)).mul(one.sub(isAlloy));
+    const crease = smoothstep(0.55, 1.0, dmg.x);
+    const burnt = smoothstep(0.04, 0.7, dmg.y);
+    const scorchEdge = smoothstep(0.02, 0.22, dmg.y).mul(one.sub(smoothstep(0.3, 0.6, dmg.y)));
+    hurtColor = (base) => Fn(() => {
+      const c = vec3(base).toVar();
+      // dull grey primer where the paint's scraped off, bright steel in the scratches
+      const bare = mix(color(0x4b4e52), color(0xa9aeb3), scratch);
+      c.assign(mix(c, bare, scrape.mul(blotch.mul(0.75).add(scratch.mul(0.25))).mul(0.9)));
+      c.assign(c.mul(one.sub(crease.mul(0.4))));
+      If(isWindow.greaterThan(0.5).and(dmg.z.greaterThan(0.2)), () => {
+        const { glass } = evalWindowGlass();
+        const cracked = smoothstep(0.2, 0.3, dmg.z).mul(one.sub(smoothstep(0.55, 0.65, dmg.z)));
+        const broken = smoothstep(0.55, 0.65, dmg.z);
+        const q1 = sin(p.x.mul(13.0).add(p.y.mul(7.0)).add(sin(p.z.mul(5.0).add(p.y.mul(3.0))).mul(1.6)));
+        const q2 = sin(p.z.mul(11.0).sub(p.y.mul(9.0)).add(sin(p.x.mul(6.0).sub(p.z.mul(2.0))).mul(1.6)));
+        const q3 = sin(p.x.mul(5.0).sub(p.z.mul(17.0)).add(p.y.mul(4.0)));
+        const web = max(max(smoothstep(0.07, 0.0, abs(q1)), smoothstep(0.07, 0.0, abs(q2))), smoothstep(0.05, 0.0, abs(q3)).mul(0.7));
+        c.assign(mix(c, mix(c.mul(1.4), color(0xc9d1d7), web.mul(0.75)), cracked.mul(glass)));
+        // (a ragged rim of glass left in the frame, the rest of it out)
+        const shard = step(0.62, sin(p.x.mul(29.0).add(p.z.mul(31.0)).add(p.y.mul(43.0))).mul(0.5).add(0.5)).mul(one.sub(smoothstep(0.55, 0.95, glass)));
+        c.assign(mix(c, mix(color(0x040405), color(0x6c7a83), shard), broken.mul(glass)));
+      });
+      c.assign(mix(c, color(0x3b2617), scorchEdge.mul(0.55)));
+      c.assign(mix(c, mix(color(0x0d0c0b), color(0x1d1a17), grain), burnt));
+      return c;
+    })();
+    hurtRough = (r) => mix(mix(r, float(0.62), scrape.mul(0.85)), float(0.95), burnt);
+    hurtMetal = (m) => mix(mix(m, float(0.6), scrape.mul(grain).mul(0.6)), float(0.03), burnt);
+    const flicker = sin(time.mul(7.0).add(p.x.mul(5.0)).add(p.z.mul(3.0))).mul(0.3).add(sin(time.mul(17.0).add(p.y.mul(11.0))).mul(0.15)).add(0.65);
+    embers = color(0xff5a14).mul(smoothstep(0.22, 0.5, dmg.y).mul(one.sub(smoothstep(0.78, 0.97, dmg.y))).mul(flicker).mul(1.8));
+  }
+
   const mat = new THREE.MeshStandardNodeMaterial();
   mat.envMapIntensity = 1.35;
   if (fixed) { mat.userData.carState = stateUniform; mat.userData.paint = paintUniform; mat.userData.style = styleUniform; }
-  mat.colorNode = colorFn();
-  mat.roughnessNode = roughFn();
-  mat.metalnessNode = metalFn();
-  mat.emissiveNode = emissiveFn();
+  mat.colorNode = hurtColor(colorFn());
+  mat.roughnessNode = hurtRough(roughFn());
+  mat.metalnessNode = hurtMetal(metalFn());
+  mat.emissiveNode = embers ? emissiveFn().add(embers) : emissiveFn();
 
   _carMaterialCache.set(cacheKey, mat);
   return mat;
@@ -2615,12 +2825,15 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
 export {
   CAR_PARTS,
   BODY_SPECS,
+  GARAGE_CARS,
   kindNow,
   carLayout,
+  frontSeats,
   carBodyHalfWidthAt,
   carTipZ,
   buildCarSidePatch,
   buildSteerableWheelGeo,
+  buildTyreGeo,
   buildCarGeometry,
   buildCarProxyGeometry,
   createLoftedCarMaterial,

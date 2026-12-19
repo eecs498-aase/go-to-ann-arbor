@@ -1,3 +1,4 @@
+import { queueCameraDrag, queueCameraWheel, updateCameraPointer, clearCameraPointer } from './camera-pointer-motion.js';
 import * as THREE from 'three/webgpu';
 import { TIER, XBOX } from './device-tier.js';
 import { groundHeight, riverbedHeight, stadiumGround, waterLevel, riverDepth } from './terrain.js';
@@ -26,6 +27,9 @@ const clamp01 = (t) => Math.max(0, Math.min(1, t));
 // and it leans a touch into a bend. The shake, hum and lean are left out for a player who asks their system for
 // reduced motion
 const SPEED_FOV = XBOX ? 5 : 10, NOS_FOV = XBOX ? 2 : 4;
+// Lamp: a race on (night-run.js sets `raceFeel`): the view keeps opening past the everyday cap, up to this much more at
+// 150 mph, the nitrous kicks harder, and the road hums through it at speed
+const RACE_FOV = XBOX ? 5 : 11, RACE_NOS_FOV = XBOX ? 2 : 5;
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 const STREET_VIEWS = new Set(['diag', 'mainStreet', 'stateLiberty', 'burtonTower', 'burtonTop', 'bigHouse', 'arbRiver']);
@@ -34,6 +38,8 @@ const STREET_VIEWS = new Set(['diag', 'mainStreet', 'stateLiberty', 'burtonTower
 
 const CAMERA_PRESETS = [
   { id: 'chase',       name: '3rd-Person Chase',         category: 'follow', fov: 56 },
+  { id: 'eagleOverhead', name: 'Bird’s-eye view', category: 'follow', fov: 56, eagleOnly: true },
+  { id: 'eagleEyes', name: 'Eagle’s-eye view', category: 'follow', fov: 72, eagleOnly: true },
   { id: 'action',      name: 'Low-Angle Action',         category: 'follow', fov: 60 },
   { id: 'pov',         name: 'First-Person / Cockpit',   category: 'follow', fov: 68 },
   { id: 'diag', name: 'The Diag',       category: 'scenic', fov: 52 },
@@ -58,7 +64,12 @@ class CameraSystem {
   }
 
   // Lamp: the game's code ran again and this system goes with that run; the camera it drove is kept (main.js).
-  release() { systems.delete(this); }
+  release() {
+    this.releaseMouseLook();
+    this._clearPointers();
+    this._pointerControls.abort();
+    systems.delete(this);
+  }
 
   constructor(domElement, controllerManager, camera = CameraSystem.makeCamera()) {
     systems.add(this);
@@ -86,6 +97,9 @@ class CameraSystem {
     this.smoothedSpeed = 0;
     this._desiredPos = new THREE.Vector3();
     this._desiredLook = new THREE.Vector3();
+    this._aimPos = new THREE.Vector3();
+    this.aim = null; // Lamp: the paintball marker's aim (paintball.js)
+    this.aimLock = false;
 
     this.bindPointerControls();
   }
@@ -93,20 +107,88 @@ class CameraSystem {
   bindPointerControls() {
     const canvas = this.domElement;
     const pointers = new Map();
+    this._pointerControls = new AbortController();
+    const { signal } = this._pointerControls;
+    let lastMouse = null;
+    const mouseDelta = (dx, dy) => {
+      if (!this.canAimOnFoot() || this.controllerManager.entities.person.fallen || (!dx && !dy)) return;
+      this.controllerManager.turnPerson(-dx * 0.0035);
+      this.orbitPitchOffset = Math.max(-1.1, Math.min(1.15, this.orbitPitchOffset + dy * 0.0035));
+      this._snap = true;
+    };
+    const startAim = () => {
+      this.orbitYawOffset = 0;
+      this.lookUp = 0;
+      this._snap = true;
+      lastMouse = null;
+    };
+    const lockFailed = () => {
+      if (!this._aimRequested) return;
+      this._aimRequested = false;
+      if (document.pointerLockElement || !this.canAimOnFoot()) return;
+      this._aimWithoutLock = true;
+      startAim();
+    };
     canvas.style.touchAction = 'none';
 
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || pointers.size >= 2) return;
+      if (e.pointerType === 'mouse' && this.canAimOnFoot()) {
+        if (this.mouseLookActive) return; // Let the active click reach the mouse button handler.
+        e.preventDefault();
+        if (this._aimRequested) return;
+        this._aimRequested = true;
+        if (typeof canvas.requestPointerLock !== 'function') lockFailed();
+        else {
+          try { canvas.requestPointerLock()?.catch(lockFailed); } catch { lockFailed(); }
+        }
+        return;
+      }
       // Only two touch pointers may share a gesture; mouse and pen drags stay independent.
       if (pointers.size && (e.pointerType !== 'touch' || pointers.values().next().value.type !== 'touch')) return;
       e.preventDefault();
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
-      canvas.setPointerCapture(e.pointerId);
+      // (not while the pointer's locked, aiming the paintball marker: it can't be captured then, and needn't be)
+      if (!document.pointerLockElement) canvas.setPointerCapture(e.pointerId);
       this.isDragging = true;
       this.userOrbitTimer = 4.0;
-    });
+    }, { signal });
+
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === canvas) {
+        if (!this._aimRequested || !this.canAimOnFoot()) { document.exitPointerLock(); return; }
+        this._aimRequested = false;
+        this._aimLocked = true;
+        startAim();
+      } else if (this._aimLocked) {
+        this._aimLocked = false;
+        this.endMouseLook();
+      }
+    }, { signal });
+    document.addEventListener('pointerlockerror', lockFailed, { signal });
+    document.addEventListener('mousemove', (e) => {
+      if (this._aimLocked && document.pointerLockElement === canvas) mouseDelta(e.movementX || 0, e.movementY || 0);
+    }, { signal });
+    // Mouse events report each button independently, including presses while another button is already down.
+    canvas.addEventListener('mousedown', (e) => {
+      if (this.mouseLookActive) this.onMouseButton?.(e, true);
+    }, { signal });
+    window.addEventListener('mouseup', (e) => {
+      if (this.mouseLookActive) this.onMouseButton?.(e, false);
+    }, { signal });
+    canvas.addEventListener('contextmenu', (e) => {
+      if (this.mouseLookActive && this.canAimOnFoot()) e.preventDefault();
+    }, { signal });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this._aimWithoutLock) this.releaseMouseLook();
+    }, { signal });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse' && this._aimWithoutLock) {
+        if (lastMouse) mouseDelta(e.clientX - lastMouse.x, e.clientY - lastMouse.y);
+        lastMouse = { x: e.clientX, y: e.clientY };
+        return;
+      }
       const pointer = pointers.get(e.pointerId);
       if (!pointer) return;
       e.preventDefault();
@@ -120,14 +202,18 @@ class CameraSystem {
       if (pair) {
         const distance = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
         if (previousDistance > 1 && distance > 1) {
-          this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier * previousDistance / distance));
+          this.pointerMotion ??= { yaw: 0, pitch: 0, zoom: 0 };
+          this.pointerMotion.zoom = Math.max(-0.45, Math.min(0.45, this.pointerMotion.zoom + Math.log(previousDistance / distance)));
         }
+      } else if (this.aimLock) {
+        // (aiming the paintball marker, paintball.js: a drag aims it, it doesn't orbit)
       } else {
-        this.orbitYawOffset -= dx * 0.0065;
-        this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset + dy * 0.005));
+        queueCameraDrag(this, dx, dy);
       }
+      this.pointerInputAt = performance.now();
       this.userOrbitTimer = 4.0;
-    });
+    }, { signal });
+    canvas.addEventListener('pointerleave', () => { lastMouse = null; }, { signal });
 
     const releasePointer = (id) => {
       if (!pointers.delete(id)) return;
@@ -135,27 +221,57 @@ class CameraSystem {
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-      canvas.addEventListener(type, (e) => releasePointer(e.pointerId));
+      canvas.addEventListener(type, (e) => releasePointer(e.pointerId), { signal });
     }
     const clearPointers = () => {
+      clearCameraPointer(this);
       for (const id of pointers.keys()) releasePointer(id);
     };
     this._clearPointers = clearPointers;
-    window.addEventListener('blur', clearPointers);
+    window.addEventListener('blur', () => { clearPointers(); this.releaseMouseLook(); }, { signal });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) clearPointers();
-    });
+      if (document.hidden) { clearPointers(); this.releaseMouseLook(); }
+    }, { signal });
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + e.deltaY * 0.001));
-    }, { passive: false });
+      queueCameraWheel(this, e, performance.now());
+      this.pointerInputAt = performance.now();
+      this.userOrbitTimer = 4.0;
+    }, { passive: false, signal });
+  }
+
+  canAimOnFoot() {
+    const cm = this.controllerManager;
+    const p = cm.entities.person;
+    return cm.activeMode === 'person' && !cm.keysSuspended && this.getActivePreset().category === 'follow'
+      && !p.chute && !p.sitting && !p.swing && !p.onBus && !p.golf && !p.fishing;
+  }
+
+  get mouseLookActive() {
+    return !!(this._aimWithoutLock || this._aimLocked);
+  }
+
+  endMouseLook() {
+    this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset));
+    this.controllerManager.resetInput();
+    this.onMouseLookEnd?.();
+  }
+
+  releaseMouseLook() {
+    this._aimRequested = false;
+    if (this._aimWithoutLock || this._aimLocked) {
+      this._aimWithoutLock = this._aimLocked = false;
+      this.endMouseLook();
+    }
+    if (document.pointerLockElement === this.domElement) document.exitPointerLock();
   }
 
   setCameraPreset(presetId, snapImmediately = false) {
     const preset = CAMERA_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     this.activePresetId = preset.id;
+    if (preset.category !== 'follow') this.releaseMouseLook();
     this.setFov(preset.fov);
     if (snapImmediately) {
       this.initialized = false;
@@ -164,17 +280,27 @@ class CameraSystem {
 
   applyGamepadInput(lookX, lookY, zoom, dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
-    if (this.activePresetId !== 'chase' && this.activePresetId !== 'pov') return;
+    if (this.activePresetId === 'eagleOverhead') {
+      this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + zoom * 0.9 * dt));
+      return;
+    }
+    if (this.activePresetId !== 'chase' && this.activePresetId !== 'pov' && this.activePresetId !== 'eagleEyes') return;
     // POV uses the orbit angles, but only chase renders a zoomed camera distance.
     if (this.activePresetId !== 'chase') zoom = 0;
     if (!lookX && !lookY && !zoom) return;
     this.orbitYawOffset -= lookX * 2.0 * dt;
-    this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset + lookY * 1.25 * dt));
+    this.pitchOrbit(lookY * 1.25 * dt);
     this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + zoom * 0.9 * dt));
     this.userOrbitTimer = 4.0;
   }
 
+  pitchOrbit(delta) {
+    const aimed = this.steadyOrbit && this.activePresetId === 'pov';
+    this.orbitPitchOffset = THREE.MathUtils.clamp(this.orbitPitchOffset + delta, aimed ? -1.24 : -0.32, aimed ? 1.34 : 0.68);
+  }
+
   resetOrbit() {
+    clearCameraPointer(this);
     this.orbitYawOffset = 0;
     this.orbitPitchOffset = 0.09;
     this.zoomMultiplier = 1;
@@ -649,34 +775,38 @@ class CameraSystem {
   }
 
   update(dt, elapsed) {
+    updateCameraPointer(this, dt);
     const entity = this.controllerManager.getActiveEntity();
     const desiredPos = this._desiredPos;
     const desiredLook = this._desiredLook;
+    if (this.mouseLookActive && !this.canAimOnFoot()) this.releaseMouseLook();
+    const aiming = this.mouseLookActive && !entity.fallen;
+    const speed = Math.hypot(entity.speed, entity.strafeSpeed || 0);
 
     if (this.userOrbitTimer > 0 && !this.isDragging) {
       this.userOrbitTimer = Math.max(0, this.userOrbitTimer - dt);
     }
 
-    if (!this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5) {
+    if (!this.steadyOrbit && !this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5) {
       this.orbitYawOffset -= Math.round(this.orbitYawOffset / (Math.PI * 2)) * (Math.PI * 2);
       this.orbitYawOffset += (0.0 - this.orbitYawOffset) * (1 - Math.exp(-dt * 2.2));
     }
     // a teleport to a tall landmark looks up at it (lookUp, in meters), and eases down once the player moves off
-    if (this.lookUp && (this.isDragging || Math.abs(entity.speed) > 0.5)) {
+    if (this.lookUp && (this.isDragging || speed > 0.5)) {
       this.lookUp *= Math.exp(-dt * 2.5);
       if (this.lookUp < 0.05) this.lookUp = 0;
     }
 
     // The follow cameras pull back with speed, eased so that they drift back as the entity speeds up (and in as it
     // slows down); speedLag is about how far their former world-space smoothing left them trailing at 60 FPS
-    this.smoothedSpeed += (Math.abs(entity.speed) - this.smoothedSpeed) * (1 - Math.exp(-dt * 3.0));
+    this.smoothedSpeed += (speed - this.smoothedSpeed) * (1 - Math.exp(-dt * 3.0));
     const speedLag = this.smoothedSpeed * 0.1;
 
     // looking back (X, the left stick's click, held: controllers.js keys.lookBack): every follow view turned to see
     // what's behind, at once (a glance, not a pan), and back as it's let go
-    const back = this.controllerManager.keys?.lookBack ? Math.PI : 0;
+    const back = !aiming && this.controllerManager.keys?.lookBack ? Math.PI : 0;
     if (back !== (this._back || 0)) { this._back = back; this._snap = true; }
-    const totalYaw = entity.heading + this.orbitYawOffset + back;
+    const totalYaw = entity.heading + (aiming ? 0 : this.orbitYawOffset) + back;
     const ahead = entity.heading + back;
     // heard from inside (audio-sources.js: no electric car's warning hum from the driver's seat)
     this.controllerManager.viewInside = this.activePresetId === 'pov';
@@ -685,6 +815,65 @@ class CameraSystem {
     if (this.updateJumpCam(entity, dt)) return;
     if (this.updateFlyover(dt)) return;
     if (this.updateSwingCam(entity, dt)) return;
+
+    if (entity.type === 'eagle') {
+      const p = entity.position;
+      const overhead = this.activePresetId === 'eagleOverhead';
+      const eyes = this.activePresetId === 'eagleEyes';
+      const snap = !this.initialized || this._snap || this.followEntity !== entity;
+      const k = snap ? 1 : 1 - Math.exp(-dt * 10);
+      if (overhead) {
+        const height = 24 * this.zoomMultiplier;
+        const y = snap ? p.y + height : THREE.MathUtils.lerp(this.currentPos.y, p.y + height, k);
+        // Keep the world point directly under the eagle centered while it banks.
+        this.currentPos.set(p.x, Math.max(p.y + 5, y), p.z);
+        this.currentLookAt.copy(p);
+      } else if (eyes) {
+        const rise = entity.pitch;
+        const pitch = THREE.MathUtils.clamp(rise * 0.65 - (this.orbitPitchOffset - 0.09) - 0.08, -0.95, 0.65);
+        const forward = 0.44 * Math.cos(rise) - 0.45 * Math.sin(rise);
+        this.currentPos.set(p.x + Math.sin(entity.heading) * forward,
+          p.y + 0.45 * Math.cos(rise) + 0.44 * Math.sin(rise), p.z + Math.cos(entity.heading) * forward);
+        this.currentLookAt.set(Math.sin(totalYaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(totalYaw) * Math.cos(pitch))
+          .multiplyScalar(10).add(this.currentPos);
+      } else {
+        const distance = (5.8 + this.smoothedSpeed * 0.09) * this.zoomMultiplier;
+        const height = 1.45 + Math.sin(this.orbitPitchOffset) * distance;
+        desiredPos.set(-Math.sin(totalYaw) * distance, height, -Math.cos(totalYaw) * distance);
+        this.followOffset.lerp(desiredPos, k);
+        // Clip the smoothed position, too: it can swing through a building while the target offset stays clear.
+        const anchorY = p.y + 0.45;
+        const steps = Math.max(1, Math.ceil(this.followOffset.length() / 0.45));
+        let safe = 1;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          const x = p.x + this.followOffset.x * t;
+          const y = anchorY + (this.followOffset.y - 0.45) * t;
+          const z = p.z + this.followOffset.z * t;
+          if (y > groundHeight(x, z) + 0.5 && !this.controllerManager.eagleBlockedAt(x, y, z)) continue;
+          safe = (i - 1) / steps;
+          break;
+        }
+        this.followOffset.x *= safe;
+        this.followOffset.y = THREE.MathUtils.lerp(0.45, this.followOffset.y, safe);
+        this.followOffset.z *= safe;
+        this.currentPos.copy(p).add(this.followOffset);
+        const lead = 2 + this.smoothedSpeed * 0.12;
+        const descent = Math.min(1.8, Math.max(0, -entity.verticalSpeed) * 0.16);
+        desiredLook.set(Math.sin(ahead) * lead, -0.55 - descent, Math.cos(ahead) * lead);
+        this.followLookOffset.lerp(desiredLook, k);
+        this.currentLookAt.copy(p).add(this.followLookOffset);
+      }
+      this.camera.position.copy(this.currentPos);
+      this.camera.up.set(0, overhead ? 0 : 1, overhead ? -1 : 0);
+      this.camera.lookAt(this.currentLookAt);
+      if (eyes && !reducedMotion?.matches) this.camera.rotateZ(-entity.bank * 0.24);
+      this.camera.up.set(0, 1, 0);
+      this.initialized = true;
+      this._snap = false;
+      this.followEntity = entity;
+      return;
+    }
 
     switch (this.activePresetId) {
       case 'chase': {
@@ -712,24 +901,39 @@ class CameraSystem {
       }
 
       case 'action': {
-        const sideOffset = entity.type === 'car' ? 2.65 : (entity.type === 'helicopter' ? 4.2 : 0.95);
-        const backDist = (entity.type === 'car' ? 3.6 : (entity.type === 'helicopter' ? 8.5 : 2.8)) + speedLag;
-        const lowY = entity.type === 'helicopter' ? entity.position.y + 1.2 : entity.position.y + 0.92;
+        // (Diag Squirrel, acorn-play.js: the player as a squirrel sets its own, lower: entity.actionCam)
+        const ac = entity.actionCam;
+        const sideOffset = ac ? ac.side : entity.type === 'car' ? 2.65 : (entity.type === 'helicopter' ? 4.2 : 0.95);
+        const backDist = (ac ? ac.back : entity.type === 'car' ? 3.6 : (entity.type === 'helicopter' ? 8.5 : 2.8)) + speedLag;
+        const lowY = ac ? entity.position.y + ac.y : entity.type === 'helicopter' ? entity.position.y + 1.2 : entity.position.y + 0.92;
 
         desiredPos.set(
           entity.position.x - Math.sin(ahead) * backDist + Math.cos(ahead) * sideOffset,
-          Math.max(floorUnder(entity.position.x, entity.position.z, entity.position.y) + 0.55, lowY),
+          Math.max(floorUnder(entity.position.x, entity.position.z, entity.position.y) + (ac ? ac.minY : 0.55), lowY),
           entity.position.z - Math.cos(ahead) * backDist - Math.sin(ahead) * sideOffset
         );
         desiredLook.set(
           entity.position.x + Math.sin(ahead) * 3.2,
-          entity.position.y + 1.05,
+          entity.position.y + (ac ? ac.lookY : 1.05),
           entity.position.z + Math.cos(ahead) * 3.2
         );
         break;
       }
 
       case 'pov': {
+        if (entity.frontSeats) {
+          const { x, z, eyeY } = entity.frontSeats;
+          const yaw = this.orbitYawOffset + back;
+          const pitch = this.orbitPitchOffset - 0.09;
+          const reach = 40 * Math.cos(pitch);
+          entity.chassisPivot.localToWorld(desiredPos.set(x, eyeY, z - 0.12));
+          entity.chassisPivot.localToWorld(desiredLook.set(
+            x + Math.sin(yaw) * reach,
+            eyeY - Math.sin(pitch) * 40,
+            z - 0.12 + Math.cos(yaw) * reach
+          ));
+          break;
+        }
         let fwdOffset = 0.35;
         let eyeY = 1.68;
         if (entity.type === 'car') {
@@ -745,6 +949,10 @@ class CameraSystem {
           // (a canoe's paddler sits at its stern, a rowboat's rower faces back: the eye just behind their head)
           fwdOffset = entity.pov ? entity.pov.z : entity.boat === 'motorboat' ? -0.25 : -0.05;
           eyeY = entity.pov ? entity.pov.y : entity.boat === 'motorboat' ? 1.36 : 0.98;
+        } else if (entity.pov) {
+          // (Diag Squirrel, acorn-play.js: the player as a squirrel sees from a squirrel's eyes)
+          fwdOffset = entity.pov.z;
+          eyeY = entity.pov.y;
         }
 
         desiredPos.set(
@@ -752,11 +960,21 @@ class CameraSystem {
           entity.position.y + eyeY,
           entity.position.z + Math.cos(entity.heading) * fwdOffset
         );
-        desiredLook.set(
-          entity.position.x + Math.sin(totalYaw) * 40.0,
-          entity.position.y + eyeY + Math.sin(-this.orbitPitchOffset) * 18.0 + 1.5,
-          entity.position.z + Math.cos(totalYaw) * 40.0
-        );
+        if (this.steadyOrbit && entity.type === 'person') {
+          const pitch = this.orbitPitchOffset;
+          const reach = 40 * Math.cos(pitch);
+          desiredLook.set(
+            desiredPos.x + Math.sin(totalYaw) * reach,
+            desiredPos.y - 40 * Math.sin(pitch),
+            desiredPos.z + Math.cos(totalYaw) * reach
+          );
+        } else {
+          desiredLook.set(
+            entity.position.x + Math.sin(totalYaw) * 40.0,
+            entity.position.y + eyeY + Math.sin(-this.orbitPitchOffset) * 18.0 + 1.5,
+            entity.position.z + Math.cos(totalYaw) * 40.0
+          );
+        }
         break;
       }
 
@@ -831,6 +1049,18 @@ class CameraSystem {
       }
     }
 
+    // Lamp: aiming the paintball marker (paintball.js sets `aim`: blend 0..1, yaw, pitch): over the right shoulder, about
+    // 2.3 m behind and 0.75 m to the side, a little over eye height, looking where the marker points
+    const aim = this.aim, aimB = aim && entity.type === 'person' && (this.activePresetId === 'chase' || this.activePresetId === 'action') ? aim.blend : 0;
+    if (aimB > 0.001) {
+      const sy = Math.sin(aim.yaw), cy = Math.cos(aim.yaw), sp = Math.sin(aim.pitch), cp = Math.cos(aim.pitch);
+      const fx = sy * cp, fy = sp, fz = cy * cp, rx = -cy, rz = sy;
+      const ex = entity.position.x, ey = entity.position.y + 1.6, ez = entity.position.z;
+      const ax = ex - fx * 2.3 + rx * 0.75, ay = ey - fy * 2.3 + 0.15, az = ez - fz * 2.3 + rz * 0.75;
+      desiredPos.lerp(this._aimPos.set(ax, Math.max(ay, floorUnder(ax, az, entity.position.y) + 0.4), az), aimB);
+      desiredLook.lerp(this._aimPos.set(ax + fx * 30, ay + fy * 30, az + fz * 30), aimB);
+    }
+
     // Lamp: the street-level views stand on the ground where they are (terrain.js)
     if (STREET_VIEWS.has(this.activePresetId)) {
       const ground = groundHeight(desiredPos.x, desiredPos.z);
@@ -857,7 +1087,8 @@ class CameraSystem {
         this.followLookOffset.subVectors(this.currentLookAt, entity.position);
       }
       // (looking back or ahead again: there at once)
-      const k = this._snap ? 1 : 1 - Math.exp(-dt * 8.5);
+      // (aiming, closer to at once: the crosshair is where the ball goes)
+      const k = this._snap ? 1 : 1 - Math.exp(-dt * (8.5 + 22 * aimB));
       this._snap = false;
       this.followBaseY += (entity.position.y - this.followBaseY) * k;
       // falling out of the helicopter (free or under the canopy): the height is kept with the player, not eased, or a
@@ -908,6 +1139,10 @@ class CameraSystem {
       this.currentLookAt.lerp(desiredLook, k);
     }
 
+    if (aiming) {
+      this.currentLookAt.set(this.currentPos.x + Math.sin(ahead) * 10,
+        this.currentPos.y - Math.tan(this.orbitPitchOffset) * 10, this.currentPos.z + Math.cos(ahead) * 10);
+    }
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
     this.feel(entity, dt, elapsed);
@@ -923,7 +1158,11 @@ class CameraSystem {
     const riding = entity.type === 'car' || entity.type === 'cyclist';
     // (and a few degrees more with the nitrous open, as it eases open and shut: none for reduced motion)
     const nos = follow && riding && !reducedMotion?.matches ? entity.nos?.on || 0 : 0;
-    const extra = follow && riding ? SPEED_FOV * clamp01((this.smoothedSpeed - 8) / 22) + NOS_FOV * nos : 0;
+    const race = follow && riding && !reducedMotion?.matches ? this.raceFeel || 0 : 0;
+    // (aiming the paintball marker on foot: about 8° narrower)
+    const aimNarrow = entity.type === 'person' && follow ? (this.aim?.blend || 0) * 8 : 0;
+    const extra = (follow && riding ? SPEED_FOV * clamp01((this.smoothedSpeed - 8) / 22) + NOS_FOV * nos
+      + race * (RACE_FOV * clamp01((this.smoothedSpeed - 30) / 37) + RACE_NOS_FOV * nos) : 0) - aimNarrow;
     if (Math.abs(extra - (this.fovExtra || 0)) > 0.05 || (extra === 0 && this.fovExtra)) {
       this.fovExtra = extra;
       this.projectFov();
@@ -934,9 +1173,10 @@ class CameraSystem {
     const turn = this._lastHeading === undefined ? 0 : Math.atan2(Math.sin(entity.heading - this._lastHeading), Math.cos(entity.heading - this._lastHeading)) / Math.max(dt, 1e-3);
     this._lastHeading = entity.heading;
     this._turn = (this._turn || 0) + (turn - (this._turn || 0)) * (1 - Math.exp(-dt * 4));
-    if (reducedMotion?.matches || !(follow || this.activePresetId === 'pov') || !riding) { this._shake = 0; return; }
+    // (on foot only in a quest's fight, which sets `fightShake`: quest-fight.js)
+    if (reducedMotion?.matches || !(follow || this.activePresetId === 'pov') || (!riding && !cm.fightShake)) { this._shake = 0; return; }
     const shake = this._shake, v = Math.abs(entity.speed || 0);
-    const hum = entity.type === 'car' ? 0.004 * clamp01((v - 25) / 20) : 0;
+    const hum = entity.type === 'car' ? 0.004 * clamp01((v - 25) / 20) + (this.raceFeel || 0) * 0.006 * clamp01((v - 45) / 25) : 0;
     const a = shake * 0.05 + hum;
     if (a > 1e-4) {
       this.camera.position.x += (Math.sin(elapsed * 71) + Math.sin(elapsed * 113) * 0.5) * a;

@@ -6,7 +6,8 @@ const MAX_RADIUS = 44;
 
 // Each action button shows a picture only; its words stay as the button's spoken name.
 const TOUCH_ICONS = {
-  Jump: 'i-jump', Handbrake: 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend',
+  Jump: 'i-jump', 'Skip to destination': 'i-jump', Handbrake: 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend',
+  Water: 'i-water',
   'Get in': 'i-get-in', 'Get out': 'i-get-out', 'Jump out': 'i-jump-out',
 };
 
@@ -23,16 +24,27 @@ class TouchControls {
     this.available = false;
     this.onAvailabilityChange = null;
     this.onGetInOut = null; // (main.js) the tap button: get in or out
+    this.onBankAction = null;
+    this.bankPointer = null;
     this.getInOut = this.root?.querySelector('[data-touch-tap="getinout"]') ?? null;
     this.onHorn = null; // (main.js) the horn, one honk a tap, shown only while driving a car
     this.horn = this.root?.querySelector('[data-touch-tap="horn"]') ?? null;
     this.onSiren = null; // (main.js) lights and siren on or off, shown only in a cruiser or the ambulance (setSiren)
     this.siren = this.root?.querySelector('[data-touch-tap="siren"]') ?? null;
     this.sirenCan = false;
+    this.onRides = null; // (main.js) A2 Rides (ride-share.js): online, an offer taken, offline; shown only in a car
+    this.rides = this.root?.querySelector('[data-touch-tap="rides"]') ?? null;
     this.onTow = null; // (main.js) what's towed let go or taken on, shown when there's something to do (setTow)
     this.onTowHold = null; // (main.js) the tow button held down, or let go
     this.tow = this.root?.querySelector('[data-touch-tap="tow"]') ?? null;
     this.towWords = '';
+    // (main.js) the Diag squirrel's acorns: eat one, bury one or dig one up (acorn-play.js eat, buryOrDig), each
+    // shown only on foot while there's one to eat or bury (setAcorns)
+    this.onEat = null;
+    this.onBury = null;
+    this.eat = this.root?.querySelector('[data-touch-tap="eat"]') ?? null;
+    this.bury = this.root?.querySelector('[data-touch-tap="bury"]') ?? null;
+    this.acornWords = { eat: '', bury: '' };
 
     if (!this.root || !this.stick || !this.knob) return;
 
@@ -74,11 +86,26 @@ class TouchControls {
     }
 
     this.getInOut?.addEventListener('pointerdown', (event) => {
-      if (!this.canInteract() || event.button !== 0) return;
+      if (!this.canInteract() || event.button !== 0 || this.bankPointer !== null) return;
       event.preventDefault();
       event.stopPropagation();
+      if (this.onBankAction) {
+        this.bankPointer = event.pointerId;
+        if (this.onBankAction('press')) {
+          if (this.bankPointer === event.pointerId) {
+            this.getInOut.setPointerCapture(event.pointerId);
+            this.getInOut.classList.add('is-pressed');
+          }
+          return;
+        }
+        this.bankPointer = null;
+      }
       this.onGetInOut?.();
     });
+    this.getInOut?.addEventListener('pointerup', event => this.finishBankAction(event.pointerId, 'release'));
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      this.getInOut?.addEventListener(type, event => this.finishBankAction(event.pointerId, 'cancel'));
+    }
 
     if (this.horn) {
       this.horn.addEventListener('pointerdown', (event) => {
@@ -100,6 +127,13 @@ class TouchControls {
       this.onSiren?.();
     });
 
+    this.rides?.addEventListener('pointerdown', (event) => {
+      if (!this.canInteract() || this.rides.hidden || event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.onRides?.();
+    });
+
     this.tow?.addEventListener('pointerdown', (event) => {
       if (!this.canInteract() || this.tow.hidden || event.button !== 0) return;
       event.preventDefault();
@@ -111,6 +145,18 @@ class TouchControls {
     });
     // held: the trailer let go at speed (main.js tickTowHold)
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) this.tow?.addEventListener(type, () => this.onTowHold?.(false));
+
+    for (const [button, call] of [[this.eat, () => this.onEat?.()], [this.bury, () => this.onBury?.()]]) {
+      if (!button) continue;
+      button.addEventListener('pointerdown', (event) => {
+        if (!this.canInteract() || button.hidden || event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        button.classList.add('is-pressed');
+        call();
+      });
+      for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, () => button.classList.remove('is-pressed'));
+    }
 
     window.addEventListener('blur', () => this.reset());
     window.addEventListener('resize', () => this.reset());
@@ -148,7 +194,15 @@ class TouchControls {
   setGetOutWords(words) {
     if (!this.getInOut || !this.root) return;
     this.getInOut.setAttribute('aria-label', words);
-    this.setIcon('getinout', TOUCH_ICONS[words] || 'i-get-in');
+    this.setIcon('getinout', TOUCH_ICONS[words === 'Return to departure point' ? 'Get out' : words] || 'i-get-in');
+  }
+
+  setUpWords(words) {
+    const label = words || 'Jump';
+    const button = this.root?.querySelector('[data-touch-action="up"]');
+    if (!button) return;
+    button.setAttribute('aria-label', label);
+    this.setIcon('up', TOUCH_ICONS[label] || 'i-jump');
   }
 
   setIcon(action, id) {
@@ -157,23 +211,41 @@ class TouchControls {
   }
 
   setMode(mode) {
-    if (!['person', 'car', 'cyclist', 'helicopter', 'kayak'].includes(mode)) return;
+    if (!['person', 'car', 'cyclist', 'helicopter', 'kayak', 'eagle'].includes(mode)) return;
     this.reset();
     if (!this.root) return;
     if (this.getInOut) {
       this.getInOut.hidden = false;
-      this.setGetOutWords(mode === 'person' ? 'Get in' : 'Get out');
+      this.setGetOutWords(mode === 'person' ? 'Get in' : mode === 'eagle' ? 'Return to departure point' : 'Get out');
     }
     if (this.horn) this.horn.hidden = mode !== 'car';
+    if (this.rides) this.rides.hidden = mode !== 'car';
     this.mode = mode;
     if (this.siren) this.siren.hidden = mode !== 'car' || !this.sirenCan;
     if (this.tow) this.tow.hidden = mode !== 'car' || !this.towWords;
-    const labels = { up: mode === 'helicopter' ? 'Ascend' : mode === 'car' ? 'Handbrake' : 'Jump', down: 'Descend' };
+    this.showAcorns();
+    const flying = mode === 'helicopter' || mode === 'eagle';
+    const labels = { up: flying ? 'Ascend' : mode === 'car' ? 'Handbrake' : 'Jump', down: 'Descend', water: 'Water' };
     for (const button of this.buttons) {
       const action = button.getAttribute('data-touch-action');
-      button.hidden = (action === 'up' && mode !== 'person' && mode !== 'helicopter' && mode !== 'car') || (action === 'down' && mode !== 'helicopter');
+      button.hidden = (action === 'up' && mode !== 'person' && !flying && mode !== 'car') || (action === 'down' && !flying) || (action === 'water' && mode !== 'car');
       button.setAttribute('aria-label', labels[action]);
       this.setIcon(action, TOUCH_ICONS[labels[action]]);
+    }
+  }
+
+  // what the acorn buttons would do now, in words ('' hides one): 'Eat acorn (3)', 'Bury acorn' or 'Dig up'
+  setAcorns(eat, bury) {
+    if (eat === this.acornWords.eat && bury === this.acornWords.bury) return;
+    this.acornWords = { eat, bury };
+    this.showAcorns();
+  }
+  showAcorns() {
+    for (const kind of ['eat', 'bury']) {
+      const button = this[kind], words = this.acornWords[kind];
+      if (!button) continue;
+      button.hidden = this.mode !== 'person' || !words;
+      if (words) button.setAttribute('aria-label', words);
     }
   }
 
@@ -194,6 +266,11 @@ class TouchControls {
     this.siren.hidden = this.mode !== 'car' || !this.sirenCan;
     this.siren.classList.toggle('is-on', Boolean(on));
     this.siren.setAttribute('aria-pressed', String(Boolean(on)));
+  }
+
+  setWater(can) {
+    const water = this.root?.querySelector('[data-touch-action="water"]');
+    if (water) water.hidden = this.mode !== 'car' || !can;
   }
 
   moveStick(event) {
@@ -242,7 +319,16 @@ class TouchControls {
     this.updateButton(pointer.button, pointer.action);
   }
 
+  finishBankAction(pointerId, phase) {
+    if (this.bankPointer === null || pointerId !== this.bankPointer) return;
+    this.bankPointer = null;
+    this.releaseCapture(this.getInOut, pointerId);
+    this.getInOut.classList.remove('is-pressed');
+    this.onBankAction?.(phase);
+  }
+
   reset() {
+    this.finishBankAction(this.bankPointer, 'cancel');
     this.releaseStick(this.stickPointer);
     for (const pointerId of this.buttonPointers.keys()) this.releaseButton(pointerId);
     this.horn?.classList.remove('is-pressed');

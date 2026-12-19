@@ -4,10 +4,11 @@ import { CityAudioSources } from './audio-sources.js';
 import { CityAcoustics } from './audio-acoustics.js';
 import { playRailHorn, createBellVoice } from './rail-sounds.js';
 import { createRideVoice, ringBell } from './audio-ride.js';
+import { createBooberMusicVoice } from './boober-music.js';
 import { TIER, XBOX } from './device-tier.js';
 import { groundHeight } from './terrain.js';
 // Lamp: Burton Tower's bells, self-contained (burton-bells.js)
-import { BELL_REACH, playBells, BurtonBells } from './burton-bells.js';
+import { BELL_REACH, playBells, playCarillonNote, BurtonBells } from './burton-bells.js';
 
 // the Xbox, a phone and a slower computer: fewer voices, and plain stereo panning in place of HRTF convolution
 const SMALL_DEVICE = XBOX || TIER.name === 'phone' || TIER.name === 'slow';
@@ -76,10 +77,13 @@ function fitResources(context, resources) {
 // the Cube's clang when a car hits it (the-cube.js), heard across Regents Plaza
 // and a playground swing's chain creaking on its hook (playgrounds.js), heard across the playground
 // (and the screech of steel on the road, a power line's arc, a sheared pump's vapour and a fence going over)
-const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], scrape: [5, 110], arc: [8, 220], vent: [3, 50], fence: [3, 70] };
+const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], scrape: [5, 110], arc: [8, 220], vent: [3, 50], fence: [3, 70],
+  // a car going up is heard across the neighbourhood, a house coming down down the street (explosions.js, building-damage.js)
+  explosion: [30, 900], collapse: [20, 500] };
 // the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
 const OWN_REACH = { pop: [3, 60] };
-const ANIMAL_REACH = { chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [1.2, 18], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28] };
+const ANIMAL_REACH = { chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [1.2, 18], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28],
+  bark: [2, 24], meow: [1.6, 20], dook: [1.5, 15] };
 
 // Direct sound is muffled behind buildings; the shared reflection path keeps some diffuse sound around corners.
 // All voices share one short convolution and the existing collision grid, with no mesh traversal or per-voice reverb.
@@ -148,10 +152,11 @@ class SpatialEmitter {
 }
 
 class CityAudioSystem {
-  constructor(simulation, { onStateChange = () => {} } = {}) {
+  constructor(simulation, { onStateChange = () => {}, captions = null } = {}) {
     this.sources = new CityAudioSources(simulation);
     this.acoustics = new CityAcoustics(simulation.controllerManager);
     this.onStateChange = onStateChange;
+    this.captions = captions;
     this.context = null;
     this.ready = false;
     this.disposed = false;
@@ -166,7 +171,9 @@ class CityAudioSystem {
     if (this.supported && this.enabled) setTimeout(() => { if (!this.context && !this.disposed) this.prepared ??= prepareResources(); }, 0);
     this.motors = new Map();
     this.sirens = new Map();
+    this.booberVoices = new Map();
     this.events = [];
+    this.stopCarillonVoice = null;
     this.states = new WeakMap();
     this.conversations = new WeakMap();
     this.listener = { x: 0, y: 0, z: 0 };
@@ -186,6 +193,7 @@ class CityAudioSystem {
       if (this.enabled) this.unlock();
     };
     this.onVisibility = () => {
+      if (document.hidden) this.captions?.clear();
       this.reset();
       if (document.hidden) this.suspend();
       else if (this.enabled && this.context) this.unlock();
@@ -256,6 +264,12 @@ class CityAudioSystem {
     this.reflectionFilter.Q.value = 0.5;
     this.reflections.connect(this.reverb).connect(this.reflectionFilter).connect(this.mix);
     this.wind = createWindVoice(context, this.resources, this.mix);
+    for (const source of this.sources.booberSources.values()) {
+      const emitter = new SpatialEmitter(context, this.mix, this.reflections, this.acoustics, 12, 1.1, true);
+      emitter.panner.rolloffFactor = 0.35;
+      const music = createBooberMusicVoice(context, emitter.input, source.booberIndex);
+      this.booberVoices.set(source.id, { emitter, music });
+    }
     context.onstatechange = () => this.onStateChange();
   }
 
@@ -280,6 +294,7 @@ class CityAudioSystem {
   }
 
   reset() {
+    this.stopCarillonNote();
     for (const pool of [this.motors, this.sirens]) {
       for (const slot of pool.values()) { slot.voice.dispose(); slot.emitter.dispose(); }
       pool.clear();
@@ -294,8 +309,14 @@ class CityAudioSystem {
     this.jumping = false;
     this.accumulator = 0;
     if (this.master) {
-      this.master.gain.cancelScheduledValues(this.context.currentTime);
-      this.master.gain.setValueAtTime(0, this.context.currentTime);
+      const now = this.context.currentTime;
+      this.master.gain.cancelScheduledValues(now);
+      this.master.gain.setValueAtTime(0, now);
+      for (const { emitter } of this.booberVoices.values()) {
+        emitter.input.gain.cancelScheduledValues(now);
+        emitter.input.gain.setValueAtTime(0, now);
+        emitter.nextObstruction = 0;
+      }
     }
   }
 
@@ -395,6 +416,21 @@ class CityAudioSystem {
     this.events.splice(index, 1);
   }
 
+  caption(kind, at, range, options) {
+    if (this.ready && this.captions?.enabled) this.captions.sound(kind, at, range, options);
+  }
+
+  captionAmbient(sources, muted = false) {
+    if (!this.captions?.enabled) return;
+    const siren = sources.sirens[0];
+    if (siren) this.caption('siren', siren, Math.min(200, siren.range));
+    if (!muted) return;
+    const signal = sources.signals[0];
+    if (signal) this.caption('signal', signal, 34);
+    const speaker = sources.people.find(source => source.conversation);
+    if (speaker) this.caption('talk', speaker, 16);
+  }
+
   emit(kind, source, options = {}) {
     const now = this.context.currentTime;
     const crash = kind === 'crash';
@@ -425,7 +461,8 @@ class CityAudioSystem {
       if (this.events.length >= this.limits.events) {
         let background = this.events.findIndex(event => event.kind !== 'crash' && event.kind !== 'horn' && event.kind !== 'bells');
         // A struck driver's reaction must still play when the ambience or a pile-up fills the pool.
-        if (background < 0 && options.priority) background = 0;
+        // (`bump: false`, a Build Mode shot or splash: never at the cost of a crash or horn)
+        if (background < 0 && options.priority && options.bump !== false) background = 0;
         if (background < 0) return false;
         this.removeEvent(background);
       }
@@ -438,13 +475,19 @@ class CityAudioSystem {
     emitter.update(source, this.listener, now, range, true, true);
     const voice = kind === 'bells' ? playBells(this.context, emitter.input, { seed: source.seed, ...options })
       : playEvent(this.context, this.resources, kind, emitter.input, { seed: source.seed, ...options });
-    this.events.push({ kind, voice, emitter, id: source.id, range, severity, position: { ...source }, follow: kind === 'talk' || kind === 'shout' || kind === 'horn' });
+    this.events.push({ kind, voice, emitter, id: source.id, range, severity, position: { ...source }, locate: options.locate,
+      follow: kind === 'talk' || kind === 'shout' || kind === 'horn' });
+    if (voice.endTime > now + 0.04) this.caption(kind, source, range, { text: options.captionText });
     return true;
   }
 
   crash(impact) {
-    if (!this.ready || !this.enabled || !this.haveListener || this.context?.state !== 'running' || document.hidden) return false;
     const { a, b, x, y, z, speed } = impact;
+    if (this.captions?.enabled && speed > 2) {
+      const player = this.sources.controllers.getActiveEntity();
+      if (a === player || b === player) this.caption('crash', impact, 100);
+    }
+    if (!this.ready || !this.enabled || !this.haveListener || this.context?.state !== 'running' || document.hidden) return false;
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || a === b
       || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(speed) || speed <= 0.5) return false;
     if (Math.hypot(x - this.listener.x, y - this.listener.y, z - this.listener.z) > 160) return false;
@@ -490,6 +533,7 @@ class CityAudioSystem {
   // 'long' or 'start' (two short). One of the events' voices, heard to 1200 m, taking a background event's place
   // when they're all in use.
   trainHorn(at, hold = 0, kind = 'crossing') {
+    this.caption('trainhorn', at, 1200);
     if (!this.ready || !this.enabled || !this.haveListener || this.context?.state !== 'running' || document.hidden) return false;
     const range = 1200;
     if (Math.hypot(at.x - this.listener.x, at.y - this.listener.y, at.z - this.listener.z) > range) return false;
@@ -511,6 +555,12 @@ class CityAudioSystem {
   // The crossing bells: one voice, at the nearest crossing whose lamps are flashing (railways.js crossings, `on`)
   // within 150 m of the listener; silent when there's none, the sound is off or the page is hidden
   crossingBells(crossings) {
+    if (this.captions?.enabled && this.captions.listener && performance.now() >= (this.captionBellAt ?? 0)) {
+      this.captionBellAt = performance.now() + 250;
+      const at = this.captions.listener;
+      const nearest = crossings?.find(c => c.on && Math.hypot(c.x - at.x, c.z - at.z) <= 150);
+      if (nearest) this.caption('crossing', nearest, 160);
+    }
     if (!this.ready || !this.context || !crossings?.length) return;
     const now = this.context.currentTime;
     if (now < (this.bellNext ?? 0)) return;
@@ -542,14 +592,38 @@ class CityAudioSystem {
   }
 
   // One sound where the player is: a paddle's splash or a car door (main.js)
-  cue(kind, at, intensity = 1) {
+  cue(kind, at, intensity = 1, captionText, options) {
+    if (intensity > 0) this.caption(kind, at, (ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || OWN_REACH[kind])?.[1]
+      ?? (kind === 'crash' ? 50 + intensity * 110 : 35), { text: captionText });
     if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
-    this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: true });
+    this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { ...options, intensity, priority: true });
+  }
+
+  playCarillonNote(note) {
+    if (!this.ready || !this.enabled || this.disposed || this.context?.state !== 'running' || document.hidden) return;
+    this.stopCarillonNote();
+    try {
+      this.stopCarillonVoice = playCarillonNote(this.context, this.mix, note);
+    } catch (error) {
+      console.warn('[audio] Unable to play carillon note', error);
+    }
+  }
+
+  stopCarillonNote() {
+    this.stopCarillonVoice?.();
+    this.stopCarillonVoice = null;
+  }
+
+  petCall(kind, locate) {
+    if (!this.ready || !this.enabled || !this.haveListener || this.context?.state !== 'running' || document.hidden) return;
+    const at = locate();
+    if (at) this.emit(kind, { x: at.x, y: at.y, z: at.z, seed: ++this.collisionSequence }, { locate });
   }
 
   // Lamp: a cyclist on the Border to Border Trail ringing to pass (traffic.js, b2b-riders.js): the player's own bell's
   // sound (audio-ride.js ringBell), from where they are, heard within about 35 m
   trailBell(at) {
+    this.caption('bell', at, 35);
     if (!this.ready || !this.enabled || !this.haveListener || this.context?.state !== 'running' || document.hidden) return;
     if (Math.hypot(at.x - this.listener.x, at.z - this.listener.z) > 35 || this.events.length >= this.limits.events) return;
     const now = this.context.currentTime, source = { id: 'trailbell', x: at.x, y: at.y + 1, z: at.z, seed: ++this.collisionSequence };
@@ -560,6 +634,8 @@ class CityAudioSystem {
   }
 
   honk(entity) {
+    if (entity?.type === 'cyclist' || (entity?.type === 'car' && entity.quiet)) this.caption('bell', entity.position, 35);
+    else if (entity?.type === 'car') this.caption(entity.train ? 'trainhorn' : 'horn', entity.position, 140);
     if (!this.ready || !this.enabled || this.context?.state !== 'running') return;
     const now = this.context.currentTime;
     // on the bicycle (the player's own, or a bicycle or scooter taken from the bike lane): its bell (audio-ride.js)
@@ -583,6 +659,7 @@ class CityAudioSystem {
   // The player's tires sliding (handbrake, hard braking, a drifting tail): a rubbery squeal that rises with how hard
   // they slide and brightens with speed. `level` is the car's skid 0 to 1, `speed` its road speed in m/s.
   tireSkid(level, speed) {
+    if (level > 0.16 && speed > 2) this.caption('skid');
     if (!this.ready || !this.context) return;
     const ctx = this.context, now = ctx.currentTime;
     let v = this.skidVoice;
@@ -812,13 +889,21 @@ class CityAudioSystem {
   }
 
   update(dt, elapsed, camera, night = false) {
+    this.captions?.update(camera.position);
     // not playing yet, or stopped by the system: asked again about once a second, since a controller's buttons reach
     // the page as no event the gesture handlers hear (it's cheap while the browser still waits for a click or key)
     if (this.ready && this.enabled && !document.hidden && this.context?.state !== 'running' && (this.unlockWait = (this.unlockWait ?? 0) - dt) <= 0) {
       this.unlockWait = 1;
       this.unlock();
     }
-    if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
+    if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) {
+      if (this.ready && this.captions?.enabled && !document.hidden
+        && (this.captionAmbientWait = (this.captionAmbientWait ?? 0) - dt) <= 0) {
+        this.captionAmbientWait = 0.25;
+        this.captionAmbient(this.sources.collect(this.captions.listener, elapsed), true);
+      }
+      return;
+    }
     this.accumulator += dt;
     if (this.accumulator < 0.1) return;
     dt = Math.min(this.accumulator, 0.25);
@@ -857,11 +942,33 @@ class CityAudioSystem {
     smooth(this.reflectionFilter.frequency, 2400 + enclosure * 3400, now, 0.4);
     smooth(this.master.gain, 0.65, now, 0.12);
     const sources = this.sources.collect(this.listener, elapsed);
+    const activeBoobers = new Set();
+    for (const source of sources.boobers) {
+      const voice = this.booberVoices.get(source.id);
+      if (!voice) continue;
+      activeBoobers.add(source.id);
+      voice.emitter.update(source, this.listener, now, source.range);
+    }
+    for (const [id, voice] of this.booberVoices) {
+      if (!activeBoobers.has(id)) smooth(voice.emitter.input.gain, 0, now, 0.04);
+    }
+    this.captionAmbient(sources);
     for (let i = this.events.length - 1; i >= 0; i--) {
       const event = this.events[i];
       if (now >= event.voice.endTime) {
         this.removeEvent(i);
       } else {
+        if (event.locate) {
+          const at = event.locate();
+          if (at) {
+            event.position.x = at.x;
+            event.position.y = at.y;
+            event.position.z = at.z;
+          } else {
+            event.voice.dispose();
+            event.locate = null;
+          }
+        }
         const pair = event.position.conversation;
         if (pair && (pair.a.conversation !== pair || pair.b.conversation !== pair)) {
           event.voice.dispose();
@@ -959,6 +1066,7 @@ class CityAudioSystem {
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
     for (const system of this.collisionSystems) system.setCollisionListener?.(null);
     document.removeEventListener('pointerdown', this.onGesture);
@@ -967,6 +1075,11 @@ class CityAudioSystem {
     document.removeEventListener('keydown', this.onGesture);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.reset();
+    for (const { music, emitter } of this.booberVoices.values()) {
+      music.dispose();
+      emitter.dispose();
+    }
+    this.booberVoices.clear();
     this.wind?.dispose(true);
     for (const node of [this.mix, this.compressor, this.master, this.reflections, this.reverb, this.reflectionFilter]) node?.disconnect();
     if (this.context) {

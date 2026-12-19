@@ -1,3 +1,7 @@
+import { student } from './backpack-quest.js';
+import { MapImagery } from './map-imagery.js';
+import { EAGLE_THERMALS } from './eagle-flight.js';
+import { drawEdgeArrow, edgeMarker, scannerLabel } from './campus-scanner.js';
 import { GEO } from './city-geodata.js';
 import {
   ROADS,
@@ -10,19 +14,21 @@ import {
   getTownBoundsAtZ,
   TOWN_EDGE,
   getLocationLabel,
+  districtAt,
   isTypingInField,
   WATER_POLYGONS,
   TELEPORT_LOCATIONS
 } from './city-config.js';
 import { rankSearch, bestRoad, searchPlaces } from './map-search.js';
 import { B2B_NAME, B2B_LINES, B2B_BOUNDS } from './b2b-route.js';
+import { isBooberDestinationInsideDowntown } from './boober-destination.js';
 import { groundHeight } from './terrain.js';
 import { layOutHoles } from './golf.js';
 import { AIRPORT } from './airport-data.js';
 import { neighborhoods } from './districts.js';
 import { onAirfield } from './airport.js';
 import { TIER } from './device-tier.js';
-import { hot, BUTTON, STICK, TRIGGER, glyph, onInput, asset, log } from '../lamp-game.js';
+import { hot, BUTTON, STICK, TRIGGER, glyph, onInput, asset, load, save, log } from '../lamp-game.js';
 
 // The city's street addresses (build-address-search.py), loaded the first time a search starts with a house number
 let addressBook = null;
@@ -75,6 +81,7 @@ live.dispose(() => { LAYERS = null; FOOTPRINTS = null; });
 // World frame: 1 unit = 1 m, x = east, z = south. Both maps face true north.
 
 const FONT = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const MAP_LAYERS = ['hybrid', 'imagery', 'streets'];
 const MIN_ZOOM = 0.015; // full map, pixels per metre: the whole town and the country around it
 const MAX_ZOOM = 3.0; // single lots
 const RADAR_SCALE = 0.32; // radar pixels per metre on the ground (zooms out with altitude)
@@ -544,6 +551,28 @@ function drawFishSign(ctx, x, y, r) {
   ctx.beginPath(); ctx.arc(x + r * 0.36, y - r * 0.06, Math.max(0.6, r * 0.07), 0, Math.PI * 2); ctx.fill();
 }
 
+// Fight Night at the Big House (fight-night-play.js sets the map's `fightNight` while the arena's open): a maize
+// disc ringed in blue with a blue star, at the stadium's own pin; ringed in maize too for the main event
+function drawFightSign(ctx, x, y, r, main) {
+  ctx.fillStyle = MAP.halo;
+  ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.fill();
+  if (main) {
+    ctx.strokeStyle = '#ffcb05'; ctx.lineWidth = Math.max(1, r * 0.25);
+    ctx.beginPath(); ctx.arc(x, y, r + 2.6, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.fillStyle = '#00274c';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffcb05';
+  ctx.beginPath(); ctx.arc(x, y, r * 0.78, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#00274c';
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.26 : r * 0.62;
+    ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+}
+
 // Lamp: the cruiser chasing the player (main.js sets `pursuer` from traffic.js): a dot flashing red and blue in a dark ring
 function drawPolice(ctx, x, y, r) {
   const red = Math.floor(performance.now() / 250) % 2 === 0;
@@ -552,6 +581,20 @@ function drawPolice(ctx, x, y, r) {
   ctx.arc(x, y, r + 2, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = red ? '#ff2b3a' : '#2f6bff';
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// Lamp: a night animal (night-animals.js): a yellow-green dot in a dark ring, a bigger orange one for a coyote and a
+// bigger red one for a bear
+function drawAnimal(ctx, x, y, level) {
+  const r = level > 2 ? 7.5 : level > 1 ? 4.2 : 3;
+  ctx.fillStyle = 'rgba(8, 10, 16, 0.85)';
+  ctx.beginPath();
+  ctx.arc(x, y, r + 1.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = level > 2 ? '#ff3030' : level > 1 ? '#ff9a1f' : '#c8ff3a';
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -573,6 +616,77 @@ function drawPoliceHeli(ctx, x, y, r) {
   ctx.restore();
   ctx.fillStyle = Math.floor(t / 250) % 2 === 0 ? '#ff2b3a' : '#2f6bff';
   ctx.beginPath(); ctx.arc(x, y, Math.max(1.4, r * 0.38), 0, Math.PI * 2); ctx.fill();
+}
+
+// Keep the Boober visible on both maps through implementation and playtesting.
+function drawBooberMarker(ctx, x, y, r, playerX, playerY) {
+  if (Number.isFinite(playerX) && Number.isFinite(playerY)) {
+    let dx = x - playerX, dy = y - playerY;
+    const distance = Math.hypot(dx, dy), separation = r + 8;
+    if (distance < separation) {
+      if (distance < 0.01) { dx = 1; dy = -1; }
+      const length = Math.hypot(dx, dy);
+      const targetX = playerX + dx / length * separation;
+      const targetY = playerY + dy / length * separation;
+      ctx.strokeStyle = MAP.halo;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(targetX, targetY);
+      ctx.stroke();
+      x = targetX;
+      y = targetY;
+    }
+  }
+  ctx.save();
+  ctx.fillStyle = MAP.halo;
+  ctx.beginPath(); ctx.arc(x, y, r + 2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffcb05';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#171b21';
+  ctx.font = `700 ${Math.max(7, r * 1.35)}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('B', x, y + 0.3);
+  ctx.restore();
+}
+
+function booberMapPositions(trafficSystem) {
+  const fleet = trafficSystem?.booberMarkerPositions?.()
+    || trafficSystem?.cars?.filter((car) => car.boober && car.edge && Number.isFinite(car.x) && Number.isFinite(car.z))
+      .sort((a, b) => (a.booberIndex ?? 0) - (b.booberIndex ?? 0));
+  return fleet || [];
+}
+
+// Keep the fleet individually legible when map scale makes two real vehicles land on the same few pixels.
+function drawBooberMarkers(ctx, markers, playerX, playerY) {
+  const placed = [];
+  for (let index = 0; index < markers.length; index++) {
+    const marker = markers[index];
+    const { x: anchorX, y: anchorY, r } = marker;
+    const candidates = [{ x: anchorX, y: anchorY }];
+    const spacing = r * 2 + 5;
+    for (let distance = spacing; distance <= spacing * 4; distance += spacing * 0.5) {
+      for (let step = 0; step < 20; step++) {
+        const angle = (index * 2.399963229728653) + step * Math.PI * 2 / 20;
+        candidates.push({ x: anchorX + Math.cos(angle) * distance, y: anchorY + Math.sin(angle) * distance });
+      }
+    }
+    let location = candidates.find(({ x, y }) => {
+      if (Number.isFinite(playerX) && Number.isFinite(playerY) && Math.hypot(x - playerX, y - playerY) < r + 8) return false;
+      return placed.every((other) => Math.hypot(x - other.x, y - other.y) >= r + other.r + 4);
+    }) || candidates.at(-1);
+    if (Math.hypot(location.x - anchorX, location.y - anchorY) > 1) {
+      ctx.save();
+      ctx.strokeStyle = MAP.halo;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(anchorX, anchorY); ctx.lineTo(location.x, location.y); ctx.stroke();
+      ctx.restore();
+    }
+    drawBooberMarker(ctx, location.x, location.y, r, playerX, playerY);
+    placed.push({ ...location, r });
+  }
 }
 
 function drawPlayerArrow(ctx, tipY, halfWidth, tailY) {
@@ -679,8 +793,69 @@ function findRoute(fx, fz, tx, tz) {
   return [{ x: fx, z: fz }, ...(mid || []), { x: tx, z: tz }];
 }
 
+function drawThermals(ctx, v, labels = false) {
+  ctx.save();
+  ctx.strokeStyle = '#79e6ce';
+  ctx.fillStyle = 'rgba(34, 168, 145, 0.2)';
+  ctx.lineWidth = 1.5;
+  for (const zone of EAGLE_THERMALS) {
+    const x = v.toX(zone.x), y = v.toY(zone.z), r = Math.max(7, zone.radius * v.s);
+    if (Math.abs(x) > v.w / 2 + r || Math.abs(y) > v.h / 2 + r) continue;
+    ctx.fillStyle = 'rgba(34, 168, 145, 0.2)';
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(x - 4, y + 2);
+    ctx.lineTo(x, y - 3);
+    ctx.lineTo(x + 4, y + 2);
+    ctx.stroke();
+    if (!labels) continue;
+    ctx.font = '600 11px system-ui';
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    const name = zone.name + ' thermal';
+    const stroke = ctx.strokeStyle;
+    ctx.strokeStyle = MAP.halo;
+    ctx.lineWidth = 3;
+    ctx.strokeText(name, x, y - r - 4);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.5;
+    ctx.fillStyle = '#b6ffee';
+    ctx.fillText(name, x, y - r - 4);
+  }
+  ctx.restore();
+}
+
 // GPS route from the player to the waypoint (world points, `findRoute`): maize on a dark casing
-function drawRoute(ctx, pts, toX, toY, width) {
+function drawBackpackQuest(ctx, quest, position, toX, toY, bounds) {
+  if (!quest) return;
+  const target = quest.destination;
+  if (target) {
+    drawRoute(ctx, [position, target], toX, toY, 3);
+    drawWaypoint(ctx, toX(target.x), toY(target.z), 5);
+  }
+  if (!quest.studentMarked) return;
+  let x = toX(student.x), y = toY(student.z);
+  if (bounds) {
+    const divisor = Math.max(1, Math.abs(x) / bounds.x, Math.abs(y) / bounds.y);
+    x /= divisor; y /= divisor;
+  }
+  ctx.save();
+  ctx.fillStyle = '#ffcb05';
+  ctx.strokeStyle = '#17202a';
+  ctx.lineWidth = 3;
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeText('!', x, y - 5);
+  ctx.fillText('!', x, y - 5);
+  ctx.restore();
+}
+
+function drawRoute(ctx, pts, toX, toY, width, color = MAP.route) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -688,7 +863,23 @@ function drawRoute(ctx, pts, toX, toY, width) {
   ctx.strokeStyle = MAP.halo;
   ctx.lineWidth = width + 3;
   ctx.stroke();
-  ctx.strokeStyle = MAP.route;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+// Lamp: a course laid over the map while a race is on (night-run.js `mapSystem.course`): the whole lap, thin and
+// amber under the GPS line to the next gate
+function drawCourse(ctx, pts, toX, toY, width) {
+  if (!pts?.length) return;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i += 2) (i ? ctx.lineTo(toX(pts[i]), toY(pts[i + 1])) : ctx.moveTo(toX(pts[i]), toY(pts[i + 1])));
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.lineWidth = width + 2.5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 178, 30, 0.85)';
   ctx.lineWidth = width;
   ctx.stroke();
 }
@@ -709,13 +900,112 @@ function drawWaypoint(ctx, x, y, r) {
   ctx.fill();
 }
 
+// The quest being followed (quests.js): a diamond in its type's colour, on a dark halo
+function drawQuestMark(ctx, x, y, r, color) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r - 2); ctx.lineTo(x + r + 2, y); ctx.lineTo(x, y + r + 2); ctx.lineTo(x - r - 2, y); ctx.closePath();
+  ctx.fillStyle = MAP.halo;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+// A race's line (quest-race.js): its route in the type's colour on a dark casing, as the GPS route is drawn
+function drawQuestLine(ctx, line, toX, toY, width) {
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  line.pts.forEach((p, i) => (i ? ctx.lineTo(toX(p.x), toY(p.z)) : ctx.moveTo(toX(p.x), toY(p.z))));
+  ctx.strokeStyle = MAP.halo;
+  ctx.lineWidth = width + 3;
+  ctx.stroke();
+  ctx.strokeStyle = line.color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+function drawShrine(ctx, view, shrine, compact = false) {
+  if (!shrine) return;
+  const x = view.toX(shrine.x), y = view.toY(shrine.z);
+  const { bestCleared, waveCount, active } = shrine.trial;
+  const complete = bestCleared === waveCount;
+  const color = complete ? '#75efae' : '#82e9ff';
+  const radius = shrine.radius * view.s;
+  ctx.save();
+  if (active && radius >= 3) {
+    ctx.strokeStyle = '#82e9ffb0';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (Math.abs(x) > view.w * 0.5 || Math.abs(y) > view.h * 0.5) { ctx.restore(); return; }
+  const pinY = y - (compact ? 9 : 13);
+  const size = compact ? 8 : 10;
+  ctx.beginPath();
+  ctx.moveTo(x, pinY - size);
+  ctx.lineTo(x + size, pinY);
+  ctx.lineTo(x, pinY + size);
+  ctx.lineTo(x - size, pinY);
+  ctx.closePath();
+  ctx.strokeStyle = '#101b2b';
+  ctx.lineWidth = 2;
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#10212d';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `800 ${compact ? 9 : 11}px ${FONT}`;
+  ctx.fillText(complete ? '✓' : String(bestCleared), x, pinY);
+  if (!compact) {
+    const left = Math.min(x + 15, view.w * 0.5 - 133);
+    const top = Math.max(pinY - 18, 3 - view.h * 0.5);
+    ctx.beginPath();
+    ctx.roundRect(left, top, 129, 37, 7);
+    ctx.fillStyle = '#101b2bee';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.font = `700 11px ${FONT}`;
+    ctx.fillStyle = '#f4f9ff';
+    ctx.fillText('Diag Shrine', left + 9, top + 11);
+    for (let i = 0; i < waveCount; i++) {
+      const pipX = left + 12 + i * 9, pipY = top + 26;
+      ctx.beginPath();
+      ctx.moveTo(pipX, pipY - 3.2);
+      ctx.lineTo(pipX + 3.2, pipY);
+      ctx.lineTo(pipX, pipY + 3.2);
+      ctx.lineTo(pipX - 3.2, pipY);
+      ctx.closePath();
+      ctx.fillStyle = i < bestCleared ? color : '#486173';
+      ctx.fill();
+    }
+    ctx.fillStyle = color;
+    ctx.font = `700 10px ${FONT}`;
+    ctx.fillText(complete ? 'Complete' : `${bestCleared}/${waveCount} clear`, left + 74, top + 26);
+  }
+  ctx.restore();
+}
+
 const overlaps = (boxes, b) => boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
 
 class CityMapSystem {
   // Lamp: the game's code ran again and this map goes with that run (main.js).
-  release() { systems.delete(this); }
+  release() {
+    systems.delete(this);
+    clearTimeout(this.fullQueued);
+    clearTimeout(this.fullSettle);
+    this.imagery.release();
+  }
 
-  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle }) {
+  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle, onBooberDestination, canOpen }) {
     systems.add(this);
     this.controllerManager = controllerManager;
     this.cameraSystem = cameraSystem;
@@ -723,6 +1013,10 @@ class CityMapSystem {
     this.allBlocks = allBlocks;
     this.onTeleport = onTeleport;
     this.onToggle = onToggle;
+    this.onBooberDestination = onBooberDestination;
+    this.booberDestinationMode = false;
+    this.booberDestination = null;
+    this.canOpen = canOpen;
 
     this.miniCanvas = document.getElementById('minimap-canvas');
     this.miniCtx = this.miniCanvas ? this.miniCanvas.getContext('2d') : null;
@@ -744,6 +1038,15 @@ class CityMapSystem {
     this.fullDpr = 1;
     this.fullStatic = null; // the full map's ground layers & labels for the current view
     this.fullStaticKey = '';
+    const savedLayer = load('map-layer');
+    this.mapLayer = MAP_LAYERS.includes(savedLayer) ? savedLayer : 'hybrid';
+    this.imagery = new MapImagery(change => {
+      if (change === 'base') this.overviewKey = '';
+      if (this.isFullMapOpen && this.mapLayer !== 'streets') this.queueFullMap();
+    }, { maxTiles: TIER.name === 'phone' || TIER.name === 'slow' ? 9 : 20 });
+    this.layerButtons = document.querySelectorAll('#map-layers [data-map-layer]');
+    this.imageryCredit = document.getElementById('map-imagery-credit');
+    this.updateLayerButtons();
     this.elHoverInfo = document.getElementById('fullmap-hover-info');
     this.hoverDefault = this.elHoverInfo ? this.elHoverInfo.textContent : '';
     // the phone, slow and Xbox tiers (the Xbox's is 'phone'): the HUD's glass is a solid fill, not a blur of the live
@@ -784,8 +1087,48 @@ class CityMapSystem {
     this.initEvents();
   }
 
+  updateLayerButtons() {
+    for (const button of this.layerButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.mapLayer === this.mapLayer));
+    }
+  }
+
+  setMapLayer(layer) {
+    if (!MAP_LAYERS.includes(layer) || layer === this.mapLayer) return;
+    this.mapLayer = layer;
+    save('map-layer', layer);
+    this.updateLayerButtons();
+    if (layer === 'streets') this.imagery.pause();
+    else this.imagery.open();
+    this.renderFullMap();
+  }
+
+  cycleMapLayer() {
+    this.setMapLayer(MAP_LAYERS[(MAP_LAYERS.indexOf(this.mapLayer) + 1) % MAP_LAYERS.length]);
+  }
+
+  updateImageryCredit(sources) {
+    if (!this.imageryCredit) return;
+    this.imageryCredit.hidden = this.mapLayer === 'streets';
+    if (this.mapLayer === 'streets') return;
+    const status = this.imagery.state;
+    const text = sources.length ? sources.join(' | ')
+      : status === 'unavailable' ? 'Imagery unavailable · Street map'
+      : status === 'ready' ? 'Outside imagery coverage · Street map'
+      : 'Loading satellite imagery…';
+    if (text !== this.imageryCredit.textContent) this.imageryCredit.textContent = text;
+  }
+
   initEvents() {
     const closeBtn = document.getElementById('close-fullmap-btn');
+    for (const button of this.layerButtons) {
+      button.addEventListener('click', () => this.setMapLayer(button.dataset.mapLayer));
+    }
+    window.addEventListener('keydown', (e) => {
+      if (!this.isFullMapOpen || e.code !== 'KeyL' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTypingInField(e)) return;
+      e.preventDefault();
+      this.cycleMapLayer();
+    });
     const miniCard = document.getElementById('minimap-card');
     const zoomInBtn = document.getElementById('map-zoom-in');
     const zoomOutBtn = document.getElementById('map-zoom-out');
@@ -909,7 +1252,9 @@ class CityMapSystem {
         if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
           const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
           if (this.elHoverInfo) {
-            this.elHoverInfo.textContent = `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
+          this.elHoverInfo.textContent = this.booberDestinationMode
+            ? `${getLocationLabel(wPos.x, wPos.z)} · Click to choose Boober destination`
+            : `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
             delete this.elHoverInfo.dataset.place;
           }
         }
@@ -936,7 +1281,7 @@ class CityMapSystem {
         if (document.hidden) this.cancelPan();
       });
 
-      // A right-click sets the GPS route there without moving the player
+      // A right-click sets the GPS route there without moving the player, or chooses the Boober destination during a ride
       this.fullCanvas.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         this.routeClick = true;
@@ -945,6 +1290,10 @@ class CityMapSystem {
         const mx = e.clientX - rect.left, my = e.clientY - rect.top;
         if (this.overviewHit(mx, my)) return;
         const wPos = this.clampToTown(this.screenToWorld(mx, my, rect.width, rect.height));
+        if (this.booberDestinationMode) {
+          if (this.selectBooberDestination(wPos)) this.toggleFullMap(false);
+          return;
+        }
         this.waypoint = { x: wPos.x, z: wPos.z, name: getLocationLabel(wPos.x, wPos.z) };
         this.renderFullMap();
       });
@@ -1073,35 +1422,58 @@ class CityMapSystem {
   // anywhere else straight there
   goTo(best) {
     this.goOnFind = null;
-    if (!best) return;
+    if (!best || this.hunt?.active) return;
+    if (this.booberDestinationMode) {
+      if (this.selectBooberDestination(best)) this.toggleFullMap(false);
+      return;
+    }
+    if (this.hunt?.picking) { this.hunt.start(best.x, best.z); return; }
     const btn = best.key && document.querySelector(`[data-teleport="${best.key}"]`);
+    if (btn) {
+      if (!btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))) return;
+    } else if (this.onTeleport) {
+      const destination = this.onTeleport(best.x, best.z);
+      if (destination === null || destination === false) return;
+    }
     this.toggleFullMap(false);
-    if (btn) btn.click();
-    else if (this.onTeleport) this.onTeleport(best.x, best.z);
   }
 
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
+    if (this.hunt?.active) return;
+    if (this.hunt?.picking) {
+      const p = this.screenToWorld(mx, my, w, h);
+      this.hunt.start(p.x, p.z);
+      return;
+    }
+    if (this.controllerManager.racetrack?.active) return; // (the racetrack's map is only to look at)
     let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
-    // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water)
+    if (this.booberDestinationMode) {
+      if (this.selectBooberDestination(wPos)) this.toggleFullMap(false);
+      return;
+    }
+    // Snap activity signs to their landmark so main.js can place the player on foot.
     const r = 12 / this.viewZoom;
     let spot = null, best = r;
     for (const l of LANDMARKS) {
-      if (l.art !== 'fish') continue;
+      if (l.art !== 'fish' && l.art !== 'golf') continue;
       const d = Math.hypot(l.x - (this.viewCenterX + (mx - w * 0.5) / this.viewZoom), l.z - (this.viewCenterZ + (my - h * 0.5) / this.viewZoom));
       if (d < best) { best = d; spot = l; }
     }
     if (spot) wPos = { x: spot.x, z: spot.z };
-    this.waypoint = null;
-    if (this.onTeleport) this.onTeleport(wPos.x, wPos.z);
+    const waypoint = this.waypoint;
+    const destination = this.onTeleport?.(wPos.x, wPos.z);
+    if (destination === null || destination === false) return;
+    if (this.waypoint === waypoint) this.waypoint = null;
     this.renderFullMap();
   }
 
   // The controller on the full map: the left stick moves a cursor (pushing the map along at its edges), the right
   // stick pans, the triggers or the pad's up and down zoom about the cursor, A teleports there, X sets the GPS route
   // there and Y clears it; View goes to the search field (B there comes back to the cursor)
-  gamepad({ move, pan, zoom, go, mark, clear, search }, dt) {
+  gamepad({ move, pan, zoom, go, mark, clear, search, imagery }, dt) {
     if (!this.isFullMapOpen || !this.fullCanvas) return;
+    if (imagery) this.cycleMapLayer();
     if (search && this.elSearchInput) {
       this.elSearchInput.focus();
       this.elSearchInput.select?.();
@@ -1147,6 +1519,10 @@ class CityMapSystem {
       changed = true;
     }
     if (this.elCursor) this.elCursor.style.transform = `translate(${c.x}px, ${c.y}px)`;
+    if (this.booberDestinationMode && (go || mark) && !this.overviewHit(c.x, c.y)) {
+      if (this.selectBooberDestination(this.screenToWorld(c.x, c.y, w, h))) this.toggleFullMap(false);
+      return;
+    }
     if (mark && !this.overviewHit(c.x, c.y)) {
       const wPos = this.clampToTown(this.screenToWorld(c.x, c.y, w, h));
       this.waypoint = { x: wPos.x, z: wPos.z, name: getLocationLabel(wPos.x, wPos.z) };
@@ -1202,13 +1578,18 @@ class CityMapSystem {
       if (!g) return;
       el.append(' · ', g, ` ${text}`);
     };
-    part(BUTTON.A, 'teleport here');
-    part(BUTTON.X, 'set route');
-    if (this.waypoint) part(BUTTON.Y, 'clear route');
+    if (this.booberDestinationMode) {
+      part(BUTTON.A, 'choose destination');
+    } else {
+      part(BUTTON.A, 'teleport here');
+      part(BUTTON.X, 'set route');
+      if (this.waypoint) part(BUTTON.Y, 'clear route');
+    }
     part(STICK.RIGHT, 'pan');
     const zoomIn = glyph(TRIGGER.RT), zoomOut = glyph(TRIGGER.LT);
     if (zoomIn && zoomOut) el.append(' · ', zoomOut, ' ', zoomIn, ' zoom');
     part(BUTTON.VIEW, 'search');
+    part(BUTTON.LB, 'switch map layer');
   }
 
   cancelPan() {
@@ -1220,8 +1601,10 @@ class CityMapSystem {
   }
 
   toggleFullMap(open) {
+    if (open && this.canOpen && !this.canOpen()) return;
     this.isFullMapOpen = Boolean(open);
     if (!this.isFullMapOpen) {
+      this.imagery.pause();
       this.cancelPan();
       // the search field gives the keys and the controller back to the game (an engine may keep a hidden field focused)
       this.elSearchInput?.blur();
@@ -1245,6 +1628,7 @@ class CityMapSystem {
       this.viewCenterX = ent.position.x;
       this.viewCenterZ = ent.position.z;
       this.resizeFullCanvas();
+      if (this.mapLayer !== 'streets') this.imagery.open();
       // with a controller the cursor's there from the start, in the middle, with its prompt; with the mouse, the
       // mouse's prompt
       if (document.body.dataset.input === 'controller' && this.fullCanvas) {
@@ -1256,11 +1640,46 @@ class CityMapSystem {
         this.cursorPlace = getLocationLabel(this.viewCenterX, this.viewCenterZ);
         this.drawCursorHint(true);
       } else if (this.elHoverInfo) {
-        this.elHoverInfo.textContent = this.hoverDefault;
+        this.elHoverInfo.textContent = this.booberDestinationMode
+          ? 'Choose a destination inside Downtown · Drag to pan · Scroll to zoom'
+          : this.hoverDefault;
         delete this.elHoverInfo.dataset.place;
       }
       this.renderFullMap();
     }
+  }
+
+  setBooberDestinationMode(active, destination = null) {
+    this.booberDestinationMode = Boolean(active);
+    this.booberDestination = this.booberDestinationMode && destination ? { ...destination } : null;
+    if (this.booberDestinationMode) {
+      this.waypoint = null;
+      this.route = null;
+    }
+    if (this.isFullMapOpen) {
+      this.renderFullMap();
+      if (this.cursor.on) this.drawCursorHint(true);
+      if (this.elHoverInfo && this.booberDestinationMode) {
+        this.elHoverInfo.textContent = 'Choose a destination inside Downtown · Drag to pan · Scroll to zoom';
+        delete this.elHoverInfo.dataset.place;
+      }
+    }
+  }
+
+  selectBooberDestination(point) {
+    if (!this.booberDestinationMode || !isBooberDestinationInsideDowntown(point, districtAt)) {
+      if (this.elHoverInfo) this.elHoverInfo.textContent = 'Choose a destination inside Downtown';
+      return false;
+    }
+    const destination = { x: point.x, z: point.z, name: getLocationLabel(point.x, point.z) };
+    const result = this.onBooberDestination?.(destination) || { accepted: false, reason: 'The Boober cannot take that trip' };
+    if (!result.accepted) {
+      if (this.elHoverInfo) this.elHoverInfo.textContent = result.reason || 'No safe curbside route there. Choose another point.';
+      return false;
+    }
+    this.booberDestination = destination;
+    this.renderFullMap();
+    return true;
   }
 
   resizeFullCanvas() {
@@ -1547,10 +1966,11 @@ class CityMapSystem {
   }
 
   update() {
-    // Arrived: the GPS route goes once the player is within 25 m of its end
+    // Arrived: the GPS route goes within its arrival radius (25 m by default)
     if (this.waypoint && !this.isFullMapOpen) {
       const p = this.controllerManager.getActiveEntity().position;
-      if (Math.hypot(p.x - this.waypoint.x, p.z - this.waypoint.z) < 25) this.waypoint = null;
+      const radius = Number.isFinite(this.waypoint.arrivalRadius) ? this.waypoint.arrivalRadius : 25;
+      if (!this.waypoint.clueHint && Math.hypot(p.x - this.waypoint.x, p.z - this.waypoint.z) < radius) this.waypoint = null;
     }
     // The full map covers the whole screen, radar included
     if (this.isFullMapOpen) {
@@ -1563,14 +1983,18 @@ class CityMapSystem {
 
   // The GPS route along the streets for a player at (x, z) (`r`: this map, or another player's radar): found again
   // when the waypoint changes or the player has gone 15 m from where it was last found, from the player otherwise
-  routeFor(r, x, z) {
+  routeFor(r, x, z, waypoint = this.waypoint) {
+    if (r.controllerManager.activeMode === 'eagle') return [{ x, z }, waypoint];
+    // Lamp: a waypoint with its own way there (night-run.js: the race's line to its next gate), drawn as it's given
+    if (waypoint?.path) return waypoint.path;
     const c = r.route;
-    if (c && c.waypoint === this.waypoint && Math.hypot(x - c.x, z - c.z) < 15) {
+    if (c && c.waypoint === waypoint && Math.hypot(x - c.x, z - c.z) < 15) {
       c.pts[0].x = x;
       c.pts[0].z = z;
       return c.pts;
     }
-    r.route = { waypoint: this.waypoint, x, z, pts: findRoute(x, z, this.waypoint.x, this.waypoint.z) };
+    const pts = waypoint.clueHint ? [{ x, z }, waypoint] : findRoute(x, z, waypoint.x, waypoint.z);
+    r.route = { waypoint, x, z, pts };
     return r.route.pts;
   }
 
@@ -1620,6 +2044,15 @@ class CityMapSystem {
     }
 
     const ent = r.controllerManager.getActiveEntity();
+    // on the racetrack (racetrack.js), far from the town: the whole lap, and where the player is on it
+    const track = r.controllerManager.racetrack;
+    if (track?.active && track.ownMap !== false) {
+      track.drawMap(ctx, w, h, dpr, ent);
+      const label = track.placeLabel(ent.position.x, ent.position.z, ent).split(' · ').pop();
+      if (r.elMiniStreet && label !== r.miniStreetText) { r.miniStreetText = label; r.elMiniStreet.textContent = label; }
+      r.miniCache = null;
+      return;
+    }
     const px = ent.position.x;
     const pz = ent.position.z;
     // Ground-level radar shows ~800 m of the city; it zooms out as the camera climbs (helicopter)
@@ -1680,6 +2113,8 @@ class CityMapSystem {
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
 
+    if (ent.type === 'eagle') drawThermals(ctx, v);
+
     // Live moving traffic blips on radar
     if (this.trafficSystem && this.trafficSystem.cars) {
       ctx.fillStyle = 'rgba(226, 232, 240, 0.34)';
@@ -1693,12 +2128,41 @@ class CityMapSystem {
       }
     }
 
-    // GPS route to the active waypoint
-    if (this.waypoint) {
-      const wx = toX(this.waypoint.x);
-      const wy = toY(this.waypoint.z);
-      drawRoute(ctx, this.routeFor(r, px, pz), toX, toY, 3);
+    let radarRoute = null;
+    // GPS route to the active waypoint (and a race's whole course under it)
+    if (this.course) drawCourse(ctx, this.course, toX, toY, 2);
+    const waypoint = this.waypoint;
+    if (waypoint) {
+      const wx = toX(waypoint.x);
+      const wy = toY(waypoint.z);
+      radarRoute = this.routeFor(r, px, pz, waypoint);
+      drawRoute(ctx, radarRoute, toX, toY, 3);
       drawWaypoint(ctx, wx, wy, 4.5);
+    }
+    // a race's line (quests: quest-race.js), in its type's colour
+    if (this.questLine && r === this) drawQuestLine(ctx, this.questLine, toX, toY, 3);
+    // the quest's marker, held at the radar's edge when it's farther off, pointing the way
+    if (this.questMark && r === this) {
+      let qx = toX(this.questMark.x), qy = toY(this.questMark.z);
+      const k = Math.max(Math.abs(qx) / (w * 0.44), Math.abs(qy) / (h * 0.44), 1);
+      drawQuestMark(ctx, qx / k, qy / k, 5, this.questMark.color);
+    }
+
+
+    // A street race's route (street-race.js), drawn above the street layer while the map remains open.
+    if (r.raceRoute?.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = '#39d3ff'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(57,211,255,.75)'; ctx.shadowBlur = 5;
+      ctx.beginPath();
+      r.raceRoute.forEach((p, i) => { const x = toX(p.x), y = toY(p.z); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.stroke(); ctx.restore();
+    }
+    if (r.raceRival) {
+      const x = toX(r.raceRival.x), y = toY(r.raceRival.z);
+      ctx.save(); ctx.fillStyle = '#ff5638'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      ctx.shadowColor = '#ff5638'; ctx.shadowBlur = 7;
+      ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
     }
 
     // Landmark blips
@@ -1709,6 +2173,7 @@ class CityMapSystem {
         if (lm.art === 'tree') { drawTreeSign(ctx, lx, ly, 5); continue; }
         if (lm.art === 'golf') { drawGolfSign(ctx, lx, ly, 6); continue; }
         if (lm.art === 'fish') { drawFishSign(ctx, lx, ly, 5); continue; }
+        if (lm.id === 'stadium' && this.fightNight) { drawFightSign(ctx, lx, ly, 6, this.fightNight.main); continue; }
         const r = lm.art ? 0.7 : 1;
         ctx.fillStyle = MAP.halo;
         ctx.beginPath();
@@ -1727,7 +2192,14 @@ class CityMapSystem {
       if (Math.abs(sx) < w * 0.48 && Math.abs(sy) < h * 0.48) drawWorkSign(ctx, sx, sy, 5);
     }
     // the cruiser after the player: on the radar's edge when it's farther than the radar shows
-    if (this.pursuer) {
+    const scanner = r === this && this.controllerManager.campusProgress?.has('scanner');
+    if (scanner) {
+      for (const unit of this.trafficSystem.pursuers) {
+        const m = edgeMarker(toX(unit.x), toY(unit.z), w * 0.44, h * 0.44);
+        if (m.offscreen) drawEdgeArrow(ctx, m.x, m.y, m.angle, '#ffcb55');
+        else drawPolice(ctx, m.x, m.y, 3.6);
+      }
+    } else if (this.pursuer) {
       let cx = toX(this.pursuer.x), cy = toY(this.pursuer.z);
       const k = Math.max(Math.abs(cx) / (w * 0.44), Math.abs(cy) / (h * 0.44), 1);
       drawPolice(ctx, cx / k, cy / k, 3.6);
@@ -1739,6 +2211,8 @@ class CityMapSystem {
       drawPoliceHeli(ctx, cx / k, cy / k, 4.2);
     }
 
+
+    drawBackpackQuest(ctx, this.backpackQuest, ent.position, toX, toY, { x: w * .44, y: h * .40 });
 
     // Camera FOV Cone & Player Arrow at center (0, 0)
     const look = r.cameraSystem.currentLookAt, from = r.cameraSystem.currentPos;
@@ -1764,6 +2238,35 @@ class CityMapSystem {
     ctx.rotate(-ent.heading + Math.PI);
     drawPlayerArrow(ctx, -9, 6.5, 7);
     ctx.restore();
+    drawShrine(ctx, v, this.shrine, true);
+
+    const booberMarkers = booberMapPositions(this.trafficSystem).map((boober) => {
+      const bx = toX(boober.x), by = toY(boober.z);
+      const edgeScale = Math.max(Math.abs(bx) / (w * 0.44), Math.abs(by) / (h * 0.44), 1);
+      return { x: bx / edgeScale, y: by / edgeScale, r: 7 };
+    });
+    drawBooberMarkers(ctx, booberMarkers, 0, 0);
+    const label = scanner && scannerLabel(this.trafficSystem.chasing, this.trafficSystem.escapeRemaining, radarRoute);
+    if (label) {
+      ctx.font = 'bold 12px system-ui';
+      ctx.textAlign = 'center';
+      const width = ctx.measureText(label).width + 12;
+      ctx.fillStyle = '#16232e';
+      ctx.fillRect(-width / 2, h / 2 - 22, width, 18);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, 0, h / 2 - 9);
+    }
+    // Lamp: feral animals out at night (night-animals.js; main.js sets `animals`): a dot each, bigger for a stronger one,
+    // drawn over the player's arrow so one at the player's feet still shows
+    if (this.animals) {
+      let n = 0;
+      for (const an of this.animals.dots()) {
+        if (an.fleeing) continue;
+        const ax = toX(an.x), ay = toY(an.z);
+        if (Math.abs(ax) < w * 0.48 && Math.abs(ay) < h * 0.48) { drawAnimal(ctx, ax, ay, an.a.level); n++; }
+      }
+      this.animals.mapDots = n;
+    }
 
     ctx.restore();
   }
@@ -1787,7 +2290,31 @@ class CityMapSystem {
     const { w, h } = this.fullSize();
     const v = new MapView(this.viewCenterX, this.viewCenterZ, this.viewZoom, w, h, dpr);
 
+    // Keep the photographs separate from the cached labels so tile arrival never reruns label placement.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = MAP.water;
+    ctx.fillRect(0, 0, this.fullCanvas.width, this.fullCanvas.height);
+    v.world(ctx);
+    const sources = this.mapLayer !== 'streets' ? this.imagery.draw(ctx, v) : [];
+    this.updateImageryCredit(sources);
+    const photo = sources.length > 0;
+    const cleanPhoto = photo && this.mapLayer === 'imagery';
+    this.modal?.classList.toggle('map-photo-clean', cleanPhoto);
+    if (photo && !cleanPhoto) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = 'rgba(9, 14, 19, 0.1)';
+      ctx.fillRect(0, 0, this.fullCanvas.width, this.fullCanvas.height);
+    }
+
     const ent = this.controllerManager.getActiveEntity();
+    const track = this.controllerManager.racetrack;
+    if (track?.active && track.ownMap !== false) {
+      const text = `You are at ${track.placeLabel(ent.position.x, ent.position.z, ent)}`;
+      if (this.elPlayerInfo && text !== this.playerInfoText) { this.playerInfoText = text; this.elPlayerInfo.textContent = text; }
+      track.drawMap(ctx, w, h, dpr, ent, true);
+      this.fullStaticKey = '';
+      return;
+    }
     if (this.elPlayerInfo) {
       const text = `You are at ${getLocationLabel(ent.position.x, ent.position.z)}`;
       if (text !== this.playerInfoText) {
@@ -1797,8 +2324,8 @@ class CityMapSystem {
     }
 
     // Ground layers, names & landmark pins: re-rendered only when the view, the search or the buildings change
-    const fp = footprintLayers(this.allBlocks);
-    const rest = `${this.fullCanvas.width}|${this.fullCanvas.height}|${this.searchHighlight}|${fp ? fp.version : 0}`;
+    const fp = photo ? null : footprintLayers(this.allBlocks);
+    const rest = `${this.fullCanvas.width}|${this.fullCanvas.height}|${this.searchHighlight}|${fp ? fp.version : 0}|${photo}|${cleanPhoto}`;
     const key = `${v.cx}|${v.cz}|${v.s}|${rest}`;
     if (!this.fullStatic) this.fullStatic = document.createElement('canvas');
     // While the view is being panned or zoomed, the layers already drawn are moved and scaled to it (they're a
@@ -1822,7 +2349,7 @@ class CityMapSystem {
         sc.width = this.fullCanvas.width;
         sc.height = this.fullCanvas.height;
       }
-      this.renderFullMapStatic(sc.getContext('2d'), v);
+      this.renderFullMapStatic(sc.getContext('2d'), v, photo, cleanPhoto);
     }
     if (glide) {
       // drawn afresh shortly after the last step, even where no frame comes to do it
@@ -1834,8 +2361,6 @@ class CityMapSystem {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (glide) {
       const W = this.fullCanvas.width, H = this.fullCanvas.height;
-      ctx.fillStyle = MAP.water;
-      ctx.fillRect(0, 0, W, H);
       ctx.setTransform(k, 0, 0, k, W * 0.5 * (1 - k) + shiftX, H * 0.5 * (1 - k) + shiftY);
     }
     ctx.drawImage(this.fullStatic, 0, 0);
@@ -1844,23 +2369,59 @@ class CityMapSystem {
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
 
-    // GPS route on the full map
-    if (this.waypoint) {
-      const wx = toX(this.waypoint.x);
-      const wy = toY(this.waypoint.z);
-      drawRoute(ctx, this.routeFor(this, ent.position.x, ent.position.z), toX, toY, 4);
+    if (!cleanPhoto && ent.type === 'eagle') drawThermals(ctx, v, true);
+
+    if (this.hunt?.picking) {
+      const { x, z, radius } = this.hunt.area;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(toX(x), toY(z), radius * v.s, 0, 2 * Math.PI);
+      ctx.fillStyle = 'rgba(236, 178, 26, .12)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffbf35';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // GPS route on the full map (and a race's whole course under it)
+    if (this.course) drawCourse(ctx, this.course, toX, toY, 3);
+    // a street race's route (street-race.js), as on the minimap
+    if (this.raceRoute?.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = '#39d3ff'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(57,211,255,.75)'; ctx.shadowBlur = 6;
+      ctx.beginPath();
+      this.raceRoute.forEach((p, i) => { const x = toX(p.x), y = toY(p.z); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.stroke(); ctx.restore();
+    }
+    const waypoint = this.waypoint;
+    if (waypoint) {
+      const wx = toX(waypoint.x);
+      const wy = toY(waypoint.z);
+      drawRoute(ctx, this.routeFor(this, ent.position.x, ent.position.z, waypoint), toX, toY, 4);
       drawWaypoint(ctx, wx, wy, 7);
     }
+    if (this.questLine) drawQuestLine(ctx, this.questLine, toX, toY, 4);
+    if (this.questMark) drawQuestMark(ctx, toX(this.questMark.x), toY(this.questMark.z), 8, this.questMark.color);
 
-
-    // Road work: an orange diamond at each closed block
-    for (const site of this.workSites || []) {
-      const sx = toX(site.x), sy = toY(site.z);
-      if (Math.abs(sx) < v.w * 0.5 && Math.abs(sy) < v.h * 0.5) (v.s < DOTS_UNDER ? drawDot(ctx, sx, sy, '#ff8a1f', 2.2) : drawWorkSign(ctx, sx, sy, 7 * iconScale(v.s)));
+    if (this.booberDestination) {
+      const wx = toX(this.booberDestination.x), wy = toY(this.booberDestination.z);
+      drawRoute(ctx, findRoute(ent.position.x, ent.position.z, this.booberDestination.x, this.booberDestination.z), toX, toY, 4);
+      drawWaypoint(ctx, wx, wy, 8);
     }
-    if (this.pursuer) drawPolice(ctx, toX(this.pursuer.x), toY(this.pursuer.z), 5);
-    if (this.policeHeli) drawPoliceHeli(ctx, toX(this.policeHeli.x), toY(this.policeHeli.z), 6);
 
+
+    drawBackpackQuest(ctx, this.backpackQuest, ent.position, toX, toY);
+    if (!cleanPhoto) {
+      // Road work: an orange diamond at each closed block
+      for (const site of this.workSites || []) {
+        const sx = toX(site.x), sy = toY(site.z);
+        if (Math.abs(sx) < v.w * 0.5 && Math.abs(sy) < v.h * 0.5) (v.s < DOTS_UNDER ? drawDot(ctx, sx, sy, '#ff8a1f', 2.2) : drawWorkSign(ctx, sx, sy, 7 * iconScale(v.s)));
+      }
+      if (this.pursuer) drawPolice(ctx, toX(this.pursuer.x), toY(this.pursuer.z), 5);
+      if (this.policeHeli) drawPoliceHeli(ctx, toX(this.policeHeli.x), toY(this.policeHeli.z), 6);
+    }
 
     // Live Player Blip & Heading Arrow, with a slow pulse to find it at a glance
     const px = toX(ent.position.x);
@@ -1881,6 +2442,11 @@ class CityMapSystem {
     drawPlayerArrow(ctx, -11, 7.5, 8);
     ctx.restore();
 
+    const booberMarkers = booberMapPositions(this.trafficSystem).map((boober) =>
+      ({ x: toX(boober.x), y: toY(boober.z), r: 8 * iconScale(v.s) }));
+    drawBooberMarkers(ctx, booberMarkers, px, py);
+
+    drawShrine(ctx, v, this.shrine);
     ctx.restore();
     this.drawOverview(ctx, v, ent);
   }
@@ -1913,8 +2479,8 @@ class CityMapSystem {
     this.overview = o;
     if (!o) return;
     const dpr = v.dpr;
-    // the panel and its city never change: drawn once into a picture of its own (again when its size does)
-    const key = `${o.w}|${o.h}|${dpr}`;
+    // Keep the selected basemap in the inset, independently of the view rectangle.
+    const key = `${o.w}|${o.h}|${dpr}|${this.mapLayer}`;
     if (this.overviewKey !== key) {
       this.overviewKey = key;
       const pic = this.overviewPic || (this.overviewPic = document.createElement('canvas'));
@@ -1933,16 +2499,24 @@ class CityMapSystem {
       // the city in world metres, inside the panel
       const k = o.s * dpr;
       c.setTransform(k, 0, 0, k, dpr * (o.pad - o.b.minX * o.s) + dpr * 0.5 + 0.5, dpr * (o.pad - o.b.minZ * o.s) + dpr * 0.5 + 0.5);
-      c.fillStyle = MAP.streets;
-      c.fill(L.limits, 'evenodd');
-      c.fill(L.field);
-      c.fillStyle = MAP.water;
-      c.fill(L.river, 'evenodd');
-      c.fillStyle = '#4a525e';
-      c.fill(L.airport);
-      c.strokeStyle = MAP.highway;
-      c.lineWidth = 1.4 / o.s;
-      c.stroke(L.highways);
+      const margin = o.pad / o.s;
+      const bounds = {
+        minX: o.b.minX - margin, minZ: o.b.minZ - margin,
+        maxX: o.b.maxX + margin, maxZ: o.b.maxZ + margin, s: o.s
+      };
+      const sources = this.mapLayer === 'streets' ? [] : this.imagery.drawBase(c, bounds, true).sources;
+      if (!sources.length) {
+        c.fillStyle = MAP.streets;
+        c.fill(L.limits, 'evenodd');
+        c.fill(L.field);
+        c.fillStyle = MAP.water;
+        c.fill(L.river, 'evenodd');
+        c.fillStyle = '#4a525e';
+        c.fill(L.airport);
+        c.strokeStyle = MAP.highway;
+        c.lineWidth = 1.4 / o.s;
+        c.stroke(L.highways);
+      }
     }
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1978,20 +2552,49 @@ class CityMapSystem {
     return { x: o.b.minX + (mx - o.x - o.pad) / o.s, z: o.b.minZ + (my - o.y - o.pad) / o.s };
   }
 
-  renderFullMapStatic(ctx, v) {
+  drawImageryOverlays(ctx, v, cleanPhoto) {
+    const L = mapLayers();
+    v.world(ctx);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (!cleanPhoto) {
+      ctx.strokeStyle = 'rgba(255, 195, 112, 0.63)';
+      ctx.lineWidth = 1.35 / v.s;
+      ctx.stroke(L.highways);
+      ctx.strokeStyle = MAP.halo;
+      ctx.lineWidth = 4 / v.s;
+      L.b2b.each(v, path => ctx.stroke(path));
+      ctx.strokeStyle = MAP.b2b;
+      ctx.lineWidth = 1.8 / v.s;
+      L.b2b.each(v, path => ctx.stroke(path));
+    }
+    if (this.searchPath) {
+      ctx.strokeStyle = MAP.halo;
+      ctx.lineWidth = 5 / v.s;
+      ctx.stroke(this.searchPath);
+      ctx.strokeStyle = MAP.search;
+      ctx.lineWidth = 2.6 / v.s;
+      ctx.stroke(this.searchPath);
+    }
+  }
+
+  renderFullMapStatic(ctx, v, photo, cleanPhoto) {
     const { w, h, s } = v;
     ctx.save();
-    // 1. Harbor & River Water Base
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = MAP.water;
-    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-
-    // 2. The ground: the town's blocks, parks, the river, footprints and freeways
-    this.drawWorld(ctx, v, false);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    if (photo) this.drawImageryOverlays(ctx, v, cleanPhoto);
+    else this.drawWorld(ctx, v, false);
 
     v.screen(ctx);
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
+
+    if (cleanPhoto) {
+      this.drawScaleBar(ctx, v, false);
+      ctx.restore();
+      return;
+    }
 
     // 3. Iconic Landmark Pins & Collision-Free Labels (placed first: their boxes keep the other names clear)
     ctx.font = `700 11px ${FONT}`;
@@ -2039,6 +2642,12 @@ class CityMapSystem {
       const box = [dx - half, dy - 8, dx + half, dy + 8];
       if (overlaps(placed, box)) continue;
       placed.push(box);
+      if (photo) {
+        ctx.strokeStyle = MAP.halo;
+        ctx.lineWidth = 3;
+        ctx.strokeText(label, dx, dy);
+        ctx.fillStyle = '#d9e1e7';
+      }
       ctx.fillText(label, dx, dy);
     }
     if (tracking) ctx.letterSpacing = '0px';
@@ -2118,7 +2727,8 @@ class CityMapSystem {
     const ik = iconScale(s);
     for (const { lm, lx, ly, showLabel } of pins) {
       const r = (lm.art ? 0.7 : 1) * ik;
-      if (lm.art === 'golf') drawGolfSign(ctx, lx, ly, 8 * ik); // at every zoom
+      if (lm.id === 'stadium' && this.fightNight) drawFightSign(ctx, lx, ly, 8 * ik, this.fightNight.main); // at every zoom
+      else if (lm.art === 'golf') drawGolfSign(ctx, lx, ly, 8 * ik); // at every zoom
       else if (lm.art === 'fish') drawFishSign(ctx, lx, ly, 7 * ik); // at every zoom, named once zoomed in
       else if (s < DOTS_UNDER) drawDot(ctx, lx, ly, lm.art === 'tree' ? '#43d17f' : ART_PIN[lm.art] || '#ffffff', lm.art ? 2.2 : 3);
       else if (lm.art === 'tree') drawTreeSign(ctx, lx, ly, 7 * ik);
@@ -2147,7 +2757,7 @@ class CityMapSystem {
     ctx.restore();
   }
 
-  drawScaleBar(ctx, v) {
+  drawScaleBar(ctx, v, showTrailKey = true) {
     const target = 120 / v.s; // metres in ~120 px
     const pow = Math.pow(10, Math.floor(Math.log10(target)));
     const step = [1, 2, 5, 10].map((m) => m * pow).filter((m) => m <= target).pop() || pow;
@@ -2177,6 +2787,7 @@ class CityMapSystem {
     ctx.strokeText(label, x0 + len + 8, y0 + 3);
     ctx.fillStyle = 'rgba(236, 239, 244, 0.95)';
     ctx.fillText(label, x0 + len + 8, y0 + 3);
+    if (!showTrailKey) return;
     // Lamp: the key to the Border to Border Trail's line, over the scale
     const ly = y0 - 22;
     ctx.beginPath();
@@ -2209,4 +2820,4 @@ live.accept((next, { changed }) => {
   }
 });
 
-export { CityMapSystem };
+export { CityMapSystem, findRoute };

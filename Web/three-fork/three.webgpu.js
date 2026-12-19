@@ -23514,6 +23514,16 @@ class Renderer {
 
 			const activePrecompilationState = this._precompilationState;
 
+			// go-to-ann-arbor (student-features): another compile in flight already finished and cleared this one's state
+			// (see _finishPreCompile): there's nothing to put down and take up again, so just yield. Finishing and then
+			// beginning with no state threw, and left the renderer's call depth one short for good after it.
+			if ( activePrecompilationState === null ) {
+
+				await scheduler.yield();
+				return;
+
+			}
+
 			this._finishPreCompile();
 
 			await scheduler.yield();
@@ -23629,6 +23639,16 @@ class Renderer {
 	 * @private
 	 */
 	_finishPreCompile() {
+
+		// go-to-ann-arbor (student-features): two overlapping compileAsync() calls can interleave so that one has already
+		// finished and cleared the other's state (an await inside getForRenderAsync that doesn't yield through
+		// yieldPreCompile). Its begin is still matched here, so the call depth stays balanced; there's nothing to restore.
+		if ( this._precompilationState === null ) {
+
+			this._callDepth --;
+			return;
+
+		}
 
 		const { useFrameBufferTarget, outputRenderTarget, activeCubeFace, activeMipmapLevel, outputMRT, previousRenderContext, item, materialSide } = this._precompilationState;
 

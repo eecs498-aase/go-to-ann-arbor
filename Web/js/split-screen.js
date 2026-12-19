@@ -10,14 +10,14 @@ import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
 import { GamepadControls } from './gamepad-controls.js';
 
 const MODES = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
-const FOLLOW = CAMERA_PRESETS.filter((p) => p.category === 'follow').map((p) => p.id);
+const FOLLOW = CAMERA_PRESETS.filter((p) => p.category === 'follow' && !p.eagleOnly).map((p) => p.id);
 // the second player's car: the first's sports car, in Michigan blue
 const P2_CAR = { kind: 'sports', hex: 0x00274c, style: 0, nos: true };
 
 // The second player, built when split screen first starts: each of their ways of getting around beside the first
 // player's, or where a kept split screen had them. `share` is what the city gives a player's controls to run into.
-function createSecondPlayer({ scene, colliders, share, beside, map = null, kept = null }) {
-  const cm = new ThirdPersonControllerManager(scene, colliders);
+function createSecondPlayer({ scene, colliders, share, beside, map = null, kept = null, activity = {}, onBankAction, onBankTravel }) {
+  const cm = new ThirdPersonControllerManager(scene, colliders, null, { keyboard: false });
   Object.assign(cm, share);
   // the keyboard and the touch screen are the first player's: this one hears only its own controller
   cm._blendInput = (action) => { cm.keys[action] = cm._gamepadKeys[action] || false; };
@@ -63,13 +63,15 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
   let pad = null;
   function travelBy(next) {
     if (!cm.entities[next] || next === cm.activeMode) return;
+    if (activity.canChangeMode && !activity.canChangeMode(cm, next)) return;
     const was = cm.activeMode, here = cm.getActiveEntity(), there = cm.entities[next];
     // out of a car on the move or the helicopter in the air: on foot as the get-out button does it (thrown out, or a
     // jump); into something else, what was left goes on without them rather than stopping dead
+    const { x, y, z } = here.position, heading = here.heading;
     const jump = was !== 'person' ? cm.exitJump() : null;
     if (jump && next === 'person') { getInOrOut(); return; }
-    const { x, y, z } = here.position, heading = here.heading;
     const far = Math.hypot(there.position.x - x, there.position.z - z) > 40;
+    if (onBankTravel?.({ relocated: far }) === false) return;
     cm.setMode(next);
     // in it, as getting in does: the person rides along and what they were in stands empty
     if (next !== 'person') {
@@ -84,6 +86,7 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
     cs.resetForTeleport();
   }
   function getInOrOut() {
+    if (activity.onInteract?.(cm, cs)) return;
     const p = cm.entities.person;
     if (cm.activeMode === 'person' && p.sitting) { cm.standUp(); return; }
     if (cm.activeMode === 'person' && p.swing) { cm.leaveSwing(); return; }
@@ -100,6 +103,10 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
   pad = new GamepadControls(cm, cs, {
     onCycleMode: (step) => travelBy(MODES[(MODES.indexOf(cm.activeMode) + step + MODES.length) % MODES.length]),
     onCycleCamera: () => stepCamera(1),
+    onInventory: () => activity.onInventory?.(cm),
+    inventoryOpen: () => activity.inventoryOpen?.() ?? false,
+    onBack: () => activity.onBack?.() ?? false,
+    onBankAction,
     onGetInOut: getInOrOut
   });
 
@@ -189,10 +196,11 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
   log(`[split] player 2 joined, in the ${mode}`);
   return {
     cm, cs, camera, pad,
-    update(dt, elapsed, input, enabled) {
+    update(dt, elapsed, input, enabled, inside = false) {
       pad.setEnabled(enabled);
       pad.supply(input);
       pad.update(dt);
+      if (typeof inside === 'function' ? inside() : inside) return;
       cm.update(dt, elapsed, cs.initialized ? cs.currentPos : null);
       cs.update(dt, elapsed);
     },
@@ -237,7 +245,7 @@ function createSecondPlayer({ scene, colliders, share, beside, map = null, kept 
 
 // The two halves drawn each into a picture of their own, then laid side by side and graded as the one view is
 // (post-processing.js), without the glow, so two views cost about what one did with it.
-function createSplitView(renderer, { samples = 0 } = {}) {
+function createSplitView(renderer, { samples = 0, smokeView } = {}) {
   const size = new THREE.Vector2();
   const targets = [0, 1].map(() => new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, samples }));
   // named as the scene pass names its colour: a material with outputs of its own (the contact shadows, the glass and
@@ -245,8 +253,12 @@ function createSplitView(renderer, { samples = 0 } = {}) {
   // which the browser rejected ("Active draw buffers with missing fragment shader outputs")
   for (const t of targets) t.texture.name = 'output';
   const half = (shift) => vec2(screenUV.x.mul(2).sub(shift), screenUV.y);
-  const both = screenUV.x.lessThan(0.5).select(texture(targets[0].texture, half(0)), texture(targets[1].texture, half(1)));
-  const grade = createPostProcessing(renderer, both, vec3(0), { bloom: false });
+  const left = screenUV.x.lessThan(0.5);
+  const both = left.select(texture(targets[0].texture, half(0)), texture(targets[1].texture, half(1)));
+  const depth = smokeView ? new THREE.DepthTexture(1, 1) : null;
+  if (depth) targets[0].depthTexture = depth;
+  const smoke = depth ? { view: smokeView, depth: texture(depth, half(0)), uv: half(0), visible: left } : null;
+  const grade = createPostProcessing(renderer, both, vec3(0), { bloom: false, smoke });
   const pipeline = new THREE.RenderPipeline(renderer, grade.outputNode);
   return {
     grade,
@@ -272,4 +284,65 @@ function createSplitView(renderer, { samples = 0 } = {}) {
   };
 }
 
-export { createSecondPlayer, createSplitView };
+function createBankHud(player) {
+  const root = document.createElement('section');
+  root.className = 'bank-hud';
+  root.dataset.player = String(player);
+  root.setAttribute('aria-label', `Player ${player + 1} bank activity`);
+  root.hidden = true;
+
+  const prompt = document.createElement('div');
+  prompt.className = 'bank-hud-prompt';
+  const status = document.createElement('div');
+  status.setAttribute('role', 'status');
+  const balance = document.createElement('div');
+  balance.className = 'bank-hud-balance';
+  const progress = document.createElement('progress');
+  progress.max = 1;
+  const wanted = document.createElement('div');
+  wanted.className = 'bank-hud-wanted';
+  const stars = document.createElement('span');
+  stars.className = 'bank-hud-stars';
+  stars.setAttribute('role', 'img');
+  const starIcons = Array.from({ length: 5 }, () => {
+    const star = document.createElement('span');
+    star.textContent = '★';
+    star.setAttribute('aria-hidden', 'true');
+    stars.append(star);
+    return star;
+  });
+  const wantedText = document.createElement('span');
+  wanted.append(stars, wantedText);
+  root.append(wanted, status, progress, prompt, balance);
+  document.body.append(root);
+
+  const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  function showText(element, value = '') {
+    if (element.textContent !== value) element.textContent = value;
+    element.hidden = !value;
+  }
+  return {
+    update(view = {}) {
+      showText(prompt, view.prompt);
+      showText(status, view.status);
+      showText(balance, Number.isFinite(view.balance) ? `Cash ${currency.format(view.balance)}` : '');
+      const level = Math.max(0, Math.min(5, Math.floor(view.stars || 0)));
+      stars.hidden = !level;
+      const starLabel = `Wanted level ${level} of 5`;
+      if (stars.getAttribute('aria-label') !== starLabel) stars.setAttribute('aria-label', starLabel);
+      starIcons.forEach((star, index) => star.classList.toggle('on', index < level));
+      showText(wantedText, view.wanted);
+      wanted.hidden = !level && wantedText.hidden;
+      progress.hidden = !Number.isFinite(view.progress);
+      if (!progress.hidden) {
+        progress.value = Math.max(0, Math.min(1, view.progress));
+        const label = view.progressLabel || 'Bank interaction progress';
+        if (progress.getAttribute('aria-label') !== label) progress.setAttribute('aria-label', label);
+      }
+      root.hidden = [prompt, status, balance, progress, wanted].every(field => field.hidden);
+    },
+    dispose() { root.remove(); }
+  };
+}
+
+export { createBankHud, createSecondPlayer, createSplitView };

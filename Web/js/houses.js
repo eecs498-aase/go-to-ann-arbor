@@ -63,6 +63,7 @@ const LAWN_Y = LIFT.lawn;
 // how far up a house's wall the uphill lawn may reach on a sloping lot
 const UPHILL = 0.7, DOWNHILL = 0.8, BANKED = 1.5;
 import { LIFT } from './ground-lifts.js';
+import { collapsible } from './building-damage.js';
 import { curbCuts } from './yards.js';
 const STUCCO = [0xe6dcc4, 0xd7cbb0, 0xc9bfa8, 0xe9e2d2];
 const SHAKES = [0x8a6a4a, 0x6e5a45, 0x7d7a68, 0x5f6b55];
@@ -963,8 +964,9 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
   const lamps = [];  // x, y, z, yaw
   const mailboxes = []; // x, y, z, yaw: a mailbox on a post at the curb, out front of a newer house (knockdowns.js)
 
-  wallMaterial ||= createHouseWallMaterial();
-  solidMaterial ||= new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
+  // (each drawn coming down where a house has: building-damage.js)
+  wallMaterial ||= collapsible(createHouseWallMaterial());
+  solidMaterial ||= collapsible(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide }));
   const cells = new Map(), fineCells = new Map();
   const cellOf = (x, z) => {
     const key = Math.floor(x / 1000) + ',' + Math.floor(z / 1000);
@@ -1058,6 +1060,8 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
       : pick(historic && id(12) < 0.5 ? HERITAGE : modern ? MODERN_SIDING : SIDING_PICK, id(3));
     // (Lamp: and its collider says what its walls are, for what a car driven into them knocks off: wall-debris.js)
     if (r.collider) r.collider.wall = { look: ['siding', 'brick', 'stone', 'stucco', 'shake'][matKind] || 'siding', hex: sidingHex };
+    // (and its box, the one it's built in, for a hit enough to bring it down to fold it within: building-damage.js)
+    if (r.collider) r.collider.house = { cx: fb.cx, cz: fb.cz, ax: fb.ax, az: fb.az, L: fb.L, W: fb.W, garage };
     // trim: white on most; dark on some light houses, contrasting colors on historic ones
     const tr = id(9);
     const light = luma(sidingHex) > 0.7;
@@ -1530,7 +1534,7 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     return mesh;
   };
   if (rails.length) {
-    railMaterial ||= createRailMaterial();
+    railMaterial ||= collapsible(createRailMaterial());
     const count = rails.length / 8, geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
     const lens = new Float32Array(count);
     instanced(geo, railMaterial, count, 'PorchRailings', 220, (i) => {
@@ -1549,7 +1553,7 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     geo.setAttribute('railLen', new THREE.InstancedBufferAttribute(lens, 1));
   }
   if (steps.length) {
-    stepMaterial ||= new THREE.MeshStandardNodeMaterial({ roughness: 0.9 });
+    stepMaterial ||= collapsible(new THREE.MeshStandardNodeMaterial({ roughness: 0.9 }));
     const count = steps.length / 10, geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const mesh = instanced(geo, stepMaterial, count, 'PorchSteps', 280, () => {});
     for (let i = 0; i < count; i++) {
@@ -1577,7 +1581,7 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
   }
   if (lamps.length) {
     if (!lampMaterial) {
-      lampMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xf1e6c8, roughness: 0.4 });
+      lampMaterial = collapsible(new THREE.MeshStandardNodeMaterial({ color: 0xf1e6c8, roughness: 0.4 }));
       lampMaterial.emissiveNode = color(0xffc477).mul(smoothstep(0.35, 1.3, cityUniforms.uInteriorGlow).mul(3.0).add(0.02));
     }
     const count = lamps.length / 4, geo = new THREE.BoxGeometry(0.16, 0.26, 0.14);
@@ -1613,7 +1617,7 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
   }
 
   if (plates.length) {
-    plateMaterial ||= createPlateMaterial();
+    plateMaterial ||= collapsible(createPlateMaterial());
     const count = plates.length / 6;
     const geo = new THREE.PlaneGeometry(1, 1);
     const info = new Float32Array(count * 2);

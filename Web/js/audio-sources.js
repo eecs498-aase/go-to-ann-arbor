@@ -1,4 +1,5 @@
 import { signalPhase, walkSignal } from './city-config.js';
+import { BOOBER_MAP_START } from './boober-location.js';
 import { groundHeight } from './terrain.js';
 
 // Lamp: how high something is above the ground under it (terrain.js)
@@ -15,6 +16,7 @@ const ELECTRIC = new Set(['evsedan', 'evhatch', 'evsuv', 'evpickup', 'wedgetruck
 const BIG = new Set(['suv', 'wagon', 'pickup', 'van']);
 // and the fast cars their own engines (audio-synthesis.js): a lopey cross-plane V8, a high-revving exotic, a turbo four
 const FAST = { muscle: 'v8', gt: 'v8', supercar: 'exotic', sports: 'exotic', coupe: 'turbo4',
+  aventador: 'exotic', gt3rs: 'exotic', r8spyder: 'exotic',
   // (and the trail buggy its rorty turbo four behind the seats, special-vehicles.js)
   buggy: 'turbo4' };
 const carVoice = (kind, engine) => ELECTRIC.has(kind) ? 'electric' : FAST[kind] || engine;
@@ -105,6 +107,19 @@ class CityAudioSources {
     this.controllers = controllerManager;
     this.players = Object.values(controllerManager.entities);
     this.cars = trafficSystem.cars;
+    this.boobers = this.cars.filter((car) => car.boober)
+      .sort((a, b) => (a.booberIndex ?? 0) - (b.booberIndex ?? 0));
+    this.booberSources = new Map(this.boobers.map((boober) => [boober, {
+      id: boober,
+      booberIndex: boober.booberIndex ?? 0,
+      x: BOOBER_MAP_START.x,
+      y: groundHeight(BOOBER_MAP_START.x, BOOBER_MAP_START.z),
+      z: BOOBER_MAP_START.z,
+      heading: 0,
+      seed: 1947 + (boober.booberIndex ?? 0) * 313.7,
+      gain: 1,
+      range: 360
+    }]));
     // Lamp: the police helicopter over the player while they're wanted (police-heli.js)
     this.policeHeli = trafficSystem.policeHeli;
     this.buses = trafficSystem.buses;
@@ -117,7 +132,7 @@ class CityAudioSources {
     this.signals = new NearestSources(2);
     this.snapshot = {
       motors: this.motors.items, sirens: this.sirens.items,
-      people: this.people.items, signals: this.signals.items, traffic: 0, motion: 0
+      people: this.people.items, signals: this.signals.items, boobers: [], traffic: 0, motion: 0
     };
   }
 
@@ -273,6 +288,16 @@ class CityAudioSources {
       item.z = site.z;
       item.walk = walkSignal(elapsed, site.isAvenue);
       item.seed = seedAt(10000 + i);
+    }
+    this.snapshot.boobers.length = 0;
+    for (const boober of this.boobers) {
+      if (!boober.edge || !Number.isFinite(boober.x) || !Number.isFinite(boober.z)) continue;
+      const source = this.booberSources.get(boober);
+      source.x = boober.x;
+      source.y = groundHeight(boober.x, boober.z);
+      source.z = boober.z;
+      source.heading = boober.yaw + (boober.yawOffset || 0);
+      this.snapshot.boobers.push(source);
     }
     return this.snapshot;
   }

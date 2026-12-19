@@ -48,9 +48,11 @@
   <link rel="modulepreload" href="./js/road-network.js" />
   <link rel="modulepreload" href="./js/road-paint.js" />
   <link rel="modulepreload" href="./js/traffic.js" />
+  <link rel="modulepreload" href="./js/boober-fleet.js" />
   <link rel="modulepreload" href="./js/pedestrian-system.js" />
   <link rel="modulepreload" href="./js/pedestrian-routes.js" />
   <link rel="modulepreload" href="./js/controllers.js" />
+  <link rel="modulepreload" href="./js/firetruck-water.js" />
   <link rel="modulepreload" href="./js/touch-controls.js" />
   <link rel="modulepreload" href="./js/gamepad-controls.js" />
   <link rel="modulepreload" href="./js/cameras.js" />
@@ -61,6 +63,8 @@
   <link rel="modulepreload" href="./js/audio-events.js" />
   <link rel="modulepreload" href="./js/audio-sources.js" />
   <link rel="modulepreload" href="./js/audio-acoustics.js" />
+  <link rel="modulepreload" href="./js/boober-ride-state.js" />
+  <link rel="modulepreload" href="./js/boober-trip-lifecycle.js" />
   <link rel="modulepreload" href="./js/audio-system.js" />
   <link rel="modulepreload" href="./js/main.js" />
   <script>
@@ -81,14 +85,16 @@
     })();
   </script>
   <script type="module" src="./js/main.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=20261031-titlebar" />
+  <link rel="stylesheet" href="./css/style.css?v=20261219" />
 </head>
 <body>
   <!-- Icon sprite (24 × 24 stroke icons, drawn in currentColor) -->
   <svg class="icon-sprite" width="0" height="0" aria-hidden="true" focusable="false">
     <defs>
+      <symbol id="i-paw" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><ellipse cx="4" cy="10" rx="2" ry="3"/><ellipse cx="9" cy="6" rx="2" ry="3"/><ellipse cx="15" cy="6" rx="2" ry="3"/><ellipse cx="20" cy="10" rx="2" ry="3"/><path d="M5 18Q5 15 10 11Q12 9 14 11Q19 15 19 18C19 24 14 20 12 20S5 24 5 18"/></g></symbol>
       <symbol id="i-jump" viewBox="0 0 24 24"><circle cx="12" cy="4.2" r="2"/><path d="M12 7.6v6M12 9.4 8 7.4M12 9.4l4-2M12 13.6l-3.2 3M12 13.6l3.2 3M5.5 21h13"/></symbol>
       <symbol id="i-handbrake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.4"/><path d="M10 15.3V8.7h2.4a2 2 0 0 1 0 4H10"/><path d="M4.4 6.2a9.6 9.6 0 0 0 0 11.6M19.6 6.2a9.6 9.6 0 0 1 0 11.6"/></symbol>
+      <symbol id="i-water" viewBox="0 0 24 24"><path d="M4 13h8l3-3v6l-3-3H4zM16 9.5c2.8 1.6 2.8 3.4 0 5M19 7c5 2.9 5 7.1 0 10"/><path d="M3 17.5c1.5-1 3-1 4.5 0s3 1 4.5 0"/></symbol>
       <symbol id="i-ascend" viewBox="0 0 24 24"><path d="M6 12.5 12 6.5l6 6M6 18.5l6-6 6 6"/></symbol>
       <symbol id="i-descend" viewBox="0 0 24 24"><path d="M6 5.5l6 6 6-6M6 11.5l6 6 6-6"/></symbol>
       <symbol id="i-get-in" viewBox="0 0 24 24"><path d="M14 3.5h4.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M3.5 12h11M10.5 8l4 4-4 4"/></symbol>
@@ -96,15 +102,29 @@
       <symbol id="i-jump-out" viewBox="0 0 24 24"><path d="M3.5 9.5h8a2 2 0 0 1 2 2v5.5"/><path d="M4.5 13.5h3.5"/><circle cx="18.2" cy="4.5" r="1.8"/><path d="M17.6 7.6l-1.2 4.6M16.4 12.2l-2.6 2.6M16.4 12.2l2.8 2M17.4 9.2l2.8-1M17.4 9.2l-2.6-1.6M3 20.5c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0"/></symbol>
       <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13" cy="4.4" r="2"/><path d="M12.3 8.2 10.8 13.8M10.8 13.8 9.2 17.2 7.2 20.5M10.8 13.8l2.4 3 1.6 3.8M12.3 8.6 9.6 10.2l-.8 2.6M12.3 8.6l2.1 2.4 2.4.8"/></symbol>
       <symbol id="i-car" viewBox="0 0 24 24"><path d="m5.2 10.5 1.4-4.1A2.2 2.2 0 0 1 8.7 4.8h6.6a2.2 2.2 0 0 1 2.1 1.6l1.4 4.1"/><rect x="3" y="10.5" width="18" height="6.5" rx="2"/><path d="M6 17v2.6M18 17v2.6M6.6 13.8h1.6M15.8 13.8h1.6"/></symbol>
+      <symbol id="i-firetruck" viewBox="0 0 24 24"><path d="M3 10h11.5v8H3zM14.5 12h3.4l2.1 2.5V18h-5.5z"/><path d="M6 10V7h5v3M8.5 7V4.5M11 4.5h3M15 18v1.5M5 18v1.5"/><circle cx="7" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/><path d="M4.5 13h3M10 13h2"/></symbol>
       <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.6"/><circle cx="18.5" cy="16.5" r="3.6"/><path d="M5.5 16.5 9.3 9.6h6.3M11.6 16.5 9.3 9.6M11.6 16.5l4-6.9M5.5 16.5h6.1M15.6 9.6l2.9 6.9M15.6 9.6 14.8 7h2.4M8 8.4h2.8"/></symbol>
+      <symbol id="i-scooter" viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="2.6"/><circle cx="18.5" cy="17.5" r="2.6"/><path d="M8.1 17.5h7.8M15.9 17.5 13.4 4.5h-2.6M13.4 4.5h2.4"/></symbol>
+      <symbol id="i-captions" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M10 10a2.5 2.5 0 1 0 0 4m7-4a2.5 2.5 0 1 0 0 4"/></symbol>
+      <symbol id="i-wardrobe" viewBox="0 0 24 24"><path d="M9 4 6 5 2 9l3 4 3-2v9h8v-9l3 2 3-4-4-4-3-1a3 3 0 0 1-6 0Z"/></symbol>
+      <symbol id="i-eagle" viewBox="0 0 24 24"><path d="M12 11 8 7 2 5l2 6 5 4 1 3-2 2h8l-2-2 1-3 5-4 2-6-6 2-4 4Zm0 0V8l2-1"/></symbol>
       <symbol id="i-heli" viewBox="0 0 24 24"><path d="M3.5 4h15M11 4v3.2"/><path d="M6 12.2a5 5 0 0 1 5-5h1.6a4.4 4.4 0 0 1 4.4 4.4V15H8.8A2.8 2.8 0 0 1 6 12.2z"/><path d="M17 11h4.2M21.2 8.8v4.4M7 19h10.5M9.5 15v4M15 15v4"/></symbol>
+      <symbol id="i-activities" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15.6 8.4l-2.1 5.1-5.1 2.1 2.1-5.1z"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.2"/><path d="M10.5 18.2h3"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></symbol>
+      <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8.5h14l-1.2 11.5H6.2z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V3.5M5 4h13.5l-2.6 4.2 2.6 4.3H5"/><path d="M9.5 4v8.5M14 4v8.5M5 8.2h13"/></symbol>
       <symbol id="i-kayak" viewBox="0 0 24 24"><path d="M2.5 15.5c3 1.6 6.2 2.2 9.5 2.2s6.5-.6 9.5-2.2c-3-1.4-6.2-2-9.5-2s-6.5.6-9.5 2z"/><path d="M5 5.5 19 20M4 4.5l2.2.4.4 2.2M20 21l-2.2-.4-.4-2.2"/></symbol>
+      <symbol id="i-squirrel" viewBox="0 0 24 24"><path d="M13 20H7.4a2.9 2.9 0 0 1-.3-5.8 3.4 3.4 0 0 1 3.2-4.9l.8-2.1.9 2.3a3.5 3.5 0 0 1 1.8 3.4c-.1 2.3-1.6 3.6-1.6 5.2"/><path d="M13 20c4.6 0 7.4-2.9 7.4-7 0-3.4-2.4-5.9-4.9-5.4-2.1.4-2.4 3-.6 4"/><path d="M9.6 10.8h.01"/></symbol>
       <symbol id="i-golden" viewBox="0 0 24 24"><path d="M3 17.5h18M7 17.5a5 5 0 0 1 10 0M12 5v3M5.6 9.6l2 1.6M18.4 9.6l-2 1.6M7.5 21h9"/></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5 7 7M17 17l1.5 1.5M5.5 18.5 7 17M17 7l1.5-1.5"/></symbol>
+      <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 4c-8 0-14 2.8-14 9a5 5 0 0 0 5 5c6.2 0 9-6 9-14ZM4 20l10-10"/></symbol>
       <symbol id="i-twilight" viewBox="0 0 24 24"><path d="M3 15.5h18M7.5 19h9M8 15.5a4 4 0 0 1 8 0M17.5 4v3.2M15.9 5.6h3.2M7 7.4v1.8M6.1 8.3h1.8"/></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21.2s-6.6-5.7-6.6-11.2a6.6 6.6 0 0 1 13.2 0c0 5.5-6.6 11.2-6.6 11.2z"/><circle cx="12" cy="10" r="2.4"/></symbol>
+      <symbol id="i-tour" viewBox="0 0 24 24"><path d="M6 21V3.5"/><path d="M6 4.5h11.5l-2.6 4 2.6 4H6"/></symbol>
       <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4.5 3.5 6.6v13l5.5-2.1 6 2.1 5.5-2.1v-13L15 6.6 9 4.5zM9 4.5v13M15 6.6v13"/></symbol>
+      <symbol id="i-notebook" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M3 8h4M3 12h4M3 16h4M11 8h4M11 12h4"/></symbol>
       <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
       <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3.5 3.5l17 17M10.6 5.6c.5-.1.9-.1 1.4-.1 6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.4 3.2M6.6 6.6A15.6 15.6 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.6 0 3.1-.4 4.4-1.1M9.9 9.9a2.8 2.8 0 0 0 4.2 4.2"/></symbol>
       <symbol id="i-sound" viewBox="0 0 24 24"><path d="m11 4-5 4H3v8h3l5 4V4ZM15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></symbol>
@@ -122,11 +142,14 @@
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m20 20-4.6-4.6"/></symbol>
       <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M3.5 16.5a8.5 8.5 0 1 1 17 0"/><path d="M12 16.5l4.2-5.2"/><circle cx="12" cy="16.5" r="1.4"/><path d="M6.4 11.2l1 .8M12 7.5v1.3M17.6 11.2l-1 .8"/></symbol>
       <symbol id="i-horn" viewBox="0 0 24 24"><circle cx="9.5" cy="12" r="6.5"/><circle cx="9.5" cy="12" r="1.8"/><path d="M3 12h4.7M11.3 12H16M9.5 13.8v4.7"/><path d="M18.6 8.6a5 5 0 0 1 0 6.8M21 6.4a8.2 8.2 0 0 1 0 11.2"/></symbol>
+      <symbol id="i-acorn" viewBox="0 0 24 24"><path d="M5 10.5c0-3 3.1-5 7-5s7 2 7 5z"/><path d="M12 5.5V3"/><path d="M6.5 10.5c0 5.5 2.6 9.5 5.5 10 2.9-.5 5.5-4.5 5.5-10"/></symbol>
+      <symbol id="i-shovel" viewBox="0 0 24 24"><path d="M15.5 3.5l5 5M18 6l-6.6 6.6"/><path d="M11.4 12.6l-1.8-1.8-5.1 5.1a2.6 2.6 0 0 0 0 3.6 2.6 2.6 0 0 0 3.6 0l5.1-5.1z"/><path d="M3 21.5h7"/></symbol>
       <symbol id="i-tow" viewBox="0 0 24 24"><path d="M2.5 8h11v7h-11zM13.5 13.5h8M21.5 11.5v4"/><circle cx="8" cy="17" r="2.2"/></symbol>
       <symbol id="i-siren" viewBox="0 0 24 24"><path d="M7 17v-5a5 5 0 0 1 10 0v5"/><path d="M5 17h14v3H5z"/><path d="M12 2.5v2.2M4.2 5.7l1.6 1.6M19.8 5.7l-1.6 1.6M2.5 12h1.8M19.7 12h1.8"/></symbol>
       <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></symbol>
       <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="4.4" fill="currentColor" stroke="none"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11m-4-4 4 4 4-4M4.5 16v3.5h15V16"/></symbol>
     </defs>
   </svg>
 
@@ -142,38 +165,217 @@
 
   <!-- 3D WebGPU Viewport Container -->
   <main id="canvas-container" aria-label="3D Interactive Go To Ann Arbor Viewport"></main>
+  <div id="mouse-look-hint" class="hud" hidden>Click the scene to aim · <kbd>Esc</kbd> to release</div>
+  <div id="shrine-trial-tint" aria-hidden="true"></div>
+  <div id="combat-damage" aria-hidden="true"></div>
+
+  <section id="combat-hud" class="hud combat-hud" aria-label="Combat health" hidden>
+    <div id="combat-trial" role="status" hidden></div>
+    <div id="combat-stick" hidden>
+      <kbd>Left click</kbd> <span id="combat-weapon"></span><br />
+      <span id="combat-weapon-hint"></span><br />
+      <span id="combat-weapon-choice"><kbd>U</kbd> Switch weapon</span> · Walk over potions to collect
+    </div>
+    <label class="combat-meter"><span>You <span id="combat-regen" hidden>2× regen</span></span><progress id="combat-health" max="100" value="100"></progress></label>
+    <label id="combat-charge" class="combat-meter" hidden><span>Charge</span><progress max="100" value="0"></progress></label>
+    <div id="combat-pending" role="status" hidden>Opponent getting out…</div>
+  </section>
+  <div id="diag-shrine-prompt" class="hud" hidden>
+    <div id="shrine-trial-start"><kbd>U</kbd> <span>Start Diag Shrine Trial</span></div>
+    <button type="button" id="shrine-restart-open"><kbd>O</kbd> Restart trial</button>
+  </div>
+  <section id="shrine-restart-dialog" class="shrine-restart-dialog" role="alertdialog" aria-modal="true" aria-labelledby="shrine-restart-title" aria-describedby="shrine-restart-description" hidden>
+    <div class="shrine-restart-panel">
+      <h2 id="shrine-restart-title">Restart the shrine trial?</h2>
+      <p id="shrine-restart-description">This clears your saved checkpoint, cleared waves, and map completion badge. A fresh run starts at Wave 1.</p>
+      <div class="shrine-restart-actions">
+        <button type="button" id="shrine-restart-cancel">Cancel</button>
+        <button type="button" id="shrine-restart-confirm">Restart at Wave 1</button>
+      </div>
+    </div>
+  </section>
+  <section id="shrine-tutorial" class="shrine-tutorial" aria-labelledby="shrine-tutorial-title" hidden>
+    <p class="shrine-tutorial-summary">The city is paused while you practice with the bat and sword.</p>
+    <div role="status" aria-atomic="true">
+      <h2 id="shrine-tutorial-title"></h2>
+      <p class="shrine-tutorial-instruction"></p>
+    </div>
+    <div class="shrine-tutorial-footer">
+      <progress aria-label="Shrine tutorial progress"></progress>
+      <span class="shrine-tutorial-count"></span>
+      <button type="button">Leave practice</button>
+    </div>
+  </section>
+  <div id="combat-rating" role="status" aria-atomic="true"></div>
+  <div id="combat-combo" role="status" aria-atomic="true"></div>
+  <div id="combat-knockout" role="status" hidden><span>Ur trash</span></div>
 
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
     <div id="hud-location" class="location" aria-live="off"></div>
+    <!-- Echo the Carillon (carillon-challenge.js): shown on foot within 30 m of Burton Tower -->
+    <button id="btn-carillon" class="panel tool-btn" type="button" aria-haspopup="dialog" hidden>Play the bells</button>
+    <section id="game-day-hud" class="panel game-day-hud" aria-label="Michigan Game Day tailgate quest">
+      <div class="game-day-heading"><strong>Michigan Game Day</strong><span id="game-day-count" aria-live="polite">0/3</span></div>
+      <div id="game-day-phase" class="game-day-phase">Checking Ann Arbor time…</div>
+      <div id="game-day-scoreboard" class="game-day-scoreboard" aria-live="polite" hidden><strong id="game-day-score-status">LIVE</strong><span id="game-day-score">MICHIGAN 0 · OHIO STATE 0</span></div>
+      <div id="game-day-play" class="game-day-play" hidden></div>
+      <ol class="game-day-stops">
+        <li data-game-day-stop="pioneer"><span class="game-day-check">1</span>Pioneer High School</li>
+        <li data-game-day-stop="golf"><span class="game-day-check">2</span>U-M Golf Course</li>
+        <li data-game-day-stop="burns"><span class="game-day-check">3</span>Burns Park</li>
+      </ol>
+      <p id="game-day-next" class="game-day-next"></p>
+      <div id="game-day-activity" class="game-day-activity" hidden>
+        <strong id="game-day-activity-title"></strong>
+        <p id="game-day-activity-help"></p>
+        <div class="game-day-activity-meter" aria-hidden="true"><span id="game-day-activity-meter-fill"></span></div>
+        <p id="game-day-activity-status" aria-live="polite"></p>
+      </div>
+      <label class="game-day-preview">Game Day Preview
+        <select id="game-day-preview" aria-label="Game Day Preview phase">
+          <option value="auto">Auto · Ann Arbor time</option>
+          <option value="all">ALL · 24/7 testing</option>
+          <option value="pregame">Pregame</option>
+          <option value="live">Live game</option>
+          <option value="final">Final</option>
+        </select>
+      </label>
+      <button id="game-day-reset" class="game-day-reset" type="button" aria-expanded="false" aria-controls="game-day-reset-confirm" hidden>Reset Quest</button>
+      <div id="game-day-reset-confirm" class="game-day-confirm" role="group" aria-label="Confirm Reset Quest" hidden>
+        <p>Clear Game Day visits and car unlock?</p>
+        <button id="game-day-reset-yes" type="button">Clear visits &amp; unlock</button>
+        <button id="game-day-reset-cancel" type="button">Cancel</button>
+      </div>
+    </section>
+    <section id="food-delivery" class="delivery-card" aria-label="Delivery phone">
+      <div class="delivery-phone-speaker" aria-hidden="true"></div>
+      <div class="delivery-heading"><strong>A2 Eats</strong><span data-delivery="carried" hidden></span></div>
+      <div class="delivery-screen">
+        <div class="delivery-phone-summary"><span data-delivery="round"></span><span data-delivery="rating"></span></div>
+        <div class="delivery-phone-details" data-delivery="details" hidden>
+          <div class="delivery-progress"><span data-delivery="progress"></span><span data-delivery="arrivals"></span></div>
+          <div class="delivery-current-stop">
+            <div class="delivery-stage" data-delivery="stage"></div>
+            <div class="delivery-stop" data-delivery="stop"></div>
+            <div class="delivery-distance" data-delivery="distance"></div>
+          </div>
+          <div class="delivery-orders" data-delivery="orders" role="group" aria-label="Accept, decline, or route to an order"></div>
+          <div class="delivery-total" data-delivery="total"></div>
+        </div>
+        <div class="delivery-actions">
+          <button class="tool-btn" data-delivery="action" type="button">Start shift</button>
+          <button class="tool-btn" data-delivery="end" type="button" hidden>End shift</button>
+        </div>
+      </div>
+    </section>
+    <section id="darts-panel" class="panel" aria-labelledby="darts-title" hidden>
+      <h2 id="darts-title">Parachute Darts</h2>
+      <p id="darts-status" role="status"></p>
+      <p id="darts-best" hidden></p>
+      <button id="darts-retry" class="tool-btn" type="button" hidden>Retry</button>
+      <button id="darts-exit" class="tool-btn" type="button">Return to exploration</button>
+    </section>
+    <div id="hud-landmark-walk" class="panel" role="status" hidden></div>
+    <div id="clue-actions" hidden>
+      <button id="check-clue" class="panel tool-btn" type="button">Check clue</button>
+      <button id="hint-clue" class="panel tool-btn" type="button">Hint</button>
+    </div>
+    <section id="postcard-panel" class="panel" hidden aria-labelledby="postcard-title">
+      <header><h2 id="postcard-title">Graffiti Alley postcard</h2><button id="close-postcard" type="button" aria-label="Close postcard challenge">×</button></header>
+      <div class="postcard-photos">
+        <figure><img src="img/graffiti-alley-postcard.jpg" alt="Painted trash can on the left and dark doorway at the back of Graffiti Alley"><figcaption>Reference</figcaption></figure>
+        <figure id="postcard-attempt" hidden><img id="postcard-photo" alt="Your photograph of the city"><figcaption id="postcard-caption">Your shot</figcaption></figure>
+      </div>
+      <p id="postcard-feedback" role="status"></p>
+      <div class="postcard-actions">
+        <button id="postcard-visit" class="tool-btn" type="button">Visit alley</button>
+        <button id="postcard-shutter" class="tool-btn" type="button">Take photo</button>
+      </div>
+    </section>
+    <!-- the quest being followed (quest-missions.js): its name, its type in its colour, what to do now -->
+    <div id="hud-quest" class="panel quest-card" aria-live="polite" hidden></div>
+    <!-- the quest's messages, a short log typed in under the card (quest-missions.js say) -->
+    <div id="hud-quest-log" class="quest-log" aria-live="polite"></div>
+    <!-- the campus tour: the next stop and how far it is (walking-tour.js) -->
+    <div id="hud-tour-line" class="tour-line" aria-live="off" hidden></div>
+    <div class="quest-announcement" aria-live="polite" aria-atomic="true">
+      <section id="block-m-quest" class="panel quest-ticket" aria-labelledby="block-m-title" hidden>
+        <div class="quest-ticket-header">
+          <h2 id="block-m-title">The Curse of the Block M</h2>
+          <span class="quest-progress" data-quest-progress></span>
+        </div>
+        <p class="quest-intro" data-quest-intro>Your exam ticket goes blank. Three lines appear in bronze ink. Follow them to get your luck back.</p>
+        <p class="quest-clue" data-quest-clue></p>
+        <p class="quest-words" data-quest-words hidden>
+          <span hidden>Knowledge</span>
+          <span hidden>Wisdom</span>
+          <span hidden>Courage</span>
+        </p>
+      </section>
+    </div>
   </header>
 
-  <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->
+  <!-- Top-Centre: the racetrack's lap clock (racetrack.js) -->
+  <div class="hud hud-top-center">
+    <div id="hud-lap" class="panel hud-lap" hidden aria-live="off">
+      <div class="lap-now"><span class="lap-label">Lap <b id="lap-n">–</b></span><span id="lap-time">To the line</span></div>
+      <div class="lap-row"><span>Last</span><span id="lap-last">–:––.–––</span></div>
+      <div class="lap-row"><span>Best</span><span id="lap-best">–:––.–––</span></div>
+      <div id="lap-delta" class="lap-delta"></div>
+    </div>
+  </div>
+
+  <div id="feature-guide" class="panel" role="dialog" aria-labelledby="guide-title" aria-describedby="guide-description" hidden>
+    <div aria-live="polite" aria-atomic="true">
+      <span id="guide-step"></span>
+      <h2 id="guide-title"></h2>
+      <p id="guide-description"></p>
+    </div>
+    <div class="guide-actions">
+      <button id="guide-skip" class="tool-btn" type="button">Skip tour</button>
+      <button id="guide-next" class="tool-btn" type="button">Next</button>
+    </div>
+  </div>
+
+  <!-- Top-Right Toolbar: Time of Day, Season, Teleport, Map & Clean View -->
   <div class="hud hud-top-right">
+    <div class="toolbar-stack">
     <div id="hud-toolbar" class="panel toolbar">
       <div class="time-switch" role="group" aria-label="Atmosphere &amp; time of day">
         <button id="time-now" class="time-btn active" data-time="now" type="button" title="Now in Ann Arbor">
           <svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg><span class="seg-label">Now</span>
         </button>
-        <button id="time-golden" class="time-btn" data-time="golden" type="button" title="Golden Hour">
-          <svg class="icon" aria-hidden="true"><use href="#i-golden"/></svg><span class="seg-label">Golden Hour</span>
-        </button>
-        <button id="time-midday" class="time-btn" data-time="midday" type="button" title="Sunny Midday">
-          <svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg><span class="seg-label">Midday</span>
-        </button>
-        <button id="time-twilight" class="time-btn" data-time="twilight" type="button" title="Blue Hour">
-          <svg class="icon" aria-hidden="true"><use href="#i-twilight"/></svg><span class="seg-label">Blue Hour</span>
-        </button>
-        <button id="time-midnight" class="time-btn" data-time="midnight" type="button" title="Night 23:00">
-          <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg><span class="seg-label">Night</span>
-        </button>
       </div>
       <span class="toolbar-divider" aria-hidden="true"></span>
-      <button id="btn-teleport" class="tool-btn" type="button" popovertarget="teleport-popover" title="Teleport the active player">
-        <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span class="tool-label">Teleport</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      <button id="btn-season" class="tool-btn icon-only" type="button" popovertarget="season-popover" title="Sky: the time of day and the season" aria-label="Sky">
+        <svg class="icon" aria-hidden="true"><use href="#i-golden"/></svg>
       </button>
-      <button id="btn-open-map" class="tool-btn" type="button" title="Full Ann Arbor street map [M]">
-        <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
+      <button id="btn-activities" class="tool-btn" type="button" popovertarget="activities-popover" title="Activities: tours, hunts, races and games">
+        <svg class="icon" aria-hidden="true"><use href="#i-activities"/></svg><span class="tool-label">Activities</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      </button>
+      <button id="btn-quests" class="tool-btn" type="button" title="Quests and missions [J]" aria-keyshortcuts="J">
+        <svg class="icon" aria-hidden="true"><use href="#i-notebook"/></svg><span class="tool-label">Quests</span><kbd data-key="KeyJ">J</kbd>
+      </button>
+      <button id="btn-diag-inventory" class="tool-btn" type="button" title="Inventory [I]" aria-keyshortcuts="I">
+        <svg class="icon" aria-hidden="true"><use href="#i-bag"/></svg><span class="tool-label">Inventory</span><kbd data-key="KeyI">I</kbd>
+      </button>
+      <span class="toolbar-divider" aria-hidden="true"></span>
+      <!-- (student-features: you, your phone, your car and where to go, as icons, so the toolbar stays one row) -->
+      <button id="btn-character" class="tool-btn icon-only" type="button" popovertarget="wardrobe-popover" title="Character: who you play, your look and your clothes [U]" aria-label="Character">
+        <svg class="icon" aria-hidden="true"><use href="#i-wardrobe"/></svg>
+      </button>
+      <button type="button" id="delivery-toggle" class="tool-btn icon-only" aria-controls="food-delivery" aria-expanded="false" title="A2 Eats: delivery orders on your phone [P]" aria-label="A2 Eats phone">
+        <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>
+      </button>
+      <button id="btn-garage" class="tool-btn icon-only" type="button" popovertarget="garage-popover" title="Garage: pick a car" aria-label="Garage">
+        <svg class="icon" aria-hidden="true"><use href="#i-car"/></svg>
+      </button>
+      <button id="btn-teleport" class="tool-btn icon-only" type="button" popovertarget="teleport-popover" title="Teleport somewhere in town" aria-label="Teleport">
+        <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>
+      </button>
+      <button id="btn-open-map" class="tool-btn icon-only" type="button" title="Full Ann Arbor street map [M]" aria-label="Map">
+        <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
@@ -182,19 +384,140 @@
       <button id="btn-sound" class="tool-btn icon-only" type="button" title="Mute sound [N]" aria-label="Mute sound" aria-pressed="true">
         <svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg>
       </button>
-      <button id="btn-quality" class="tool-btn icon-only" type="button" popovertarget="quality-popover" title="Quality" aria-label="Quality" hidden>
-        <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg>
-      </button>
-      <button id="btn-reset" class="tool-btn icon-only" type="button" popovertarget="reset-popover" title="Reset game" aria-label="Reset game">
-        <svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>
+      <button id="btn-more-settings" class="tool-btn icon-only" type="button" popovertarget="settings-popover" title="More: captions, quality, reset" aria-label="More settings">
+        <svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>
       </button>
       <button id="btn-toggle-hud" class="tool-btn icon-only" type="button" title="Clean view: hide the HUD [H]" aria-label="Hide HUD" aria-pressed="false">
         <svg class="icon icon-hide" aria-hidden="true"><use href="#i-eye"/></svg><svg class="icon icon-show" aria-hidden="true"><use href="#i-eye-off"/></svg>
       </button>
     </div>
+    </div>
   </div>
 
+  <section id="mural-quest" class="popover mural-quest" popover data-side="below" data-anchor="hud-toolbar" aria-labelledby="mural-quest-title">
+    <div class="mural-quest-header">
+      <h2 id="mural-quest-title">Mural Detective</h2>
+      <button class="tool-btn icon-only" type="button" popovertarget="mural-quest" popovertargetaction="hide" aria-label="Close notebook">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <p id="mural-quest-progress" class="mural-quest-progress" role="status"></p>
+    <p id="mural-quest-clue" tabindex="-1"></p>
+    <details id="mural-quest-hints" class="mural-quest-hints" hidden>
+      <summary>Closer hint</summary>
+      <p id="mural-quest-hint"></p>
+      <button id="mural-quest-map" class="tool-btn" type="button">
+        <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg>Show on map
+      </button>
+    </details>
+    <p id="mural-quest-status" role="status"></p>
+    <div id="mural-quest-answers" class="mural-quest-answers" role="group" aria-label="Answer choices" hidden></div>
+    <section id="mural-quest-postcard" class="mural-quest-postcard" aria-labelledby="mural-quest-postcard-title" tabindex="-1" hidden>
+      <h3 id="mural-quest-postcard-title">Postcard from Ann Arbor</h3>
+      <ol id="mural-quest-stamps" class="mural-quest-stamps" role="list"></ol>
+    </section>
+    <div id="mural-quest-actions" class="mural-quest-actions" hidden>
+      <button id="mural-quest-download" class="tool-btn" type="button">
+        <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download PNG
+      </button>
+      <button id="mural-quest-replay" class="tool-btn" type="button">
+        <svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>Replay route
+      </button>
+    </div>
+    <p id="mural-quest-download-status" role="status" hidden></p>
+  </section>
+
+  <!-- Garage: the car to drive, swapped in where the player is (main.js pickCar) -->
+  <div id="garage-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Pick a car">
+    <div class="pop-title">Garage</div>
+    <button class="pop-item tp-btn" data-garage="aventador" type="button"><span class="pop-name">Lamborghini Aventador</span><span class="pop-sub">V12 · 217 mph</span></button>
+    <button class="pop-item tp-btn" data-garage="gt3rs" type="button"><span class="pop-name">Porsche 911 GT3 RS</span><span class="pop-sub">Flat-six · big wing</span></button>
+    <button class="pop-item tp-btn" data-garage="r8spyder" type="button"><span class="pop-name">Audi R8 Spyder</span><span class="pop-sub">V10 · roof off</span></button>
+    <button class="pop-item tp-btn" data-garage="own" type="button"><span class="pop-name">Your Go Blue car</span><span class="pop-sub">The maize sports car you start in</span></button>
+  </div>
+
+  <!-- Character (student-features): who you play (characters.js, comma cycles them), your look (character-editor.js)
+       and your clothes (the wardrobe, michigan-gear.js), in one menu on U -->
+  <div id="wardrobe-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Character">
+    <div class="pop-title">Play as</div>
+    <div role="group" aria-label="Characters">
+      <button class="pop-item tp-btn" data-character="human" type="button" aria-pressed="false"><span class="pop-name">Human</span><span class="pop-sub">No powers</span></button>
+      <button class="pop-item tp-btn" data-character="angel" type="button" aria-pressed="false"><span class="pop-name">Angel</span><span class="pop-sub">Flies: hold Space to rise</span></button>
+      <button class="pop-item tp-btn" data-character="devil" type="button" aria-pressed="false"><span class="pop-name">Devil</span><span class="pop-sub">Breathes fire (Z), runs fast</span></button>
+      <button class="pop-item tp-btn" data-character="frog" type="button" aria-pressed="false"><span class="pop-name">Frog</span><span class="pop-sub">Tongue onto a roof (Z)</span></button>
+    </div>
+    <button id="btn-edit-look" class="pop-item" type="button" aria-haspopup="dialog"><span class="pop-name">Edit face, hair and build…</span></button>
+    <div class="pop-title">Outfit</div>
+    <div role="group" aria-label="Outfits">
+      <button class="pop-item active" data-outfit="everyday" type="button" aria-pressed="true"><span class="pop-name">Everyday clothes</span></button>
+      <button class="pop-item" data-outfit="blockM" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-blue" aria-hidden="true">M</span><span class="pop-name">Block M shirt</span></button>
+      <button class="pop-item" data-outfit="sweatshirt" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-maize" aria-hidden="true">M</span><span class="pop-name">Maize sweatshirt</span></button>
+      <button class="pop-item" data-outfit="jersey" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-blue" aria-hidden="true">1</span><span class="pop-name">Michigan football jersey</span></button>
+    </div>
+    <div class="pop-title">Hats</div>
+    <div role="group" aria-label="Hats">
+      <button class="pop-item active" data-hat="none" type="button" aria-pressed="true"><span class="pop-name">No hat</span></button>
+      <button class="pop-item" data-hat="cap" type="button" aria-pressed="false"><span class="pop-name">Block M cap</span></button>
+      <button class="pop-item" data-hat="beanie" type="button" aria-pressed="false"><span class="pop-name">Maize and blue beanie</span></button>
+    </div>
+    <!-- A pet that follows you on foot and rides along in a car (pet-picker.js, pet-companion.js: student-features) -->
+    <div class="pop-title">Pet</div>
+    <div id="pets-popover" role="group" aria-label="Pet">
+      <div class="pet-status" data-pet-status role="status">No pet equipped</div>
+      <button class="pop-item" data-pet="dog" type="button" aria-pressed="false"><span class="pop-name">Dog</span><span class="pop-sub" aria-hidden="true" hidden>With you</span></button>
+      <button class="pop-item" data-pet="cat" type="button" aria-pressed="false"><span class="pop-name">Cat</span><span class="pop-sub" aria-hidden="true" hidden>With you</span></button>
+      <button class="pop-item" data-pet="ferret" type="button" aria-pressed="false"><span class="pop-name">Ferret</span><span class="pop-sub" aria-hidden="true" hidden>With you</span></button>
+      <button class="pop-item" data-unequip-pet type="button"><span class="pop-name">No pet</span></button>
+    </div>
+  </div>
+
+  <!-- More (student-features): the toolbar's less used settings -->
+  <div id="settings-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="More settings">
+    <button id="btn-captions" class="pop-item" type="button" title="Closed captions [K]" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg><span class="pop-name">Closed captions</span><kbd data-key="KeyK">K</kbd></button>
+    <button id="btn-quality" class="pop-item" type="button" popovertarget="quality-popover" title="Quality" aria-label="Quality" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg><span class="pop-name">Quality</span>
+      </button>
+    <button id="btn-vibe" class="pop-item" type="button" title="Your vibe: a genre for the car radio and earbuds (vibe.js)"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span class="pop-name">Music vibe…</span></button>
+    <button id="btn-reset" class="pop-item" type="button" popovertarget="reset-popover" title="Reset game"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg><span class="pop-name">Reset game…</span></button>
+  </div>
+  <!-- More ways to get around (student-features): the mode bar keeps Walk to Paddle -->
+  <div id="mode-more-popover" class="popover" popover data-side="above" data-anchor="mode-more" aria-label="More ways to get around">
+    <button class="pop-item tp-btn" data-mode="scooter" type="button"><span class="pop-name"><svg class="icon" aria-hidden="true"><use href="#i-scooter"/></svg> Scooter </span><span class="pop-sub">A rental e-scooter right here</span></button>
+    <button class="pop-item tp-btn" data-firetruck type="button"><span class="pop-name"><svg class="icon" aria-hidden="true"><use href="#i-firetruck"/></svg> Fire truck <kbd data-key="Digit6">6</kbd></span><span class="pop-sub">The engine, with its water cannon</span></button>
+    <button class="pop-item tp-btn" data-mode="squirrel" type="button"><span class="pop-name"><svg class="icon" aria-hidden="true"><use href="#i-squirrel"/></svg> Squirrel </span><span class="pop-sub">On the Diag: acorns to collect, bury and eat</span></button>
+    <button class="pop-item tp-btn" data-mode="eagle" type="button"><span class="pop-name"><svg class="icon" aria-hidden="true"><use href="#i-eagle"/></svg> Bird <kbd data-key="Backquote">`</kbd></span><span class="pop-sub">Fly over the town as a bald eagle</span></button>
+  </div>
+  <!-- Sky (student-features): a set time of day (Now is the toolbar's own button) and the season, in one menu -->
+  <div id="season-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Sky">
+    <div class="pop-title">Time of day</div>
+    <button class="pop-item" data-time="golden" type="button"><svg class="icon" aria-hidden="true"><use href="#i-golden"/></svg><span class="pop-name">Golden hour</span></button>
+    <button class="pop-item" data-time="midday" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg><span class="pop-name">Sunny midday</span></button>
+    <button class="pop-item" data-time="twilight" type="button"><svg class="icon" aria-hidden="true"><use href="#i-twilight"/></svg><span class="pop-name">Blue hour</span></button>
+    <button class="pop-item" data-time="midnight" type="button"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg><span class="pop-name">Night</span></button>
+    <div class="pop-title">Season</div>
+    <button class="pop-item" data-season="live" type="button" aria-pressed="false"><span class="pop-name">Live date</span></button>
+    <button class="pop-item" data-season="spring" type="button" aria-pressed="false"><span class="pop-name">Spring</span></button>
+    <button class="pop-item" data-season="summer" type="button" aria-pressed="false"><span class="pop-name">Summer</span></button>
+    <button class="pop-item" data-season="fall" type="button" aria-pressed="false"><span class="pop-name">Fall</span></button>
+    <button class="pop-item" data-season="winter" type="button" aria-pressed="false"><span class="pop-name">Winter</span></button>
+  </div>
+
+  <dialog id="campus-dialog" aria-labelledby="campus-title">
+    <header><h2 id="campus-title">Campus Skills</h2><button type="button" class="campus-close" aria-label="Close Campus Skills">Close</button></header>
+    <div class="campus-body"></div>
+  </dialog>
   <!-- Reset: everything back where a first play starts -->
+  <form id="hunt-setup" class="popover hunt-card" popover data-anchor="hud-toolbar" data-side="below">
+    <label for="hunt-seed">Enter a seed (1–5)</label>
+    <input id="hunt-seed" type="number" min="1" max="5" required inputmode="numeric">
+    <button class="tool-btn" type="submit">Use seed</button>
+    <button class="tool-btn" id="hunt-random" type="button">Random</button>
+  </form>
+  <aside id="hunt-panel" class="hunt-card" hidden>
+    <strong id="hunt-heading">Item Hunt</strong>
+    <div id="hunt-status"></div>
+    <button class="tool-btn" id="hunt-stop" type="button">Stop hunt</button>
+  </aside>
   <div id="reset-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Reset game">
     <div class="pop-title">Start over?</div>
     <button id="reset-confirm" class="pop-item" type="button"><span class="pop-name">Reset game</span><span class="pop-sub">Your car, bike, kayak and helicopter go back to the start</span></button>
@@ -208,8 +531,52 @@
     <button class="pop-item tp-btn" data-quality="lighter" type="button" aria-pressed="false"><span class="pop-name">Lighter</span><span class="pop-sub">No sun shadows or glow, fewer cars, a nearer city</span></button>
   </div>
 
+
+
+  <!-- A quest's action front and centre near its glowing door: the interact key and what it does (quest-missions.js) -->
+  <button id="quest-prompt" class="quest-prompt" type="button" hidden></button>
+  <!-- On a touch screen in a quest's fight: punch and parry (quest-fight.js) -->
+  <div id="quest-fight-pad" class="quest-fight-pad" hidden>
+    <button id="quest-fight-parry" class="qf-btn qf-parry" type="button">Parry</button>
+    <button id="quest-fight-punch" class="qf-btn qf-punch" type="button">Punch</button>
+  </div>
+
+  <!-- A quest's own card: the menu to order from, what was learned at the end (quest-missions.js) -->
+  <div id="quest-dialog" class="panel quest-dialog" role="dialog" aria-label="Quest" hidden></div>
+
   <!-- Teleport Destinations (native popover: light-dismiss & Esc) -->
+  <!-- Activities (student-features): every tour, hunt and race in one list, each started from here. The buttons keep
+       the ids their own modules bind (walking-tour via main.js, landmark-walk, item-hunt, mural-quest, postcard,
+       parachute-darts, feature-guide); quests and missions are the journal's (J) -->
+  <div id="activities-popover" class="popover activities-popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Activities">
+    <div class="pop-title">Explore</div>
+    <button id="btn-walk-tour" class="pop-item tp-btn" type="button" title="Walking tour"><span class="pop-name"><span class="act-label">Walking tour</span><span class="tour-done" aria-hidden="true" hidden> ✓</span></span><span class="pop-sub">Eight campus stops, on foot, with the story behind each</span></button>
+    <button id="start-clue-hunt" class="pop-item tp-btn" type="button"><span class="pop-name">Start clue hunt</span><span class="pop-sub">Three landmarks, a clue at each to find on foot</span></button>
+    <button id="btn-hunt" class="pop-item tp-btn" type="button" popovertarget="hunt-setup"><span class="pop-name">Item Hunt</span><span class="pop-sub">Five items by distance and height, against the clock</span></button>
+    <button id="btn-mural-quest" class="pop-item tp-btn" type="button" popovertarget="mural-quest"><span class="pop-name">Mural Detective</span><span class="pop-sub">Find the murals and answer their questions</span></button>
+    <button id="open-postcard" class="pop-item tp-btn" type="button" aria-expanded="false" aria-controls="postcard-panel"><span class="pop-name">Postcard Challenge</span><span class="pop-sub">Match a photo of Graffiti Alley</span></button>
+    <div class="pop-title">Races</div>
+    <button id="tp-nightrun" class="pop-item tp-btn" data-teleport="nightrun" type="button"><span class="pop-name">Kerrytown Night Run · Race</span><span class="pop-sub">You and five rivals · 2.1 km · Market to the Rails</span></button>
+    <button id="tp-nightrun-attack" class="pop-item tp-btn" data-teleport="nightrun-attack" type="button"><span class="pop-name">Kerrytown Night Run · Time Attack</span><span class="pop-sub">You and your ghost · 2.1 km · 8 gates</span></button>
+    <button id="tp-nightrun-sprint" class="pop-item tp-btn" data-teleport="nightrun-sprint" type="button"><span class="pop-name">Kerrytown Sprint · Time Attack</span><span class="pop-sub">The market block · 565 m · 4 gates</span></button>
+    <button class="pop-item tp-btn" data-activity="track" type="button"><span class="pop-name">Street race</span><span class="pop-sub">From here through traffic to a landmark, or to your map pin · Y</span></button>
+    <button class="pop-item tp-btn" data-activity="monaco" type="button"><span class="pop-name">Circuit de Monaco</span><span class="pop-sub">The real lap, laid out past the countryside</span></button>
+    <div class="pop-title">Jobs</div>
+    <button class="pop-item tp-btn" data-activity="rides" type="button"><span class="pop-name">A2 Rides</span><span class="pop-sub">Drive riders across town in any car, for fares and tips · U in a car</span></button>
+    <div class="pop-title">Games</div>
+    <button class="pop-item tp-btn" data-activity="fightnight" type="button"><span class="pop-name">Fight Night at the Big House</span><span class="pop-sub">Box in the ring at midfield, three levels and a fight card · F by the ring</span></button>
+    <button class="pop-item tp-btn" data-activity="night" type="button"><span class="pop-name">Night creatures</span><span class="pop-sub">Raccoons, coyotes and a bear come out at night: your paintball marker chases them off · pick again to stop</span></button>
+    <button class="pop-item tp-btn" data-activity="tarot" type="button"><span class="pop-name">Pull tarot cards</span><span class="pop-sub">A reading anywhere in town · the three witches read at their tables (F)</span></button>
+    <button class="pop-item tp-btn" data-activity="carillon" type="button"><span class="pop-name">Echo the Carillon</span><span class="pop-sub">Burton Tower's bells play a tune for you to play back</span></button>
+    <button class="pop-item tp-btn" data-activity="gameday" type="button"><span class="pop-name">Michigan Game Day</span><span class="pop-sub">The game's score and three tailgates to visit · show or hide its card</span></button>
+    <button class="pop-item tp-btn" data-activity="build" type="button"><span class="pop-name">Build Mode</span><span class="pop-sub">Harvest the city, build walls and ramps, open chests for paintball guns · Y leaves</span></button>
+    <button id="btn-campus" class="pop-item tp-btn" type="button"><span class="pop-name">Campus Skills</span><span class="pop-sub">Workouts at the IMSB, a shuttle run at East Hall, Rick's at night: perks to earn</span></button>
+    <button id="play-darts" class="pop-item tp-btn" type="button"><span class="pop-name">Parachute Darts</span><span class="pop-sub">Drop over Pioneer High and land on the target</span></button>
+    <div class="pop-title">New here?</div>
+    <button id="open-feature-guide" class="pop-item tp-btn" type="button" aria-controls="feature-guide"><span class="pop-name">Show me around</span><span class="pop-sub">Where the quests, activities and the phone are</span></button>
+  </div>
   <div id="teleport-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Teleport the active player">
+    <button id="tp-diag-guide" class="pop-item tp-btn" data-teleport="diag-guide" type="button"><span class="pop-name">Diag Guide &amp; Postcard</span><span class="pop-sub">On foot · Central Campus</span></button>
     <div class="pop-title">Downtown</div>
     <button id="tp-mainst" class="pop-item tp-btn" data-teleport="mainst" type="button"><span class="pop-name">Main Street</span><span class="pop-sub">Downtown · Liberty St</span></button>
     <button id="tp-graffiti" class="pop-item tp-btn" data-teleport="graffiti" type="button"><span class="pop-name">Graffiti Alley</span><span class="pop-sub">E Liberty St · Downtown</span></button>
@@ -221,6 +588,9 @@
     <button id="tp-market" class="pop-item tp-btn" data-teleport="market" type="button"><span class="pop-name">Farmers Market</span><span class="pop-sub">Detroit St · Kerrytown</span></button>
     <div class="pop-title">Central Campus</div>
     <button id="tp-diag" class="pop-item tp-btn" data-teleport="diag" type="button"><span class="pop-name">The Diag</span><span class="pop-sub">Central Campus</span></button>
+    <button id="tp-witch-diag" class="pop-item tp-btn" data-teleport="witch-diag" type="button"><span class="pop-name">The Witch of the Diag</span><span class="pop-sub">By the block M · tarot readings</span></button>
+    <button id="tp-witch-kerrytown" class="pop-item tp-btn" data-teleport="witch-kerrytown" type="button"><span class="pop-name">The Witch of Kerrytown</span><span class="pop-sub">Farmers Market · her older sister</span></button>
+    <button id="tp-witch-georgetown" class="pop-item tp-btn" data-teleport="witch-georgetown" type="button"><span class="pop-name">The Witch of Georgetown</span><span class="pop-sub">Country club · Maui, Ada &amp; Nova</span></button>
     <button id="tp-burton" class="pop-item tp-btn" data-teleport="burton" type="button"><span class="pop-name">Burton Memorial Tower</span><span class="pop-sub">N University Ave · Central Campus</span></button>
     <button id="tp-hill" class="pop-item tp-btn" data-teleport="hill" type="button"><span class="pop-name">Hill Auditorium</span><span class="pop-sub">N University Ave · Central Campus</span></button>
     <button id="tp-union" class="pop-item tp-btn" data-teleport="union" type="button"><span class="pop-name">Michigan Union</span><span class="pop-sub">S State St · Central Campus</span></button>
@@ -229,6 +599,7 @@
     <button id="tp-umma" class="pop-item tp-btn" data-teleport="umma" type="button"><span class="pop-name">Museum of Art</span><span class="pop-sub">S State St · UMMA</span></button>
     <div class="pop-title">Athletic Campus</div>
     <button id="tp-stadium" class="pop-item tp-btn" data-teleport="stadium" type="button"><span class="pop-name">Michigan Stadium</span><span class="pop-sub">S Main St · The Big House</span></button>
+    <button id="tp-michigancar" class="pop-item tp-btn" data-teleport="michigancar" type="button"><span class="pop-name">The Michigan Car</span><span class="pop-sub">By the Big House · plays only The Victors</span></button>
     <button id="tp-crisler" class="pop-item tp-btn" data-teleport="crisler" type="button"><span class="pop-name">Crisler Center</span><span class="pop-sub">E Stadium Blvd · Athletic Campus</span></button>
     <button id="tp-yost" class="pop-item tp-btn" data-teleport="yost" type="button"><span class="pop-name">Yost Ice Arena</span><span class="pop-sub">E Stadium Blvd · Athletic Campus</span></button>
     <div class="pop-title">Parks & River</div>
@@ -260,6 +631,24 @@
     <button id="tp-airport" class="pop-item tp-btn" data-teleport="airport" type="button"><span class="pop-name">Ann Arbor Airport</span><span class="pop-sub">S State St · Helicopters</span></button>
   </div>
 
+  <!-- Build Mode (build-mode.js): the crosshair, the tools (mouse wheel) and the materials, shown while it's on -->
+  <div id="build-hud" class="build-hud" aria-hidden="true">
+    <div class="build-crosshair"></div>
+    <div class="build-hitmark"></div>
+    <div class="build-target"><span class="build-target-name"></span><span class="build-target-track"><i></i></span></div>
+    <div class="build-prompt"><kbd>F</kbd> Open</div>
+    <div class="build-bar panel">
+      <div class="build-tools">
+        <span class="build-tool active" data-tool="gun">Gun</span>
+        <span class="build-tool" data-tool="pickaxe">Pickaxe</span>
+        <span class="build-tool" data-tool="build">Build</span>
+      </div>
+      <div class="build-gun"><kbd>[</kbd><span class="build-swatch" data-gun-swatch></span><span data-gun-name>Marker</span><kbd>]</kbd><span class="build-pips"><i class="build-gun-pip" data-gun-pip="marker"></i><i class="build-gun-pip" data-gun-pip="rapid"></i><i class="build-gun-pip" data-gun-pip="scatter"></i></span></div>
+      <div class="build-piece dim"><kbd>Z</kbd><span data-piece-name>Wall</span><span data-piece-mat>Wood</span><span data-piece-cost>10</span></div>
+      <div class="build-mats"><span>Wood <b data-count="wood">0</b></span><span>Brick <b data-count="brick">0</b></span><span>Metal <b data-count="metal">0</b></span></div>
+    </div>
+  </div>
+
   <!-- Bottom-Left: Live GPS Radar Minimap -->
   <div class="hud hud-bottom-left">
     <aside id="minimap-card" class="panel radar" aria-label="Live Ann Arbor Street Radar Minimap" title="Open the full Ann Arbor street map [M]">
@@ -269,9 +658,23 @@
     </aside>
   </div>
 
+  <section id="sound-captions" class="sound-captions" role="log" aria-live="polite" aria-label="Sound captions"></section>
+
+  <template id="rps-start-template">
+    <button class="rps-start tool-btn panel" type="button">Start Game</button>
+  </template>
+
   <!-- Bottom-Center: Third-Person Mode Switcher & Controls Guide -->
   <footer class="hud hud-bottom-center">
-    <div id="hud-controls-hint" class="controls-hint"></div>
+    <button id="mden-gear-toggle" class="mden-gear-toggle" type="button" aria-label="Wear Michigan gear" hidden>Wear Michigan gear</button>
+    <div id="rps-moves" class="rps-moves panel" role="group" aria-label="Rock, Paper, Scissor" hidden>
+      <span id="rps-countdown" class="rps-countdown" aria-label="Seconds remaining"></span>
+      <button class="tool-btn" type="button" data-rps-move="rock">Rock</button>
+      <button class="tool-btn" type="button" data-rps-move="paper">Paper</button>
+      <button class="tool-btn" type="button" data-rps-move="scissor">Scissor</button>
+      <button id="rps-exit" class="tool-btn" type="button">Exit</button>
+    </div>
+    <p id="rps-result" class="rps-result panel" role="status" hidden></p>
     <nav id="mode-switch" class="panel mode-switch" aria-label="Third-Person Navigation Mode">
       <span class="mode-indicator" aria-hidden="true"></span>
       <kbd class="pad-only" data-pad="LB" aria-hidden="true"></kbd>
@@ -290,9 +693,12 @@
       <button id="mode-kayak" class="mode-btn" data-mode="kayak" type="button" title="Kayak [5]">
         <svg class="icon" aria-hidden="true"><use href="#i-kayak"/></svg><span class="mode-label">Paddle</span><kbd data-key="Digit5">5</kbd>
       </button>
+      <button id="mode-more" class="mode-btn" type="button" popovertarget="mode-more-popover" title="More ways to get around: scooter, fire truck, squirrel, bird">
+        <svg class="icon" aria-hidden="true"><use href="#i-more"/></svg><span class="mode-label">More</span>
+      </button>
       <kbd class="pad-only" data-pad="RB" aria-hidden="true"></kbd>
     </nav>
-    <!-- On a touch screen: one bar of three choosers (how you travel, the view, the music), each opening its list -->
+    <!-- Compact controls for touch screens and narrow windows -->
     <nav id="compact-bar" class="panel compact-bar" aria-label="Travel, view and music">
       <button id="cb-mode" class="compact-btn" type="button" popovertarget="mode-popover" aria-label="Travel by">
         <svg class="icon" aria-hidden="true"><use href="#i-walk"/></svg>
@@ -306,8 +712,12 @@
     </nav>
   </footer>
 
+  <!-- NPC conversation: a quiet HUD card that appears only while speaking to a pedestrian. -->
+
   <!-- Bottom-Right: Speed Cluster & Camera Switcher -->
   <div class="hud hud-bottom-right">
+    <!-- the keyboard guide: a column on the right, over the gauge, so it has room as hints come and go -->
+    <div id="hud-controls-hint" class="controls-hint"></div>
     <section id="hud-cluster" class="panel cluster" aria-label="Vehicle telemetry and camera">
       <div class="gauge">
         <div class="gauge-top">
@@ -316,6 +726,11 @@
         </div>
         <div class="gauge-speed"><span id="hud-speed">0</span><span class="gauge-unit">mph</span><span id="hud-limit" class="limit-sign" hidden aria-label="Speed limit"><span class="limit-words">Speed<br>Limit</span><span id="hud-limit-mph">25</span></span></div>
         <div class="gauge-meter" aria-hidden="true"><span id="hud-speed-meter"></span></div>
+        <div class="eagle-telemetry">
+          <span id="hud-eagle-lift">Gliding</span>
+          <span><span id="hud-eagle-climb">0</span> ft/min</span>
+        </div>
+        <label id="hud-sprint" class="gauge-sprint" hidden><span class="gauge-sprint-label">Sprint</span><progress max="100" value="100" aria-label="Sprint stamina"></progress></label>
         <div id="hud-nos" class="gauge-nos" hidden aria-label="Nitrous left"><span class="gauge-nos-label">NOS <kbd data-key="ShiftLeft" data-pad="RSTICK">Shift</kbd></span><span class="gauge-nos-bottle"><span id="hud-nos-fill"></span></span></div>
       </div>
       <div id="camera-switch" class="camera-switch">
@@ -360,14 +775,26 @@
       <button class="touch-action" data-touch-action="down" type="button" aria-label="Descend" aria-pressed="false" hidden>
         <svg class="icon" data-touch-icon="down" aria-hidden="true"><use href="#i-descend"/></svg>
       </button>
+      <button class="touch-action" data-touch-action="water" type="button" aria-label="Water" aria-pressed="false" hidden>
+        <svg class="icon" data-touch-icon="water" aria-hidden="true"><use href="#i-water"/></svg>
+      </button>
       <button class="touch-action" data-touch-tap="horn" type="button" aria-label="Horn" hidden>
         <svg class="icon" aria-hidden="true"><use href="#i-horn"/></svg>
       </button>
       <button class="touch-action" data-touch-tap="siren" type="button" aria-label="Siren" aria-pressed="false" hidden>
         <svg class="icon" aria-hidden="true"><use href="#i-siren"/></svg>
       </button>
+      <button class="touch-action" data-touch-tap="rides" type="button" aria-label="Rides" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>
+      </button>
       <button class="touch-action" data-touch-tap="tow" type="button" aria-label="Unhitch trailer" hidden>
         <svg class="icon" aria-hidden="true"><use href="#i-tow"/></svg>
+      </button>
+      <button class="touch-action" data-touch-tap="eat" type="button" aria-label="Eat acorn" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-acorn"/></svg>
+      </button>
+      <button class="touch-action" data-touch-tap="bury" type="button" aria-label="Bury acorn" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-shovel"/></svg>
       </button>
       <button class="touch-action" data-touch-tap="getinout" type="button" aria-label="Get in" hidden>
         <svg class="icon" data-touch-icon="getinout" aria-hidden="true"><use href="#i-get-in"/></svg>
@@ -380,22 +807,28 @@
     <div class="pop-title">Travel by</div>
     <button class="pop-item pop-mode" data-mode="person" type="button"><svg class="icon" aria-hidden="true"><use href="#i-walk"/></svg><span class="pop-name">Walk</span></button>
     <button class="pop-item pop-mode" data-mode="car" type="button"><svg class="icon" aria-hidden="true"><use href="#i-car"/></svg><span class="pop-name">Drive</span></button>
+    <button class="pop-item pop-mode" data-mode="scooter" type="button"><svg class="icon" aria-hidden="true"><use href="#i-scooter"/></svg><span class="pop-name">Scooter</span></button>
     <button class="pop-item pop-mode" data-mode="cyclist" type="button"><svg class="icon" aria-hidden="true"><use href="#i-bike"/></svg><span class="pop-name">Cycle</span></button>
     <button class="pop-item pop-mode" data-mode="helicopter" type="button"><svg class="icon" aria-hidden="true"><use href="#i-heli"/></svg><span class="pop-name">Fly</span></button>
     <button class="pop-item pop-mode" data-mode="kayak" type="button"><svg class="icon" aria-hidden="true"><use href="#i-kayak"/></svg><span class="pop-name">Paddle</span></button>
+    <button class="pop-item pop-firetruck" data-firetruck type="button"><svg class="icon" aria-hidden="true"><use href="#i-firetruck"/></svg><span class="pop-name">Firetruck</span><kbd data-key="Digit6">6</kbd></button>
+    <button class="pop-item pop-mode" data-mode="track" type="button"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg><span class="pop-name">Race</span></button>
+    <button class="pop-item pop-mode" data-mode="squirrel" type="button"><svg class="icon" aria-hidden="true"><use href="#i-squirrel"/></svg><span class="pop-name">Squirrel</span></button>
+    <button class="pop-item pop-mode" data-mode="eagle" type="button"><svg class="icon" aria-hidden="true"><use href="#i-eagle"/></svg><span class="pop-name">Bird</span></button>
   </div>
   <div id="radio-popover" class="popover" popover data-side="above" aria-label="Radio stations"></div>
-
   <!-- All Cameras: 3 Follow Cameras + 7 Ann Arbor Vantage Cameras + Auto-Director Drone -->
   <div id="camera-popover" class="popover" popover data-side="above" data-anchor="hud-cluster" data-align="hud-cluster" aria-label="Multiple Camera Angles">
     <div class="pop-title">Follow</div>
-    <button id="cam-chase" class="pop-item cam-btn active" data-camera="chase" type="button"><span class="pop-name">3rd-Person Chase</span><kbd data-key="Digit6">6</kbd></button>
-    <button id="cam-action" class="pop-item cam-btn" data-camera="action" type="button"><span class="pop-name">Low-Angle Action</span><kbd data-key="Digit7">7</kbd></button>
-    <button id="cam-pov" class="pop-item cam-btn" data-camera="pov" type="button"><span class="pop-name">First-Person / Cockpit</span><kbd data-key="Digit8">8</kbd></button>
+    <button id="cam-chase" class="pop-item cam-btn active" data-camera="chase" type="button"><span class="pop-name">3rd-Person Chase</span><kbd data-key="Digit7">7</kbd></button>
+    <button id="cam-action" class="pop-item cam-btn" data-camera="action" type="button"><span class="pop-name">Low-Angle Action</span><kbd data-key="Digit8">8</kbd></button>
+    <button id="cam-pov" class="pop-item cam-btn" data-camera="pov" type="button"><span class="pop-name">First-Person / Cockpit</span><kbd data-key="Digit9">9</kbd></button>
+    <button id="cam-eagle-overhead" class="pop-item cam-btn" data-camera="eagleOverhead" data-eagle-camera type="button"><span class="pop-name">Bird’s-eye view</span></button>
+    <button id="cam-eagle-eyes" class="pop-item cam-btn" data-camera="eagleEyes" data-eagle-camera type="button"><span class="pop-name">Eagle’s-eye view</span><kbd data-key="Digit9">9</kbd></button>
     <div class="pop-title">Scenic</div>
     <button id="cam-diag" class="pop-item cam-btn" data-camera="diag" type="button"><span class="pop-name">The Diag</span></button>
-    <button id="cam-mainStreet" class="pop-item cam-btn" data-camera="mainStreet" type="button"><span class="pop-name">Main Street</span><kbd data-key="Digit9">9</kbd></button>
-    <button id="cam-stateLiberty" class="pop-item cam-btn" data-camera="stateLiberty" type="button"><span class="pop-name">State &amp; Liberty</span><kbd data-key="Digit0">0</kbd></button>
+    <button id="cam-mainStreet" class="pop-item cam-btn" data-camera="mainStreet" type="button"><span class="pop-name">Main Street</span><kbd data-key="Digit0">0</kbd></button>
+    <button id="cam-stateLiberty" class="pop-item cam-btn" data-camera="stateLiberty" type="button"><span class="pop-name">State &amp; Liberty</span></button>
     <button id="cam-burtonTower" class="pop-item cam-btn" data-camera="burtonTower" type="button"><span class="pop-name">Burton Tower &amp; Ingalls Mall</span></button>
     <button id="cam-burtonTop" class="pop-item cam-btn" data-camera="burtonTop" type="button"><span class="pop-name">Atop Burton Tower</span></button>
     <button id="cam-bigHouse" class="pop-item cam-btn" data-camera="bigHouse" type="button"><span class="pop-name">The Big House</span></button>
@@ -403,8 +836,21 @@
     <button id="cam-drone" class="pop-item cam-btn" data-camera="drone" type="button"><span class="pop-name">Auto-Director Aerial</span></button>
   </div>
 
+  <dialog id="carillon-dialog" class="panel carillon-dialog" aria-labelledby="carillon-title">
+    <h2 id="carillon-title">Echo the Carillon</h2>
+    <p id="carillon-status" role="status"></p>
+    <div class="carillon-pads" role="group" aria-label="Bell pads">
+      <button type="button" data-note="G" autofocus>G</button>
+      <button type="button" data-note="F">F</button>
+      <button type="button" data-note="E♭">E♭</button>
+      <button type="button" data-note="B♭">B♭</button>
+    </div>
+    <button id="carillon-continue" class="tool-btn" type="button" hidden></button>
+    <button id="carillon-close" class="tool-btn" type="button">Close</button>
+  </dialog>
+
   <!-- Full-Screen Interactive Ann Arbor Street Map ([M]) -->
-  <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-modal="true" aria-label="Full Ann Arbor Interactive Street Map">
+  <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-modal="true" aria-label="Ann Arbor map">
     <div id="fullmap-canvas-wrap" class="fullmap-canvas-wrap">
       <canvas id="fullmap-canvas"></canvas>
     </div>
@@ -413,7 +859,7 @@
       <div class="panel fullmap-title">
         <img class="mta-bullet app-logo" src="img/app-icon.png" alt="" aria-hidden="true">
         <div>
-          <h2>Ann Arbor Street Atlas</h2>
+          <h2>Ann Arbor Map</h2>
           <p id="fullmap-player-info" class="fullmap-subtitle"></p>
         </div>
       </div>
@@ -424,6 +870,19 @@
       <button id="close-fullmap-btn" class="panel tool-btn fullmap-close" type="button" title="Close map [M / Esc]">
         <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg><span class="tool-label">Close</span><kbd data-key="Escape" data-pad="B">Esc</kbd>
       </button>
+      <div class="map-quest-actions">
+        <button id="map-landmark-walk" class="panel tool-btn" type="button" hidden>Route to next stop</button>
+        <button id="map-clue-hunt" class="panel tool-btn" type="button">Start clue hunt</button>
+      </div>
+    </div>
+
+    <div class="map-display-controls">
+      <div id="map-layers" class="panel map-layers" role="group" aria-label="Map layers" title="Cycle map layers with L or the left bumper">
+        <button data-map-layer="streets" type="button" aria-pressed="false">Streets</button>
+        <button data-map-layer="hybrid" type="button" aria-pressed="true">Hybrid</button>
+        <button data-map-layer="imagery" type="button" aria-pressed="false">Imagery</button>
+      </div>
+      <p id="map-imagery-credit" class="map-imagery-credit panel" role="status" hidden></p>
     </div>
 
     <div class="map-controls">
@@ -441,14 +900,14 @@
         <button id="map-zoom-out" class="icon-btn" type="button" title="Zoom out" aria-label="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
       </div>
       <div class="panel map-zoom">
-        <button id="map-center-player" class="icon-btn" type="button" title="Street view around you" aria-label="Center on player"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg></button>
+        <button id="map-center-player" class="icon-btn" type="button" title="Center map on player" aria-label="Center on player"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg></button>
         <button id="map-view-all" class="icon-btn" type="button" title="All of Ann Arbor" aria-label="Fit all of Ann Arbor"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
       </div>
     </div>
 
     <div class="fullmap-footer">
       <div class="panel fullmap-status">
-        <span id="fullmap-hover-info">Click to teleport · Right-click to set a route · Drag to pan · Scroll to zoom</span>
+        <span id="hunt-map-info" hidden></span><span id="fullmap-hover-info">Click to teleport · Right-click to set a route · Drag to pan · Scroll to zoom</span>
       </div>
       <button id="map-clear-route" class="panel tool-btn map-clear-route hidden" type="button" title="Clear the GPS route">
         <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg><span>Clear route</span>
@@ -457,12 +916,44 @@
 
     <div class="panel fullmap-legend">
       <span class="legend-item"><span class="legend-swatch player-swatch"></span>You</span>
-      <span class="legend-item"><span class="legend-swatch landmark-swatch"></span>Landmark</span>
+      <span class="legend-item" data-map-label><span class="legend-swatch landmark-swatch"></span>Landmark</span>
       <span class="legend-item"><span class="legend-swatch gps-swatch"></span>GPS route</span>
-      <span class="legend-item"><span class="legend-swatch bridge-swatch"></span>Freeway</span>
+      <span class="legend-item" data-map-label><span class="legend-swatch bridge-swatch"></span>Freeway</span>
       <span id="fullmap-counts" class="legend-counts"></span>
     </div>
   </section>
+
+  <button id="diag-prompt" class="tool-btn diag-prompt" type="button" hidden>
+    <kbd id="diag-prompt-key">F</kbd><span id="diag-prompt-label"></span>
+  </button>
+  <dialog id="diag-dialog" class="diag-dialog" aria-labelledby="diag-dialog-title">
+    <h2 id="diag-dialog-title">Diag guide</h2>
+    <p id="diag-dialog-copy"></p>
+    <form method="dialog">
+      <button class="tool-btn diag-dialog-close" type="submit">Close</button>
+    </form>
+  </dialog>
+
+
+  <dialog id="backpack-offer" aria-labelledby="backpack-question">
+    <form method="dialog">
+      <p id="backpack-question">I left my maize backpack outside Burton Tower. Could you bring it back?</p>
+      <button value="yes" aria-keyshortcuts="1"><kbd>1</kbd> Yes</button>
+      <button value="no" aria-keyshortcuts="2"><kbd>2</kbd> No</button>
+    </form>
+  </dialog>
+  <!-- The campus tour's card at each stop (walking-tour.js): the backdrop keeps clicks and taps off the game while it's open -->
+  <div id="tour-backdrop" class="tour-backdrop" hidden>
+    <div id="tour-card" class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-card-title">
+      <div class="tour-card-step"></div>
+      <h2 id="tour-card-title"></h2>
+      <p class="tour-card-text"></p>
+      <div class="tour-card-buttons">
+        <button id="tour-card-skip" type="button" hidden>Not now</button>
+        <button id="tour-card-continue" type="button">Continue</button>
+      </div>
+    </div>
+  </div>
 
 </body>
 </html>

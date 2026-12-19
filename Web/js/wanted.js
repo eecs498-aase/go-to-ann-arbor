@@ -25,7 +25,19 @@ const KINDS = {
   sceneHurt: { sev: 3, stars: 'always', fine: 100, jail: 90, law: 'MCL 257.617a', what: 'Leaving the scene of a crash with an injury' },
   pedestrian: { sev: 3, stars: 'always', fine: 500, jail: 93, law: 'MCL 257.626', what: 'Reckless driving: knocking down a pedestrian' },
   cop: { sev: 3, stars: 'seen', fine: 500, jail: 93, law: 'MCL 257.626', what: 'Reckless driving: ramming a police car' },
-  flee: { sev: 2, stars: 'seen', fine: 500, jail: 730, law: 'MCL 257.602a', what: 'Failing to stop for a police officer' }
+  flee: { sev: 2, stars: 'seen', fine: 500, jail: 730, law: 'MCL 257.602a', what: 'Failing to stop for a police officer' },
+  // on foot with the gun (money.js)
+  gunfire: { sev: 1, stars: 'always', fine: 500, jail: 93, law: 'MCL 750.234a', what: 'Discharging a firearm' },
+  assault: { sev: 3, stars: 'always', fine: 2000, jail: 1460, law: 'MCL 750.82', what: 'Assault with a dangerous weapon' },
+  robbery: { sev: 2, stars: 'always', fine: 2000, jail: 1460, law: 'MCL 750.530', what: 'Robbery' },
+  storeRobbery: { sev: 3, stars: 'always', fine: 5000, jail: 7300, law: 'MCL 750.529', what: 'Armed robbery' },
+  // Lamp: the paintball marker (paintball.js): each person hit is one count, called in by whoever sees it, two stars at
+  // once (`floor`, past what its sev would give), then about three hits make three stars, six four and nine five. Not
+  // assault: the city's own disorderly-conduct ordinance (Ann Arbor City Code 9:62, acts prohibited), a misdemeanour
+  paintball: { sev: 3, floor: 2, stars: 'always', fine: 500, law: 'Ann Arbor City Code 9:62', what: 'Disorderly conduct: hitting people with paintballs' },
+  // a car blown up and a building wrecked near the player (main.js onBlast, building-damage.js): somebody calls it in
+  explosion: { sev: 3, stars: 'always', fine: 10000, jail: 1825, law: 'MCL 750.74', what: 'Burning personal property: a car set alight' },
+  building: { sev: 2, stars: 'always', fine: 10000, jail: 1825, law: 'MCL 750.380', what: 'Malicious destruction of a building' }
 };
 const ORDER = Object.keys(KINDS);
 // what's knocked down, by the kind knockdowns.js gives it: one, and more than one
@@ -60,11 +72,14 @@ function timeOf(days) {
 const STAR_HEAT = [0, 0.01, 4, 9, 16, 26];
 // what the police never saw is forgotten after this long, unless they're after the player
 const FORGET = 120;
+const ROBBERY_WANTED_STARS = 2;
 
 function createWanted() {
   // kind -> { n, detail, worst, at, seen }
   const record = new Map();
   let heat = 0, stars = 0, floor = 0, quietUntil = 0;
+  // Bank alerts contribute to the display only. Traffic can still clear its own record independently.
+  let robberyStars = 0;
   const last = new Map();
 
   // a star row over the minimap while the player is wanted: five, the ones earned lit, flashing a moment as
@@ -84,12 +99,13 @@ function createWanted() {
       if (corner) corner.prepend(el); else document.body.appendChild(el);
     }
     const flash = now < flashUntil && Math.floor(now * 6) % 2 === 0;
-    const key = stars * 2 + (flash ? 1 : 0);
+    const visibleStars = Math.max(stars, robberyStars);
+    const key = visibleStars * 2 + (flash ? 1 : 0);
     if (key === shown) return;
     shown = key;
-    el.classList.toggle('show', stars > 0);
+    el.classList.toggle('show', visibleStars > 0);
     el.classList.toggle('flash', flash);
-    [...el.children].forEach((s, i) => s.classList.toggle('on', i < stars));
+    [...el.children].forEach((s, i) => s.classList.toggle('on', i < visibleStars));
   }
 
   function starsOf(h) {
@@ -116,7 +132,7 @@ function createWanted() {
     record.set(kind, r);
     if (seen) {
       heat += k.sev;
-      floor = Math.max(floor, Math.min(3, k.sev));
+      floor = Math.max(floor, k.floor ?? Math.min(3, k.sev));
       const before = stars;
       stars = Math.min(5, starsOf(heat));
       if (stars > before) flashUntil = now + 2;
@@ -171,6 +187,11 @@ function createWanted() {
 
   return {
     offence, update, citation, clear,
+    showRobbery(stars, now) {
+      if (stars > robberyStars) flashUntil = now + 2;
+      robberyStars = stars;
+      hud(now);
+    },
     get stars() { return stars; },
     get heat() { return heat; },
     get size() { return record.size; },
@@ -178,4 +199,4 @@ function createWanted() {
   };
 }
 
-export { createWanted, KINDS };
+export { createWanted, KINDS, ROBBERY_WANTED_STARS };

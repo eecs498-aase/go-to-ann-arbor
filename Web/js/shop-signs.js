@@ -21,6 +21,7 @@ const SERIF = 'Georgia, "Times New Roman", serif', SANS = 'Inter, "Helvetica Neu
 const SCRIPT = '"Snell Roundhand", "Brush Script MT", "Segoe Script", Georgia, cursive';
 const SLAB = 'Rockwell, "Courier New", Georgia, serif';
 const CREAM = '#f3e7c9';
+const MICHIGAN_GEAR_SIGN = { x: 145, z: 1691, text: 'MICHIGAN GEAR' };
 // By kind (shop-types.js SHOP_TYPES): boards (one picked by the business's name), ink, font, weight, and: italic,
 // caps (capital letters, spaced), line (the border: 'cream' a painted line, 'none', or a color for a tube of neon),
 // script (every third one's name in a script hand)
@@ -67,8 +68,49 @@ const CUISINE_STYLES = {
 // is a board light enough to want dark letters?
 const pale = (hex) => parseInt(hex.slice(1, 3), 16) + parseInt(hex.slice(3, 5), 16) + parseInt(hex.slice(5, 7), 16) > 480;
 
+function addMichiganGearSign(group) {
+  const { x, z } = MICHIGAN_GEAR_SIGN;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffcb05';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#00274c';
+  ctx.lineWidth = 18;
+  ctx.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#00274c';
+  ctx.font = 'bold 48px Arial, sans-serif';
+  ctx.fillText('M-DEN', canvas.width / 2, 72);
+  ctx.font = 'bold 104px Arial, sans-serif';
+  ctx.fillText(MICHIGAN_GEAR_SIGN.text, canvas.width / 2, 170);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Group();
+  sign.name = 'MichiganGearSign';
+  sign.position.set(x, groundHeight(x, z) + 3.1, z);
+  sign.rotation.y = 0; // face toward the south-side parking approach
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(4.2, 1.05, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x00274c, roughness: 0.65 })
+  );
+  board.castShadow = true;
+  board.receiveShadow = true;
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.02, 0.87),
+    new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, toneMapped: false })
+  );
+  face.position.z = 0.076;
+  sign.add(board, face);
+  group.add(sign);
+}
+
 function buildShopSigns(group) {
   group.name = 'ShopSigns';
+  addMichiganGearSign(group);
   const { names = [], list = [] } = GEO.signs || {};
   const count = Math.min(list.length / 7, COLS * ROWS);
   if (!count) return { count: 0 };
@@ -96,14 +138,15 @@ function buildShopSigns(group) {
   let onAwnings = 0;
   for (let i = 0; i < count; i++) {
     let [x, z, deg, w, y, ni, cat] = list.slice(i * 7, i * 7 + 7);
-    // Nickels Arcade's State St entrance is an open arch (more-landmarks.js): a sign set across it goes on the shop
-    // bay south of it instead
-    if (Math.hypot(x - 616.25, z - 139.75) < 3) { z = 146.15; w = Math.min(w, 4.6); }
+    // The arcade model puts this sign on the shop's entrance inside the gallery.
+    if (names[ni] === 'Comet Coffee' && Math.hypot(x - 616.3, z - 133.7) < 2) continue;
     // over its own bay, where the walls gave it one (shop-types.js)
     const place = signPlace(i);
     // (on a low building the generator hung it low, over what was blank wall: now up over the shopfront's glass)
     if (place) { x = place.x; z = place.z; w = place.w; y = Math.min(3.4, y + 0.5); }
     const name = names[ni];
+    // Van Boven faces State Street from the north wing of the arcade's open portico.
+    if (name === 'Van Boven Inc.' && Math.hypot(x - 616.25, z - 139.75) < 3) { z = 132.6; w = Math.min(w, 3.9); }
     const style = CUISINE_STYLES[SHOP_CUISINES[signCuisine(i)]] || STYLES[SHOP_TYPES[signType(i)]];
     let pick = 0;
     for (let k = 0; k < name.length; k++) pick = (pick * 31 + name.charCodeAt(k)) >>> 0;
