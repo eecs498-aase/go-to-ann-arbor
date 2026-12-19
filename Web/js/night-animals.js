@@ -250,7 +250,7 @@ export class NightAnimals {
     let best = null, bestS = Infinity;
     for (const an of this.list) {
       if (an.fleeing) continue;
-      const a = an.a, cx = an.x, cy = an.gy + a.shoulder * 0.6, cz = an.z, r = Math.max(0.35, a.len * 0.55) * (an.size || 1);
+      const a = an.a, cx = an.x, cy = an.gy + a.shoulder * 0.6, cz = an.z, r = Math.max(0.45, a.len * 0.6) * (an.size || 1);
       const s = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy + (cz - az) * dz) / L2));
       const ex = ax + dx * s - cx, ey = ay + dy * s - cy, ez = az + dz * s - cz;
       if (ex * ex + ey * ey + ez * ez <= r * r && s < bestS) { best = an; bestS = s; }
@@ -262,8 +262,27 @@ export class NightAnimals {
     return true;
   }
 
+  // Where the marker aims when its line from the camera (o, along d) passes near an animal: the nearest one within a
+  // few degrees (or its own size), led by where it will be when the ball gets there, as fire() below did
+  aimAt(ox, oy, oz, dx, dy, dz) {
+    let best = null, bestAng = Infinity;
+    for (const an of this.list) {
+      if (an.fleeing) continue;
+      const a = an.a, cy = an.gy + a.shoulder * 0.6;
+      const vx = an.x - ox, vy = cy - oy, vz = an.z - oz, L = Math.hypot(vx, vy, vz);
+      if (L > 60 || L < 0.5) continue;
+      const ang = Math.acos(Math.min(1, (vx * dx + vy * dy + vz * dz) / L));
+      if (ang < Math.max(0.06, Math.atan(a.len * 0.6 / L)) && ang < bestAng) {
+        const lead = an.speed * L / 90;
+        best = { x: an.x + Math.sin(an.yaw) * lead, y: cy, z: an.z + Math.cos(an.yaw) * lead, dist: L };
+        bestAng = ang;
+      }
+    }
+    return best;
+  }
+
   // a click that isn't a drag fires toward where it was; the fire key fires straight along the view
-  // (student-features: off. The marker, paintball.js, is the gun: paintStep above)
+  // (student-features: off. The marker, paintball.js, is the gun: paintStep and aimAt above)
   listen() {
     if (!this.ownGun) return;
     const ac = this.listening = new AbortController(), opt = { signal: ac.signal };

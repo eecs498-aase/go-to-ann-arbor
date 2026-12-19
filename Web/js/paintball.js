@@ -916,6 +916,11 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
     const far = RANGE + 5;
     const t = trace(c.x, c.y, c.z, c.x + _dir.x * far, c.y + _dir.y * far, c.z + _dir.z * far);
     _v2.copy(c).addScaledVector(_dir, t ? Math.max(2, t.t * far) : far);
+    // (or something of addTarget's nearer along that line, a night animal: its middle, so a small one is hit)
+    for (const tg of targets) {
+      const at = tg.aim?.(c.x, c.y, c.z, _dir.x, _dir.y, _dir.z);
+      if (at && at.dist < _v2.distanceTo(c)) _v2.set(at.x, at.y, at.z);
+    }
     marker.updateMatrixWorld(true);
     _muzzle.copy(MUZZLE).applyMatrix4(marker.matrixWorld);
     _v.subVectors(_v2, _muzzle);
@@ -1013,7 +1018,8 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
     }
   }
 
-  // what else a ball can hit, each `(ax, ay, az, bx, by, bz, hex) => hit?` for one step of its flight (addTarget)
+  // what else a ball can hit (addTarget): `hit(ax, ay, az, bx, by, bz, hex)`, whether one step of a ball's flight hits
+  // it, and `aim(ox, oy, oz, dx, dy, dz)`, the point on it the view's centre line is aimed at, with its `dist`, or null
   const targets = [];
   function updateBalls(dt) {
     let n = 0;
@@ -1023,7 +1029,7 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
       const nx = b.x + b.vx * dt, ny = b.y + (b.vy + vy) * 0.5 * dt, nz = b.z + b.vz * dt;
       b.vy = vy;
       // (something else's to hit first: the night animals, night-animals.js paintStep, given by main.js addTarget)
-      if (targets.some((hitAlong) => hitAlong(b.x, b.y, b.z, nx, ny, nz, b.hex))) { b.live = false; sound('splat', { x: nx, y: ny, z: nz }, 0.8); continue; }
+      if (targets.some((tg) => tg.hit(b.x, b.y, b.z, nx, ny, nz, b.hex))) { b.live = false; sound('splat', { x: nx, y: ny, z: nz }, 0.8); continue; }
       const h = trace(b.x, b.y, b.z, nx, ny, nz);
       if (h) { b.live = false; landed(b, h); continue; }
       b.d += Math.hypot(nx - b.x, ny - b.y, nz - b.z);
@@ -1161,7 +1167,7 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
 
   return {
     beforeControllers, afterControllers, update, gauge, reset, dispose, trace,
-    addTarget(hitAlong) { targets.push(hitAlong); },
+    addTarget(hit, aim = null) { targets.push({ hit, aim }); },
     get enabled() { return enabled; },
     get drawn() { return S.drawn; },
     get aiming() { return S.aiming; },

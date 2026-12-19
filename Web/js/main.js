@@ -1672,7 +1672,8 @@ async function initApp() {
   const paintball = globalThis.__paintball = createPaintball({ scene, cm: controllerManager, cameraSystem, traffic: trafficSystem, audio: audioSystem,
     canvas: renderer.domElement, isMapOpen: () => mapSystem.isFullMapOpen, log, onHintsChange: () => renderControlHints(controllerManager.activeMode) });
   // (the marker's balls chase off the night animals too: night-animals.js paintStep)
-  paintball.addTarget((ax, ay, az, bx, by, bz, hex) => nightAnimals.paintStep(ax, ay, az, bx, by, bz, hex));
+  paintball.addTarget((ax, ay, az, bx, by, bz, hex) => nightAnimals.paintStep(ax, ay, az, bx, by, bz, hex),
+    (ox, oy, oz, dx, dy, dz) => nightAnimals.aimAt(ox, oy, oz, dx, dy, dz));
   // storms, the live wind, fireflies and the sounds of outdoors (outdoors.js)
   const outdoors = createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray });
 
