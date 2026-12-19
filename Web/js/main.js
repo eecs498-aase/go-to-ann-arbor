@@ -4806,13 +4806,20 @@ async function initApp() {
     // (Fight Night: on foot beside the ring at the Big House, and at night, when the arena's open)
     if (what === 'fightnight') {
       if (controllerManager.activeMode !== 'person') travelBy('person');
-      if (fightNight.event?.phase === 'closed' || !fightNight.offer()) selectTime('midnight', 2);
       const spot = fightNight.ringside();
+      if (!fightNight.offer()) selectTime('midnight', 2);
       if (spot) {
+        // (the game's teleport for the camera and the rest, then stood on the floor by the ring itself: the
+        // teleport keeps people out of the stadium's bowl)
         teleportTo(spot.x, spot.z, spot.heading);
         const p = controllerManager.entities.person;
-        if (p.position.y < spot.y) { p.position.y = spot.y; p.mesh?.position.copy(p.position); }
-        showNotice('Fight Night: press F by the ring to fight', 4);
+        p.position.set(spot.x, spot.y, spot.z);
+        p.prevX = spot.x; p.prevZ = spot.z;
+        p.heading = spot.heading;
+        p.speed = p.verticalVel = 0;
+        p.mesh?.position.copy(p.position);
+        cameraSystem.resetForTeleport();
+        showNotice('Fight Night: F by the ring to fight', 4);
       }
       return;
     }

@@ -205,9 +205,10 @@ export class FightNightPlay {
   ringside() {
     if (!STADIUM?.pitch) return null;
     this.build();
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), rx = 0, rz = -(REACH - 1.2);
-    const x = this.frame.position.x + rx * c + rz * s, z = this.frame.position.z - rx * s + rz * c;
-    return { x, z, y: this.turf, heading: Math.atan2(this.frame.position.x - x, this.frame.position.z - z) };
+    this.tickEvent(1);
+    // where quit() leaves a fighter: on the ramp's foot outside the ropes, here facing the ring
+    const at = this.frame.localToWorld(new THREE.Vector3(0, 0.45, -5.6));
+    return { x: at.x, y: at.y, z: at.z, heading: this.yaw };
   }
 
   // on foot by the ring (on the ramp's last steps, the apron or the floor round it): F offers a fight
