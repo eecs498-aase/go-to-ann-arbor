@@ -14,9 +14,22 @@ const STATIONS = [
   { call: 'Michigan Public', dial: '91.7', about: 'NPR news and talk', url: STW('WUOMFM') },
   { call: 'W4 Country', dial: '102.9', about: 'Country', url: STW('WWWWFM') },
   { call: '107one', dial: '107.1', about: 'Adult album alternative', url: STW('WQKLFM') },
-  { call: 'WTKA', dial: '1050 AM', about: 'Michigan sports talk', url: STW('WTKAAM') }
+  { call: 'WTKA', dial: '1050 AM', about: 'Michigan sports talk', url: STW('WTKAAM') },
+  // Lamp: the vibes (vibe.js), live streams of real songs a long way from Ann Arbor's dial, each checked to play in a
+  // page's audio element; `vibe` is the vibe each belongs to
+  { call: 'La Mejor', dial: '97.7', about: 'Regional Mexican: banda, norteño, corridos', vibe: 'mexican', url: STW('XERCFM_SC') },
+  { call: 'Cumbia Total', dial: 'Cumbia', about: 'Cumbia, all day', vibe: 'cumbia', url: 'https://playerservices.streamtheworld.com/api/livestream-redirect/ACIR40_S01AAC.aac' },
+  { call: 'El Zol', dial: '95.3', about: 'Latin: reggaeton, pop, bachata', vibe: 'latin', url: 'https://liveaudio.lamusica.com/ORL_WPYO_icy' },
+  { call: 'West Coast', dial: 'Hip Hop', about: 'Hip hop & rap, G-funk', vibe: 'hiphop', url: 'https://r.bgp.rodeo/listen/west_coast/radio.mp3' },
+  { call: 'Classic R&B', dial: 'R&B', about: 'R&B, slow and smooth', vibe: 'rnb', url: 'https://bigrradio.cdnstream1.com/5109_128' },
+  { call: 'Heart 80s', dial: '80s', about: 'Throwbacks: the 80s, Madonna and on', vibe: 'throwbacks', url: 'https://media-ssl.musicradio.com/Heart80sMP3' },
+  { call: 'Heart 90s', dial: '90s', about: 'Throwbacks: the 90s and 2000s', vibe: 'throwbacks', url: 'https://media-ssl.musicradio.com/Heart90sMP3' },
+  { call: 'Exclusively Eminem', dial: 'Detroit', about: 'Detroit: Eminem, all Eminem', vibe: 'detroit', url: 'https://streaming.exclusive.radio/er/eminem/icecast.audio' },
+  { call: 'Radio Motown', dial: 'Motown', about: 'Detroit: Motown and soul', vibe: 'detroit', url: 'https://broadcast.miami/proxy/motown?mp=/stream/;' }
 ];
 const OFF = -1;
+// Lamp: a car's own song playing in place of a station (car-songs.js: the Michigan car's "The Victors")
+const SONG = -2;
 const VOLUME = 0.6;
 
 class CarRadio {
@@ -38,6 +51,8 @@ class CarRadio {
     this.native?.call('radioStop').catch(() => {});
     if (window.__radioAudio) { window.__radioAudio.pause(); window.__radioAudio.removeAttribute('src'); window.__radioAudio.load(); }
     this.audio = null;
+    this.song = null;
+    this.boost = 0;
     this.retry = 0;
     this.lost = false;
     // the station plays on in a hidden tab or a minimized window, as a radio left on in the background does (people
@@ -90,8 +105,12 @@ class CarRadio {
     return this.byCar.get(key);
   }
 
+  // what plays for `want`: a station's stream, or the car's song (a file beside the page, as a whole address for the app)
+  urlOf(want) { return want === SONG ? new URL(this.song.url, location.href).href : STATIONS[want].url; }
+  nameOf(want) { return want === SONG ? this.song?.title : STATIONS[want]?.call; }
+
   tune(dir) {
-    if (!this.carKey) return;
+    if (!this.carKey || this.song) return; // (a car with a song of its own has no dial to turn)
     const n = STATIONS.length + 1;
     this.station = ((this.station + 1 + dir) % n + n) % n - 1;
     if (this.carKey === 'own') this.own = this.station;
@@ -104,14 +123,18 @@ class CarRadio {
 
   // each frame: in a car with sound on, its station plays; out of one, the earbuds' (in the helicopter, nothing).
   // The app is asked only on a change.
-  update(dt, { inCar, carKey, own, phones, soundOn }) {
+  // `song`: the car's own song (car-songs.js songFor), played on repeat in place of the dial
+  update(dt, { inCar, carKey, own, phones, soundOn, song = null }) {
     const key = inCar ? (own ? 'own' : carKey) : phones ? 'phones' : null;
-    if (key !== this.carKey) {
+    const songNow = inCar ? song : null;
+    if (key !== this.carKey || songNow !== this.song) {
       this.carKey = key;
+      this.song = songNow;
       if (key) this.station = this.stationFor(key, own);
+      if (songNow) log(`[radio] this car plays only ${songNow.title}`);
       this.draw();
     }
-    const want = key && soundOn ? this.station : OFF;
+    const want = key && soundOn ? (this.song ? SONG : this.station) : OFF;
     if (want !== this.playing) {
       this.playing = want;
       this.title = '';
@@ -120,8 +143,8 @@ class CarRadio {
       const native = this.native;
       if (native) {
         if (want === OFF) native.call('radioStop').catch(() => {});
-        else native.call('radioPlay', { url: STATIONS[want].url, volume: VOLUME })
-          .catch((e) => log(`[radio] ${STATIONS[want].call} would not play: ${e?.message || e}`));
+        else native.call('radioPlay', { url: this.urlOf(want), volume: VOLUME })
+          .catch((e) => log(`[radio] ${this.nameOf(want)} would not play: ${e?.message || e}`));
       } else this.webPlay(want);
       this.draw();
     }
@@ -141,12 +164,13 @@ class CarRadio {
         if (asked !== this.playing) return;
         const lost = state === 'failed';
         if (lost !== this.lost) { this.lost = lost; this.draw(); }
-        if (lost) this.native?.call('radioPlay', { url: STATIONS[asked].url, volume: VOLUME }).catch(() => {});
+        // (a car's song is played again from the top when it ends: on repeat)
+        if (lost || (asked === SONG && state !== 'playing' && state !== 'waiting')) this.native?.call('radioPlay', { url: this.urlOf(asked), volume: VOLUME }).catch(() => {});
       }).catch(() => {});
     }
     // the song on now, asked every few seconds while a station plays
     this.titleAt -= dt;
-    if (this.playing !== OFF && this.titleAt <= 0 && this.native) {
+    if (this.playing >= 0 && this.titleAt <= 0 && this.native) {
       this.titleAt = 5;
       this.native.call('radioNow').then((t) => {
         const text = typeof t === 'string' ? t.replace(/^\s*-\s*$/, '') : '';
@@ -164,13 +188,14 @@ class CarRadio {
       a.addEventListener('playing', () => { this.failed = false; if (this.lost) { this.lost = false; this.draw(); } });
     }
     if (want === OFF) { a.pause(); a.removeAttribute('src'); a.load(); this.failed = false; return; }
-    a.src = STATIONS[want].url;
-    a.volume = VOLUME;
+    a.src = this.urlOf(want);
+    a.loop = want === SONG;
+    a.volume = this.volume();
     this.failed = false;
     a.play().catch((e) => {
       // a browser that wants a click on the page first, or a station that's down: tried again shortly
       this.failed = true;
-      log(`[radio] ${STATIONS[want].call} would not play in the browser: ${e?.name || e}`);
+      log(`[radio] ${this.nameOf(want)} would not play in the browser: ${e?.name || e}`);
     });
   }
 
@@ -180,6 +205,13 @@ class CarRadio {
     const cb = document.getElementById('cb-radio');
     if (cb) cb.hidden = !this.carKey;
     if (!this.carKey) return;
+    if (this.song) {
+      if (cb) { cb.querySelector('#cb-radio-name').textContent = this.song.short || '♫'; cb.classList.remove('is-off'); }
+      this.nameEl.textContent = this.song.title;
+      this.subEl.textContent = this.lost ? 'No signal' : this.song.about;
+      this.el.classList.remove('is-phones', 'is-off');
+      return;
+    }
     if (cb) {
       const st = STATIONS[this.station];
       cb.querySelector('use')?.setAttribute('href', this.carKey === 'phones' ? '#i-earbuds' : '#i-radio');
@@ -198,6 +230,23 @@ class CarRadio {
     this.el.classList.toggle('is-off', !s);
   }
 
+  // Lamp: the player's vibe (vibe.js): their own car and their earbuds both tuned to its station, kept for next time
+  setVibe(station) {
+    this.own = station;
+    this.phones = station;
+    this.keep();
+    if (this.carKey === 'own' || this.carKey === 'phones') { this.station = station; this.draw(); }
+    log(`[radio] vibe: ${STATIONS[station]?.call ?? 'off'} in the car and the earbuds`);
+  }
+
+  // Lamp: louder as the police close in (vibe.js from wanted.js's stars): 0 to 1
+  volume() { return Math.min(1, VOLUME * (1 + this.boost * 0.66)); }
+  setBoost(k) {
+    if (Math.abs(k - this.boost) < 0.01) return;
+    this.boost = k;
+    if (this.audio && !this.native) this.audio.volume = this.volume();
+  }
+
   // the player's earbuds are in and playing
   get earbuds() { return this.carKey === 'phones' && this.phones !== OFF; }
 
@@ -211,4 +260,4 @@ class CarRadio {
 // Lamp: a change here goes into the running city (lamp-game.js, "Changes while it's played")
 hot(import.meta).accept();
 
-export { CarRadio };
+export { CarRadio, STATIONS };

@@ -100,6 +100,9 @@ import { AcornPlay, DIAG_START } from './acorn-play.js';
 import { BasketballPlay } from './basketball-play.js';
 import { RockPaperScissor } from './rock-paper-scissor.js';
 import { RideShare } from './ride-share.js';
+import { Witch } from './witch.js';
+import { Vibe } from './vibe.js';
+import { songFor, getMichiganSpot } from './car-songs.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createBankHud, createSecondPlayer, createSplitView } from './split-screen.js';
 import { createCombat } from './combat.js';
@@ -1588,6 +1591,9 @@ async function initApp() {
   const fightNight = new FightNightPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     cue: (kind, at, v) => audioSystem?.cue(kind, at, v), bell: (at) => audioSystem?.trailBell(at),
     onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // the Witch of the Diag: on foot at her table by the block M, F has your cards read (witch.js)
+  const witch = new Witch({ scene, cm: controllerManager, notice: (t, secs) => showNotice(t, secs), audio: () => audioSystem,
+    wantedStars: () => trafficSystem.wantedStars ?? 0, blocked: () => mapSystem.isFullMapOpen, vibe: () => vibe });
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -2093,7 +2099,7 @@ async function initApp() {
   // (the More list closes as one of its ways of getting around is picked)
   const modeMore = document.getElementById('mode-more-popover');
   modeMore?.addEventListener('click', (e) => { if (e.target.closest('button')) modeMore.hidePopover(); });
-  document.getElementById('settings-popover')?.addEventListener('click', (e) => { if (e.target.closest('#btn-captions')) e.currentTarget.hidePopover(); });
+  document.getElementById('settings-popover')?.addEventListener('click', (e) => { if (e.target.closest('#btn-captions, #btn-vibe')) e.currentTarget.hidePopover(); });
   // On a touch screen the game opens in clean view (the eye closed); the player's own choice, or a kept one, stands.
   let hudChosen = false;
   // (once the eye's button works: run once below, where it's wired up, and again whenever a touch screen turns up)
@@ -2192,6 +2198,10 @@ async function initApp() {
     }
   });
   const carRadio = new CarRadio();
+  let michiganHinted = false;
+  // your vibe: J or the music button picks a genre or asks for one, and the chase turns it up (vibe.js)
+  const vibe = new Vibe({ radio: carRadio, notice: (t, secs) => showNotice(t, secs), audio: () => audioSystem,
+    wantedStars: () => trafficSystem.wantedStars ?? 0 });
   // split screen's state (see showSplit), here before anything that reads it
   const split = { on: false, second: null, view: null, offered: false, kept: null, drawn: false };
   // the campus walking tour (walking-tour.js), made once the map and teleporting are (below)
@@ -2520,6 +2530,7 @@ async function initApp() {
     if (fieldGoal.active) return 'Stop kicking';
     if (acorns.active) return acorns.fWord(); // a squirrel climbs trees, and gets into nothing (it leaves by the mode bar)
     if (build.chestAim) return 'Open chest';
+    { const w = witch.words(); if (w) return w; }
     if (p.swing) return 'Jump off';
     if (canUseMdenToggle(p) && isNearMden(p, MDEN_OUTERWEAR_SPOT.interactRadius)) {
       return mdenOuterwearEquipped ? 'Return to normal outfit' : 'Get Michigan gear';
@@ -3669,6 +3680,8 @@ async function initApp() {
       return;
     }
     if (was === 'person' && build.openChest()) return;
+    // the Witch of the Diag: a reading, or the reading put away
+    if (was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus && witch.pressF()) return;
     if (was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus) {
       if (canUseMdenToggle(p) && isNearMden(p, MDEN_OUTERWEAR_SPOT.interactRadius)) { toggleMdenOuterwear(); return; }
       const tee = allowGolf ? teeToPlay(p) : -1;
@@ -4803,6 +4816,7 @@ async function initApp() {
       }
       return;
     }
+    if (what === 'tarot') { witch.pullCards(); return; }
     if (what === 'carillon') {
       if (controllerManager.activeMode !== 'person') travelBy('person');
       const { x, z, heading } = TELEPORT_LOCATIONS.burton;
@@ -6494,6 +6508,8 @@ async function initApp() {
     build.update(dt, !canBuildNow());
     rideShare?.update(dt);
     fightNight.update(dt);
+    witch.update(dt);
+    vibe.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -6551,8 +6567,19 @@ async function initApp() {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;
       carRadio.update(dt, { inCar, carKey: look && `${look.kind}:${look.hex}:${look.style ?? 0}`,
-        own: Boolean(look && isOwnLook(look)), phones: !inCar && mode !== 'helicopter' && mode !== 'eagle', soundOn: audioSystem.enabled });
+        own: Boolean(look && isOwnLook(look)), phones: !inCar && mode !== 'helicopter' && mode !== 'eagle', soundOn: audioSystem.enabled,
+        song: inCar ? songFor(look) : null }); // (a car with a song of its own plays only that: car-songs.js)
       cm.earbuds = carRadio.earbuds; // white earbuds on the player while one plays (controllers.js)
+      // the Michigan car, still in its stall by the Big House: walk up to it and it says what it is
+      const mc = getMichiganSpot();
+      if (mc && mode === 'person') {
+        const p = cm.entities.person.position, d = Math.hypot(p.x - mc.x, p.z - mc.z);
+        if (d < 9 && !michiganHinted) {
+          michiganHinted = true;
+          const there = parkedCars.nearest?.(mc.x, mc.z, 1.5);
+          if (there && songFor(there)) showNotice('The Michigan car. F to get in — it only plays Hail to the Victors. Go Blue!', 4.5);
+        } else if (d > 30) michiganHinted = false;
+      }
     }
     // a dump truck, an excavator or the airstairs truck backing up: its backup alarm, a beep a second
     {
@@ -7213,7 +7240,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { fightNight.dispose(); petPickerListeners.abort(); companion.equip(null); rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
+    dispose() { witch.dispose(); vibe.dispose(); fightNight.dispose(); petPickerListeners.abort(); companion.equip(null); rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
       combatDamage.classList.remove('flash'); combatDamage.style.removeProperty('--low-health-opacity');
       combatCombo.textContent = ''; combatCombo.classList.remove('pop');
       combat.reset(); combatKnockout.hidden = true; combatHud.hidden = true; combatRating.classList.remove('flash');
