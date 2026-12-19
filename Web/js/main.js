@@ -1287,6 +1287,9 @@ async function initApp() {
     airportPart.made.dress(h, 'helicopter');
     controllerManager.teleportActiveTo(at.x, at.z, s.face ? Math.atan2(s.face.x - at.x, s.face.z - at.z) : at.heading, restingHeight(at.x, at.z));
     h.position.set(at.x, restingHeight(at.x, at.z), at.z);
+    h.previousFlightPosition?.copy(h.position);
+    const person = controllerManager.entities.person;
+    if (person.riding === 'helicopter') person.position.copy(h.position);
     // turned to face the Big House, far off up State St
     h.heading = s.face ? Math.atan2(s.face.x - at.x, s.face.z - at.z) : at.heading;
     h.speed = h.verticalSpeed = h.pitchAngle = h.rollAngle = 0;
@@ -6411,21 +6414,32 @@ async function initApp() {
     midblockPart.made.update(elapsed);
     trafficSystem.setStillBodies?.(stillBodies());
     syncSiren();
-    trafficSystem.update(
+    const activeEntity = controllerManager.getActiveEntity();
+    const jetHit = trafficSystem.update(
       dt,
       elapsed,
       cameraSystem.currentPos,
-      bankLobbies.get(0) ? null : controllerManager.getActiveEntity(),
+      bankLobbies.get(0) ? null : activeEntity,
       controllerManager.activeMode,
       cameraSystem.camera,
       split.drawn ? split.second.camera : null,
       split.drawn && !bankLobbies.get(1) ? split.second.cm.getActiveEntity() : null,
       split.drawn ? split.second.cm.activeMode : null,
       rpsCanInvite() ? controllerManager.entities.person.position : null,
-      rpsMovementLocked
+      rpsMovementLocked,
+      controllerManager.isFlyingHelicopter(),
+      heliRoofAt,
+      activeEntity.previousFlightPosition
     );
     updateBankRobbery(dt);
     trialEffects.update(dt);
+    if (jetHit) {
+      trafficSystem.resetPolice();
+      goToStart('helicopter');
+      nextPlayerSave = now + 5000;
+      activeEntity.coasting = false;
+      cameraSystem.update(0, elapsed);
+    }
     mark('player & traffic');
     highwayTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity(), controllerManager.activeMode);
     arterialTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity());

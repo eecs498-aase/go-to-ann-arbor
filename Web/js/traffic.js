@@ -38,6 +38,7 @@ import { speedLimitAt } from './speed-limits.js';
 import { corridorsOf } from './safety-corridors.js';
 import { createWanted, KINDS, ROBBERY_WANTED_STARS } from './wanted.js';
 import { createPoliceHeli } from './police-heli.js';
+import { createPoliceJets } from './police-jets.js';
 import { loadTheRide, createSchedule, createStopSigns, fetchTheRideLive } from './theride.js';
 import { createTrailRides } from './b2b-riders.js';
 import { b2bTop } from './b2b-trail.js';
@@ -4449,6 +4450,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   let robbery = null, robberyCrowd = null, robberyRig = null;
   const chaseTarget = v => v.robberyResponse ? (v.robberyResponse.owner === 0 ? player : player2) : player;
   const policeHeli = createPoliceHeli(scene);
+  const policeJets = createPoliceJets(group);
   // the cruiser the player just hit, which joins first
   let rammedCop = null;
   // the last crash or knock-down, and where: driving off 80 m from it before the police stop them is leaving the scene
@@ -5510,7 +5512,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
 
   function update(dt, elapsed, focusPos = null, playerEntity = null, activeMode = 'car', camera = null, camera2 = null,
-    playerEntity2 = null, activeMode2 = null, rpsPosition = null, rpsMovementLocked = false) {
+    playerEntity2 = null, activeMode2 = null, rpsPosition = null, rpsMovementLocked = false,
+    flyingHelicopter = false, roofAt = null, previousHelicopterPosition = null) {
     lastClock = clock; // (the frame before's: what a vehicle checked then was seen then)
     clock = elapsed;
     // (the jaywalkers' crossings, done with)
@@ -5624,6 +5627,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (ambulance) ambulanceRun(ambulance);
     watchDriving(dt);
     pursuitTick(dt);
+    const jetHit = policeJets.update(dt, flyingHelicopter ? playerEntity : null, wanted.stars, roofAt, previousHelicopterPosition);
     if (trapCar) speedTrap(trapCar, dt);
     gatherSirens();
     if (pulledForPlayer > pulledLogged && clock - pulledLogAt > 5) {
@@ -5803,6 +5807,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       playerEntity.lastCollisionSpark = null;
     }
     updateSparks(dt);
+    return jetHit;
   }
 
   const trailUsers = [];
@@ -6149,6 +6154,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // player did wrong that traffic doesn't see for itself: offence('fixture', 'a tree'), offence('airtime', '2.1 s')
     wanted,
     policeHeli,
+    policeJets,
     // Lamp: all of it let go at once, the game put back to its start (main.js resetGame): the pursuit over, the record
     // wiped and the helicopter gone, nothing said about it
     resetPolice() {
@@ -6156,6 +6162,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       endPursuit('the game reset');
       wanted.clear(clock);
       policeHeli.reset();
+      policeJets.reset();
       scene0 = null; rammedCop = null; takeoff = null; wasUp = false;
     },
     // the clock traffic goes by, for the frame's to go on from when the game's code runs again (main.js)

@@ -271,6 +271,7 @@ const EXIT_SPEED = 4;
 const TRAIN_STEP_DOWN = 3;
 // Higher than this (m) over the ground and out of the helicopter is a parachute jump
 const CHUTE_HEIGHT = 7;
+const HELI_AIRBORNE_CLEARANCE = 0.8;
 // The helicopter's ceiling: high enough for a long skydive (about half a minute of free fall); audio-sources.js has it too
 const HELI_CEILING = 1500;
 // An angel's flight (m/s): up, down, the glide with neither held, and across; and how high above the ground it goes
@@ -899,6 +900,7 @@ class ThirdPersonControllerManager {
       this.placePersonBeside(ridden);
     }
     const active = this.entities[mode];
+    if (mode === 'helicopter' && mode !== before) active.previousFlightPosition?.copy(active.position);
     if (active.mesh) active.mesh.visible = true;
     if (active.helmet) active.helmet.visible = true;
     if (mode === 'person') active._charHidden = false;
@@ -1041,6 +1043,7 @@ class ThirdPersonControllerManager {
       if (ent.helmet) ent.helmet.visible = true;
     } else if (heli) {
       ent.verticalSpeed = ent.pitchAngle = ent.rollAngle = 0;
+      ent.previousFlightPosition?.copy(ent.position);
       ent.tiltPivot.rotation.x = ent.tiltPivot.rotation.z = 0;
       ent.tiltPivot.position.y = HELI_REST;
     }
@@ -2479,8 +2482,8 @@ class ThirdPersonControllerManager {
   exitJump() {
     const mode = this.activeMode, v = this.getActiveEntity();
     if (mode === 'helicopter') {
-      const up = v.position.y - this.helicopterFloor(v, v.position.y);
-      if (up > 0.8) return up > CHUTE_HEIGHT ? 'chute' : 'drop';
+      const floor = this.helicopterFloor(v, v.position.y);
+      if (v.position.y > floor + HELI_AIRBORNE_CLEARANCE) return v.position.y - floor > CHUTE_HEIGHT ? 'chute' : 'drop';
     }
     // (and from one in the air or going over, at any speed: out of its door where it is, not set down on the ground)
     // (never off a train: it's stopped first, enterOrExit)
@@ -2537,7 +2540,7 @@ class ThirdPersonControllerManager {
       const e = this.entities[m];
       // airstairs or a ground truck left standing are taken back as the airport's (nearestGround below)
       if (m === 'car' && GROUND_KINDS.has(e.machine) && !this.airport?.groundHeld && this.airport?.nearestGround?.(e.position.x, e.position.z, 1, e.machine)) continue;
-      if (m === 'helicopter' && e.position.y - this.helicopterFloor(e, e.position.y) > 0.8) continue;
+      if (m === 'helicopter' && e.position.y > this.helicopterFloor(e, e.position.y) + HELI_AIRBORNE_CLEARANCE) continue;
       consider(m, e.position.x, e.position.z, reach);
     }
     // a kayak pulled up on the bank at a put-in (kayak-launches.js)
@@ -6231,9 +6234,16 @@ class ThirdPersonControllerManager {
     return floor;
   }
 
+  isFlyingHelicopter() {
+    if (this.activeMode !== 'helicopter') return false;
+    const h = this.entities.helicopter;
+    return h.craft !== 'plane' && h.position.y > this.helicopterFloor(h, h.position.y, false) + HELI_AIRBORNE_CLEARANCE;
+  }
+
   updateHelicopter(dt, elapsed) {
     const h = this.entities.helicopter;
     if (h.craft === 'plane') return this.updatePlane(dt, elapsed);
+    (h.previousFlightPosition ??= new THREE.Vector3()).copy(h.position);
     const maxHorizSpeed = 74.6; // 167 mph, Survival Flight's Airbus H145 at its never-exceed speed
     // it climbs faster once well above the rooftops, so the ceiling is a minute and a half away, not three
     const maxVertSpeed = 16.0 + 14 * Math.min(1, Math.max(0, (h.position.y - 250) / 250));
