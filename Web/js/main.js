@@ -36,6 +36,10 @@ import { buildCityGrid, restoreCityGrid } from './city-grid.js';
 import { buildOutskirts, paintTown } from './outskirts.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildMurals } from './murals.js';
+import { buildFightNightArena } from './fight-night-arena.js';
+import { buildFightNightCrowd } from './fight-night-crowd.js';
+import { buildFightNightShow } from './fight-night-show.js';
+import { FightNightPlay } from './fight-night-play.js';
 import { buildRailways } from './railways.js';
 import { pumpSpots, canopyFootprints, insideCanopy } from './gas-stations.js';
 import { buildParkedCars } from './parked-cars.js';
@@ -507,6 +511,11 @@ async function initApp() {
   const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/campus-landmarks.js', 'js/more-landmarks.js', 'js/nickels-arcade-details.js', 'js/merge-static.js', 'js/landmarks.js'] });
   const muralsPart = live.keep('muralQuestArt', () => cityPart((g) => buildMurals(g, QUEST_MURALS), { still: true }),
     { inputs: [heights], from: ['js/art-places.js', 'js/murals.js', 'js/mural-quest.js'] });
+  // Fight Night at the Big House: the ring, ramp, stage and lights at midfield (fight-night-arena.js, docs/fight-night.md)
+  const fightNightPart = live.keep('fightNight', () => cityPart((g) => buildFightNightArena(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/fight-night-arena.js', 'js/stadium-geodata.js'] });
+  // and its crowd: fans in the sideline stands and ringside, posed once and moved on the GPU (fight-night-crowd.js)
+  const fightCrowdPart = live.keep('fightCrowd', () => cityPart((g) => buildFightNightCrowd(g)), { inputs: [heights], from: ['js/fight-night-crowd.js', 'js/pedestrians.js', 'js/stadium-geodata.js'] });
+  const fightShowPart = live.keep('fightShow', () => cityPart((g) => buildFightNightShow(g)), { inputs: [heights], from: ['js/fight-night-show.js', 'js/fight-night-timeline.js', 'js/pedestrians.js'] });
   // the parking structures, to drive up floor by floor; they stand in for the survey's blocks (parking-structures.js)
   const parkingPart = await live.keep('parkingStructures', () => cityPart((g) => buildParkingStructures(g), { cull: setupSceneCulling, still: true }),
     { inputs: [heights], from: ['js/parking-structures.js', 'data/parking-structures.json'] });
@@ -516,7 +525,7 @@ async function initApp() {
   const restroomsPart = await live.keep('restrooms', () => cityPart((g) => buildRestrooms(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/restrooms.js', 'data/restrooms.json'] });
   // houses drafted from street photos by Open Facades, each in place of the survey's block where it really stands (drafted-houses.js)
   const draftedPart = await live.keep('draftedHouses', () => cityPart((g) => buildDraftedHouses(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/drafted-houses.js', 'js/drafted/spec-render.js', 'js/drafted/generator.js', 'js/drafted-yards.js', 'data/drafted-houses.json'] });
-  const landmarkColliders = [...landmarks.made.colliders, ...parkingPart.made.colliders, ...bandShellPart.made.colliders, ...restroomsPart.made.colliders, ...draftedPart.made.colliders];
+  const landmarkColliders = [...landmarks.made.colliders, ...fightNightPart.made.colliders, ...parkingPart.made.colliders, ...bandShellPart.made.colliders, ...restroomsPart.made.colliders, ...draftedPart.made.colliders];
   markInit('landmarks');
   await showLoadingStage('Generating building footprints and facades...');
   // house numbers by the front doors (build-addresses.py, the city's Address Points)
@@ -541,7 +550,7 @@ async function initApp() {
   const shopTypeBytes = await asset('data/shop-types.json');
   setShopTypes(shopTypeBytes ? JSON.parse(new TextDecoder().decode(shopTypeBytes)) : null);
   const blocks = live.keep('blocks', () => cityPart((g) => buildCityBlocks(g, landmarkColliders, addresses, gasStations), { cull: setupSceneCulling, still: true }),
-    { inputs: [heights, landmarks, parkingPart, bandShellPart, restroomsPart, draftedPart], from: [CITY_MAP, ...BUILDING_DATA, 'data/addresses.json', 'data/districts.json', 'data/gas-stations.json', 'data/roof-shapes.json', 'data/building-looks.json', 'data/shop-types.json', 'js/shop-types.js', 'js/buildings.js', 'js/building-footprints.js', 'js/building-details.js', 'js/tsl-materials.js', 'js/houses.js', 'js/trees.js'] });
+    { inputs: [heights, landmarks, fightNightPart, parkingPart, bandShellPart, restroomsPart, draftedPart], from: [CITY_MAP, ...BUILDING_DATA, 'data/addresses.json', 'data/districts.json', 'data/gas-stations.json', 'data/roof-shapes.json', 'data/building-looks.json', 'data/shop-types.json', 'js/shop-types.js', 'js/buildings.js', 'js/building-footprints.js', 'js/building-details.js', 'js/tsl-materials.js', 'js/houses.js', 'js/trees.js'] });
   const cityBlocks = blocks.made;
   markInit('blocks');
   // Lamp: the far city, every building and house past the detailed ones' reach as a plain block (far-city.js)
@@ -982,7 +991,7 @@ async function initApp() {
   bankBoundary.visible = false;
   scene.add(bankBoundary);
   let boundaryBranch = null;
-  const parts = [rigsPart, specialsPart, shopRoomsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, crowsPart, outskirtsPart, landmarks, muralsPart, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
+  const parts = [rigsPart, specialsPart, shopRoomsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, crowsPart, outskirtsPart, landmarks, muralsPart, fightNightPart, fightCrowdPart, fightShowPart, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
   for (const part of parts) {
     scene.add(part.group);
     cullAlso(part.culled);
@@ -1549,6 +1558,10 @@ async function initApp() {
     onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // driving for A2 Rides (ride-share.js): made once the map is, below; U in a car goes online
   let rideShare = null;
+  // a bout of your own in the ring at the Big House: by the ring on foot, Fight (fight-night-play.js)
+  const fightNight = new FightNightPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
+    cue: (kind, at, v) => audioSystem?.cue(kind, at, v), bell: (at) => audioSystem?.trailBell(at),
+    onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -2155,6 +2168,11 @@ async function initApp() {
   controlHints.build = [{ keys: ['Mouse'], does: 'Aim' }, { keys: ['Click'], does: 'Fire' }, { keys: ['Wheel'], does: 'Tool' }, { keys: ['KeyZ'], does: 'Piece' }, { keys: ['Right click'], does: 'Turn' }, { keys: ['[', ']'], does: 'Gun · Material' }, { keys: ['KeyY'], does: 'Leave Build Mode' },
     { keys: ['KeyF'], pad: [BUTTON.X], does: '', getIn: true }];
   // On a playground swing: forward and back pump it, F jumps off
+  // In the ring (fight-night-play.js): side-on to the camera, A / D in and out, W / S round the opponent
+  // (its own set: controlHints.fight is a quest's fight, quest-fight.js)
+  controlHints.ring = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'In · Out' }, { keys: ['KeyW', 'KeyS'], does: 'Circle' },
+    { keys: ['Space'], pad: [BUTTON.A], does: 'Punch' }, { keys: ['KeyQ'], does: 'Kick' }, { keys: ['ShiftLeft'], does: 'Block' },
+    { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Throw' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Leave the ring' }];
   controlHints.swing = [{ keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Pump' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Jump off' }];
   // Getting out of a car on the move or the helicopter in the air is a jump, and its hint says so
   let jumpOut = false;
@@ -2366,6 +2384,7 @@ async function initApp() {
     if (p.onBus) return 'Get off';
     if (basketball.active) return 'Stop basketball';
     if (golf.active) return 'Stop golfing';
+    if (fightNight.active) return 'Leave the ring';
     if (fishing.active) return 'Stop fishing';
     if (baseball.active || cricket.active) return 'Stop playing';
     if (fieldGoal.active) return 'Stop kicking';
@@ -2387,6 +2406,7 @@ async function initApp() {
     }
     if (!p.sitting && teeToPlay(p) >= 0) return 'Play golf';
     if (!p.sitting && spotToFish(p) >= 0) return 'Fish';
+    if (!p.sitting && fightNight.ringNear(p) && fightNight.offer()) return fightNight.offer();
     if (!p.sitting && quest.actionNear(p.position)) return quest.actionNear(p.position);
     if (!p.sitting && homeToPlay(p)) return 'Play ball';
     if (!p.sitting && kickHere(p)) return 'Kick a field goal';
@@ -2534,6 +2554,7 @@ async function initApp() {
     if (mode === 'person' && cricket.active) mode = 'cricket';
     if (mode === 'person' && missions?.fighting) mode = 'fight';
     if (mode === 'person' && build.active) mode = 'build';
+    if (mode === 'person' && fightNight.active) mode = 'ring';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
     if (mode === 'person' && controllerManager.aimWalkVelocity) mode = 'aimWalk';
     const trialWeapon = mode === 'person' && TRIAL_WEAPONS[shrineTrial?.weapon];
@@ -3083,6 +3104,7 @@ async function initApp() {
     tour?.onReset();
     build.quit();
     if (rideShare?.online) rideShare.goOffline(null);
+    if (fightNight.active) fightNight.quit();
     p.fallen = null;
     // (and the computer judged afresh: see watchWork)
     save('slowWork', null);
@@ -3480,6 +3502,7 @@ async function initApp() {
     if (was === 'person' && basketball.active) { basketball.quit(); return; }
     if (was === 'person' && golf.active) { if (allowGolf) golf.quit(); return; }
     if (was === 'person' && fishing.active) { fishing.quit(); return; }
+    if (was === 'person' && fightNight.active) { fightNight.quit('Out of the ring'); return; }
     if (was === 'person' && baseball.active) { baseball.quit(); return; }
     if (was === 'person' && fieldGoal.active) { fieldGoal.quit(); return; }
     if (was === 'person' && cricket.active) { cricket.quit(); return; }
@@ -3522,6 +3545,7 @@ async function initApp() {
       if (homeToPlay(p)) { baseball.start(); return; }
       if (kickHere(p)) { fieldGoal.start(); return; }
       if (creaseToPlay(p)) { cricket.start(); return; }
+      if (fightNight.ringNear(p) && fightNight.offer()) { fightNight.start(); return; }
     }
     if (was === 'person' && canHailBoober(p)) {
       const boober = booberInReach(p);
@@ -4632,6 +4656,19 @@ async function initApp() {
       setTimeout(() => { if (rideShare && !rideShare.online) rideShare.press(); }, 400);
       return;
     }
+    // (Fight Night: on foot beside the ring at the Big House, and at night, when the arena's open)
+    if (what === 'fightnight') {
+      if (controllerManager.activeMode !== 'person') travelBy('person');
+      if (fightNight.event?.phase === 'closed' || !fightNight.offer()) selectTime('midnight', 2);
+      const spot = fightNight.ringside();
+      if (spot) {
+        teleportTo(spot.x, spot.z, spot.heading);
+        const p = controllerManager.entities.person;
+        if (p.position.y < spot.y) { p.position.y = spot.y; p.mesh?.position.copy(p.position); }
+        showNotice('Fight Night: press F by the ring to fight', 4);
+      }
+      return;
+    }
     if (what === 'carillon') {
       if (controllerManager.activeMode !== 'person') travelBy('person');
       const { x, z, heading } = TELEPORT_LOCATIONS.burton;
@@ -5179,6 +5216,8 @@ async function initApp() {
       inTrainingRange(cm.activeMode, cm.entities.person, stop, stop.y));
   }
   document.getElementById('btn-campus').onclick = () => campusUI.tree();
+  // Fight Night's mark at the stadium while the arena's open (fight-night-play.js sets mapSystem.fightNight)
+  fightNight.map = mapSystem;
   // A2 Rides (ride-share.js): fares and tips go in the one wallet (money.js)
   rideShare = new RideShare({ scene, cm: controllerManager, cameraSystem, mapSystem, trafficSystem,
     notice: (t, secs) => showNotice(t, secs), soundOn: () => audioSystem.enabled, pay: (n, why) => money?.pay(n, why) });
@@ -6315,6 +6354,7 @@ async function initApp() {
     }
     build.update(dt, !canBuildNow());
     rideShare?.update(dt);
+    fightNight.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -6334,6 +6374,7 @@ async function initApp() {
       controllerManager.update(playerDt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null, rpsMovementLocked);
     }
     updateCarillonEntry();
+    fightNight.afterPlayer(); // the championship belt, on the player as they're drawn now
     paintball.afterControllers(dt);
     blockMQuest.update(controllerManager);
     // Resolve the bat slam using ground or enemy contact after this frame's movement.
@@ -6459,6 +6500,8 @@ async function initApp() {
     controlsPart.made.update(elapsed);
     pedSignalsPart.made.update(elapsed);
     midblockPart.made.update(elapsed);
+    fightShowPart.made.update(elapsed, cameraSystem.camera);
+    fightCrowdPart.made.update(dt, cameraSystem.camera);
     trafficSystem.setStillBodies?.(stillBodies());
     syncSiren();
     const activeEntity = controllerManager.getActiveEntity();
@@ -7031,7 +7074,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { petPickerListeners.abort(); companion.equip(null); rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
+    dispose() { fightNight.dispose(); petPickerListeners.abort(); companion.equip(null); rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
       combatDamage.classList.remove('flash'); combatDamage.style.removeProperty('--low-health-opacity');
       combatCombo.textContent = ''; combatCombo.classList.remove('pop');
       combat.reset(); combatKnockout.hidden = true; combatHud.hidden = true; combatRating.classList.remove('flash');

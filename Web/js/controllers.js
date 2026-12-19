@@ -3457,6 +3457,8 @@ class ThirdPersonControllerManager {
         const air = p.position.y - groundY;
         const jumpAir = p.jumping ? Math.max(0.006, air) : p.jumpPrep > 0 ? -(1 - p.jumpPrep / 0.085) : air > 0.3 ? air : 0;
         if (p.golf || p.fishing || p.baseball || p.fieldGoal || p.wicket) p.rig.perch(this._sitRoot(p), (p.golf || p.fishing || p.baseball || p.fieldGoal || p.wicket).pose);
+        // in the ring at the Big House (fight-night-play.js): its own root, which can lay them flat on the canvas
+        else if (p.fight) p.rig.perch(p.fight.root, p.fight.pose);
         else if (p.sitting) p.rig.perch(this._sitRoot(p), this._sitPose(p.sitting));
         else if (p.swing) p.rig.perch(p.swing.root, p.swing.pose);
         else if (p.beamed) p.rig.skydive(dt, p.position.x, p.position.y + 0.5, p.position.z, p.heading, 0.35, 0, 0, 0);
@@ -3628,7 +3630,7 @@ class ThirdPersonControllerManager {
     if (this.activeMode === 'person') {
       this.updatePerson(dt, personMovementLocked);
       const p = this.entities.person;
-      if (!p.riding && !p.booberRide && !p.sitting && !p.swing && !p.golf && !p.fishing && !p.working && !p.baseball && !p.fieldGoal && !p.wicket && !p.onBus) this.trainStrike(p, 0.4);
+      if (!p.riding && !p.booberRide && !p.sitting && !p.swing && !p.golf && !p.fishing && !p.working && !p.baseball && !p.fieldGoal && !p.wicket && !p.fight && !p.onBus) this.trainStrike(p, 0.4);
     } else {
       person.manualJump = false;
       if (person.riding) {
@@ -4363,7 +4365,7 @@ class ThirdPersonControllerManager {
     }
     // lined up over a golf ball or a field goal, in the batter's box or at the crease (golf-play.js,
     // fieldgoal-play.js, baseball-play.js and cricket-play.js place and pose them)
-    if (p.golf || p.fishing || p.baseball || p.fieldGoal || p.wicket) { p.speed = p.verticalVel = 0; p.grounded = true; return; }
+    if (p.golf || p.fishing || p.baseball || p.fieldGoal || p.wicket || p.fight) { p.speed = p.verticalVel = 0; p.grounded = true; return; }
     // at work inside a shop (work-shift.js moves them about its room and holds them on its floor)
     if (p.working) { p.verticalVel = 0; p.grounded = true; return; }
     if (p.sitting) {
