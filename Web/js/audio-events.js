@@ -281,6 +281,45 @@ function crashDebris(ctx, seed) {
   }, 0.55);
 }
 
+// A car's fuel tank going up (explosions.js): the sharp crack of it, a deep thump that drops in pitch, the boom's
+// low roar and a long rumbling tail as it rolls away down the street
+function blastBoom(ctx, seed) {
+  const random = randomSource(seed);
+  const low = 1 - Math.exp(-TAU * 90 / ctx.sampleRate), mid = 1 - Math.exp(-TAU * 420 / ctx.sampleRate), high = 1 - Math.exp(-TAU * 2600 / ctx.sampleRate);
+  let a = 0, b = 0, c = 0, phase = 0;
+  const swell = 0.45 + random() * 0.2;
+  return makeBuffer(ctx, 2.8, (t) => {
+    const noise = random() * 2 - 1;
+    a += (noise - a) * low; b += (noise - b) * mid; c += (noise - c) * high;
+    const crack = Math.exp(-t / 0.016) * (1 - Math.exp(-t * 5000));
+    const boom = (1 - Math.exp(-t * 260)) * Math.exp(-t / swell);
+    const tail = (1 - Math.exp(-t * 14)) * Math.exp(-t / 1.15);
+    phase += (30 + 42 * Math.exp(-t * 6)) / ctx.sampleRate;
+    const thump = Math.sin(TAU * phase) * Math.exp(-t / 0.32) * (1 - Math.exp(-t * 600));
+    return a * boom * 10 + thump * 0.85 + (b - a) * tail * 1.5 + (c - b) * crack * 2.4 + (noise - c) * crack * 0.7;
+  }, 0.9);
+}
+
+// A house coming down (building-damage.js): a long low rumble swelling and dying away, with the cracks and crunches of
+// its frame giving and its walls breaking up through it
+function collapseRumble(ctx, seed) {
+  const random = randomSource(seed);
+  const low = 1 - Math.exp(-TAU * 70 / ctx.sampleRate), mid = 1 - Math.exp(-TAU * 320 / ctx.sampleRate), high = 1 - Math.exp(-TAU * 1900 / ctx.sampleRate);
+  const cracks = Array.from({ length: 26 }, () => ({ time: random() ** 1.3 * 3.4, decay: 0.008 + random() * 0.05, level: 0.3 + random() * 0.7 }));
+  let a = 0, b = 0, c = 0;
+  return makeBuffer(ctx, 4.4, (t) => {
+    const noise = random() * 2 - 1;
+    a += (noise - a) * low; b += (noise - b) * mid; c += (noise - c) * high;
+    const env = smoothstep(t / 0.2) * Math.exp(-Math.max(0, t - 0.8) / 1.3) * (0.85 + 0.15 * Math.sin(t * 9 + Math.sin(t * 3)));
+    let crunch = 0;
+    for (const k of cracks) {
+      const local = t - k.time;
+      if (local > 0 && local < k.decay * 8) crunch += Math.exp(-local / k.decay) * (1 - Math.exp(-local * 3000)) * k.level;
+    }
+    return a * env * 7 + (b - a) * env * 1.3 + (c - b) * crunch * 1.6 + (noise - c) * crunch * 0.35;
+  }, 0.85);
+}
+
 function gustBuffer(ctx) {
   // Low-rate, looping control signal: uneven overlapping gusts with a smooth seam, rather than a sine LFO.
   const sampleRate = 8000, duration = 24;
@@ -862,6 +901,8 @@ export function createEventResources(ctx, resources) {
   lazy(out, 'arc', () => [arcPop(ctx, 2501), arcPop(ctx, 2502), arcPop(ctx, 2503)]);
   lazy(out, 'vent', () => ventHiss(ctx, 2601));
   lazy(out, 'fence', () => [fenceCrack(ctx, 2701), fenceCrack(ctx, 2702)]);
+  lazy(out, 'blast', () => [blastBoom(ctx, 2801), blastBoom(ctx, 2802)]);
+  lazy(out, 'collapse', () => collapseRumble(ctx, 2901));
   const animals = {
     chatter: () => [chatter(ctx, 1301), chatter(ctx, 1302)],
     quack: () => [quack(ctx, 1401), quack(ctx, 1402)],
@@ -894,7 +935,7 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const levels = { pop: 0.5, footstep: 0.22, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.22, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
     coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5,
-    bark: 0.29, meow: 0.25, dook: 0.20 };
+    bark: 0.29, meow: 0.25, dook: 0.20, explosion: 0.95, collapse: 0.8 };
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
   const gain = ctx.createGain();
   gain.gain.value = intensity * levels[kind];
@@ -1031,6 +1072,17 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     // chain link (low intensity) snaps duller and lower
     const set = resources.fence;
     play(set[Math.floor(random() * set.length)], start, (intensity < 0.5 ? 0.7 : 1) * (0.92 + random() * 0.16));
+  } else if (kind === 'explosion') {
+    // the boom, the crunch of the car's body tearing over it, and its pieces raining down after
+    const set = resources.blast;
+    play(set[Math.floor(random() * set.length)], start, 0.9 + random() * 0.15);
+    const v = Math.floor(random() * resources.crashes.metal.length);
+    play(resources.crashes.metal[v], start + 0.01, 0.7 + random() * 0.1, 0.6);
+    for (let i = 0; i < 3; i++) play(resources.crashes.debris[(v + i) % resources.crashes.debris.length], start + 0.6 + i * 0.35 + random() * 0.2, 0.8 + random() * 0.3, 0.35);
+  } else if (kind === 'collapse') {
+    play(resources.collapse, start, 0.92 + random() * 0.12);
+    const v = Math.floor(random() * resources.crashes.debris.length);
+    for (let i = 0; i < 4; i++) play(resources.crashes.debris[(v + i) % resources.crashes.debris.length], start + 0.3 + i * 0.5 + random() * 0.3, 0.6 + random() * 0.3, 0.5);
   } else if (kind === 'backup') {
     play(resources.backup, start, 1);
   } else if (kind === 'whup' || kind === 'flick') {

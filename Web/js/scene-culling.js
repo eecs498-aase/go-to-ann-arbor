@@ -2,6 +2,7 @@ import { TIER, XBOX } from './device-tier.js';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hot } from '../lamp-game.js';
+import { collapsible } from './building-damage.js';
 
 // Spatial culling for the island-wide static geometry. Most of the town's street furniture and building massing is
 // built as a handful of instanced meshes spanning the whole island (bounding spheres ~7 km across), which three.js can
@@ -334,6 +335,8 @@ function setupSceneCulling(scene, roots, shadow = null) {
         m = new THREE.MeshBasicNodeMaterial({ side: side.side, color: 0x000000 });
         m.shadowSide = side.shadowSide;
         m.name = 'ShadowProxy';
+        // (a house come down casts the heap it's become, not the house it was: building-damage.js)
+        collapsible(m);
         proxyMaterials.set(side, m);
       }
       return m;

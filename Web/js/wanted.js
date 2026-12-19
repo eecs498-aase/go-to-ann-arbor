@@ -34,7 +34,10 @@ const KINDS = {
   // Lamp: the paintball marker (paintball.js): each person hit is one count, called in by whoever sees it, two stars at
   // once (`floor`, past what its sev would give), then about three hits make three stars, six four and nine five. Not
   // assault: the city's own disorderly-conduct ordinance (Ann Arbor City Code 9:62, acts prohibited), a misdemeanour
-  paintball: { sev: 3, floor: 2, stars: 'always', fine: 500, law: 'Ann Arbor City Code 9:62', what: 'Disorderly conduct: hitting people with paintballs' }
+  paintball: { sev: 3, floor: 2, stars: 'always', fine: 500, law: 'Ann Arbor City Code 9:62', what: 'Disorderly conduct: hitting people with paintballs' },
+  // a car blown up and a building wrecked near the player (main.js onBlast, building-damage.js): somebody calls it in
+  explosion: { sev: 3, stars: 'always', fine: 10000, jail: 1825, law: 'MCL 750.74', what: 'Burning personal property: a car set alight' },
+  building: { sev: 2, stars: 'always', fine: 10000, jail: 1825, law: 'MCL 750.380', what: 'Malicious destruction of a building' }
 };
 const ORDER = Object.keys(KINDS);
 // what's knocked down, by the kind knockdowns.js gives it: one, and more than one

@@ -134,7 +134,8 @@ function createWireSparks(scene, { cue = null } = {}) {
     if (n) P.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  return { tear, snap, scrape, charge, update };
+  // (a blast's sparks, explosions.js: the same streaks flung every way, with no arc's crack of their own)
+  return { tear, snap, scrape, charge, update, burst };
 }
 
 export { createWireSparks };

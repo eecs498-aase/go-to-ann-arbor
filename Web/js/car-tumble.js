@@ -151,6 +151,9 @@ function stepTumble(T, dt, ground, curb, right = true, rock = 0) {
       if (_c.y >= g) continue;
       _vp.crossVectors(T.w, r).add(T.v);
       if (_vp.y < 0) {
+        // (the hardest the body, not a wheel, comes down on the ground this step, and where on it: its roof or side
+        // dented by it, car-damage.js, read by whoever steps it)
+        if ((cy > 0 || !upright) && -_vp.y > (T.hitV || 0)) { T.hitV = -_vp.y; (T.hitAt ??= {}).x = cx; T.hitAt.y = cy + CH; T.hitAt.z = cz; }
         _d.set(0, 1, 0);
         const jn = -(1 + (_vp.y < -2 ? 0.25 : 0)) * _vp.y / along(_d, Iinv);
         apply(jn, _d, Iinv);
