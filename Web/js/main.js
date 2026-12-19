@@ -103,6 +103,7 @@ import { RideShare } from './ride-share.js';
 import { Witch } from './witch.js';
 import { Vibe } from './vibe.js';
 import { songFor, getMichiganSpot } from './car-songs.js';
+import { NightAnimals } from './night-animals.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createBankHud, createSecondPlayer, createSplitView } from './split-screen.js';
 import { createCombat } from './combat.js';
@@ -1594,6 +1595,12 @@ async function initApp() {
   // the Witch of the Diag: on foot at her table by the block M, F has your cards read (witch.js)
   const witch = new Witch({ scene, cm: controllerManager, notice: (t, secs) => showNotice(t, secs), audio: () => audioSystem,
     wantedStars: () => trafficSystem.wantedStars ?? 0, blocked: () => mapSystem.isFullMapOpen, vibe: () => vibe });
+  // feral animals at night (night-animals.js), when Activities > Night creatures has them out: they come at the
+  // player on foot, and the paintball marker (paintball.js, Tab) chases them off (student-features: one marker for all)
+  const nightPatrol = { on: false };
+  const nightAnimals = new NightAnimals({ scene, cm: controllerManager, cameraSystem, canvas: renderer.domElement, notice: (t, secs) => showNotice(t, secs),
+    isNight: () => nightPatrol.on && lightingSystem.lookId === 'midnight', setTime: (id) => selectTime(id), busy: () => golf.active || fishing.active || mapSystem.isFullMapOpen,
+    onChange: () => renderControlHints(controllerManager.activeMode), cue: (kind, at, loud) => audioSystem?.cue(kind, at, loud) });
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -1664,6 +1671,8 @@ async function initApp() {
   globalThis.__paintball?.dispose?.();
   const paintball = globalThis.__paintball = createPaintball({ scene, cm: controllerManager, cameraSystem, traffic: trafficSystem, audio: audioSystem,
     canvas: renderer.domElement, isMapOpen: () => mapSystem.isFullMapOpen, log, onHintsChange: () => renderControlHints(controllerManager.activeMode) });
+  // (the marker's balls chase off the night animals too: night-animals.js paintStep)
+  paintball.addTarget((ax, ay, az, bx, by, bz, hex) => nightAnimals.paintStep(ax, ay, az, bx, by, bz, hex));
   // storms, the live wind, fireflies and the sounds of outdoors (outdoors.js)
   const outdoors = createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray });
 
@@ -4824,6 +4833,18 @@ async function initApp() {
       return;
     }
     if (what === 'tarot') { witch.pullCards(); return; }
+    // (the night animals out, at night, on foot with the marker drawn; picked again, they go back)
+    if (what === 'night') {
+      nightPatrol.on = !nightPatrol.on;
+      if (nightPatrol.on) {
+        if (controllerManager.activeMode !== 'person') travelBy('person');
+        if (lightingSystem.lookId !== 'midnight') selectTime('midnight', 2);
+        nightAnimals.restart();
+        setTimeout(() => { if (paintball.enabled && !paintball.drawn) paintball.draw(true); }, 600);
+        showNotice('Night creatures: Tab draws your marker, Q aims, click fires', 4);
+      } else showNotice('The night creatures go back to the woods', 2.5);
+      return;
+    }
     if (what === 'carillon') {
       if (controllerManager.activeMode !== 'person') travelBy('person');
       const { x, z, heading } = TELEPORT_LOCATIONS.burton;
@@ -5308,6 +5329,11 @@ async function initApp() {
         step: s.stop ? `${s.carrying ? 'Deliver to' : 'Pick up at'} ${s.stop.name}` : `${s.offers} offers waiting · P for the phone`,
         where: Number.isFinite(s.stop?.x) ? { x: s.stop.x, z: s.stop.z, label: s.stop.name } : null });
     }
+    if (nightPatrol.on) {
+      rows.push({ id: 'night', kicker: 'Night creatures', title: `${nightAnimals.score} chased off · ${nightAnimals.hearts} hearts`,
+        step: nightAnimals.over ? 'Round over: Restart, or Activities to stop' : lightingSystem.lookId === 'midnight' ? 'Tab draws your marker, Q aims, click fires' : 'They come out at night',
+        where: null });
+    }
     if (rideShare?.online) {
       const r = rideShare.ride, st = rideShare.state;
       rows.push({ id: 'rides', kicker: 'A2 Rides · online', title: r ? `${r.name} to ${r.place}` : 'Waiting for a request',
@@ -5371,6 +5397,8 @@ async function initApp() {
       inTrainingRange(cm.activeMode, cm.entities.person, stop, stop.y));
   }
   document.getElementById('btn-campus').onclick = () => campusUI.tree();
+  // the night animals' dots on the minimap (city-map.js)
+  mapSystem.animals = nightAnimals;
   // Fight Night's mark at the stadium while the arena's open (fight-night-play.js sets mapSystem.fightNight)
   fightNight.map = mapSystem;
   // A2 Rides (ride-share.js): fares and tips go in the one wallet (money.js)
@@ -6517,6 +6545,7 @@ async function initApp() {
     fightNight.update(dt);
     witch.update(dt);
     vibe.update(dt);
+    nightAnimals.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -7016,7 +7045,9 @@ async function initApp() {
         const animalsReady = !XBOX && animalsPart.made?.toPrepare ? compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' }) : null;
         // the Night Run's gates, bands and ghost, so starting one compiles nothing: after those two, not alongside them
         // (three.js keeps one compile's state at a time: a third at once was seen to find it taken, night-run.js)
-        Promise.allSettled([carsReady, animalsReady]).then(() => compileLater([nightRun.toPrepare()], { detached: true, what: 'the Night Run gates and ghost' }));
+        // and then the night animals, their paintballs and splats (night-animals.js), before the first night
+        Promise.allSettled([carsReady, animalsReady]).then(() => compileLater([nightRun.toPrepare()], { detached: true, what: 'the Night Run gates and ghost' }))
+          .then(() => compileLater([nightAnimals.toPrepare()], { detached: true, what: 'night animals' })).catch(() => {});
         audioSystem.ready = true;
         // Lamp: the Mac app lets the page play sound unasked, so the city is heard as it appears, not at the first key
         audioSystem.unlock();
@@ -7247,7 +7278,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { witch.dispose(); vibe.dispose(); fightNight.dispose(); petPickerListeners.abort(); companion.equip(null); rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
+    dispose() { nightAnimals.dispose(); witch.dispose(); vibe.dispose(); fightNight.dispose(); petPickerListeners.abort(); companion.equip(null); rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
       combatDamage.classList.remove('flash'); combatDamage.style.removeProperty('--low-health-opacity');
       combatCombo.textContent = ''; combatCombo.classList.remove('pop');
       combat.reset(); combatKnockout.hidden = true; combatHud.hidden = true; combatRating.classList.remove('flash');

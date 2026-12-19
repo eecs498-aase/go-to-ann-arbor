@@ -1013,6 +1013,8 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
     }
   }
 
+  // what else a ball can hit, each `(ax, ay, az, bx, by, bz, hex) => hit?` for one step of its flight (addTarget)
+  const targets = [];
   function updateBalls(dt) {
     let n = 0;
     for (const b of flying) {
@@ -1020,6 +1022,8 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
       const vy = b.vy - GRAVITY * dt;
       const nx = b.x + b.vx * dt, ny = b.y + (b.vy + vy) * 0.5 * dt, nz = b.z + b.vz * dt;
       b.vy = vy;
+      // (something else's to hit first: the night animals, night-animals.js paintStep, given by main.js addTarget)
+      if (targets.some((hitAlong) => hitAlong(b.x, b.y, b.z, nx, ny, nz, b.hex))) { b.live = false; sound('splat', { x: nx, y: ny, z: nz }, 0.8); continue; }
       const h = trace(b.x, b.y, b.z, nx, ny, nz);
       if (h) { b.live = false; landed(b, h); continue; }
       b.d += Math.hypot(nx - b.x, ny - b.y, nz - b.z);
@@ -1157,6 +1161,7 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
 
   return {
     beforeControllers, afterControllers, update, gauge, reset, dispose, trace,
+    addTarget(hitAlong) { targets.push(hitAlong); },
     get enabled() { return enabled; },
     get drawn() { return S.drawn; },
     get aiming() { return S.aiming; },
