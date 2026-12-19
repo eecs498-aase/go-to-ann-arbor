@@ -1,6 +1,6 @@
 # Manual pet testing checklist
 
-Use the [pet spec](../PETS.md) for the acceptance criteria. Run the checklist in the full city, using a fresh private browser window or a dedicated test profile.
+Use the [pet spec](../docs/features/pets.md) for the acceptance criteria. Run the checklist in the full city, using a fresh private browser window or a dedicated test profile.
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory Web

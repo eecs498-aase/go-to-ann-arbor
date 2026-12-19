@@ -4,7 +4,7 @@ import { groundHeight, waterLevel, riverDepth } from './terrain.js';
 import { polygonContains } from './building-collision.js';
 import { TIER, XBOX, TOUCH_DEVICE } from './device-tier.js';
 
-// Lamp: the paintball marker (PAINTBALL.md). The player on foot carries one: Tab draws it and slings it on their back
+// Lamp: the paintball marker (docs/features/paintball.md). The player on foot carries one: Tab draws it and slings it on their back
 // again, Q held aims it over the shoulder, a click fires one ball, Z reloads. Each ball is a real projectile, flying at
 // 90 m/s with a quarter of gravity's pull, stepped each frame against the people, the cars, the buildings and what
 // stands on the street, and the ground; where it hits it leaves a splat of its colour that fades away after about
