@@ -93,6 +93,7 @@ import { NIGHT_RUN as NIGHT_RUN_COURSE } from './night-run-course.js';
 import { AcornPlay, DIAG_START } from './acorn-play.js';
 import { BasketballPlay } from './basketball-play.js';
 import { RockPaperScissor } from './rock-paper-scissor.js';
+import { RideShare } from './ride-share.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createBankHud, createSecondPlayer, createSplitView } from './split-screen.js';
 import { createCombat } from './combat.js';
@@ -1544,6 +1545,8 @@ async function initApp() {
     cue: (kind, at, intensity, options) => audioSystem?.cue(kind, at, intensity, options),
     notice: (t, secs) => showNotice(t, secs),
     onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  // driving for A2 Rides (ride-share.js): made once the map is, below; U in a car goes online
+  let rideShare = null;
   // the fishing spots on the maps, each a blue fish sign, and found by the map's search (city-map.js); one gone to from
   // the map stands you on it on foot, facing the water (toFishingSpot)
   for (const s of fishing.spotsHere()) {
@@ -1688,6 +1691,7 @@ async function initApp() {
   cameraSystem.onJumpStats = ({ air, distanceFt, heightFt }) => {
     showNotice(`${air.toFixed(1)} s airtime · ${Math.round(distanceFt)} ft · ${Math.round(heightFt)} ft high`, 3.5);
     trafficSystem.offence?.('airtime', `${air.toFixed(1)} s in the air`);
+    rideShare?.onJump(air);
   };
   // something beside the road knocked down by the player's car, on their record too
   controllerManager.onFelled = (kind) => trafficSystem.offence?.('fixture', kind);
@@ -1699,6 +1703,7 @@ async function initApp() {
     audioSystem.cue('thud', _thudAt, Math.min(1, 0.4 + speed / 20));
     rumble(who, Math.min(1, 0.3 + speed / 25), Math.min(1, 0.2 + speed / 30), 0.25);
     log(`Knocked someone down at ${speed.toFixed(1)} m/s`);
+    if (!who) rideShare?.onPedestrian();
   });
   // the player hit by a car, on foot or on the bike
   // a cyclist on the Border to Border Trail ringing to pass (traffic.js, b2b-riders.js)
@@ -1958,6 +1963,7 @@ async function initApp() {
   touchControls.onTow = () => { if (!mapSystem.isFullMapOpen && detachBoat()) towHold.done = true; };
   touchControls.onTowHold = (on) => { towHold.touch = on; };
   touchControls.onSiren = () => { if (!mapSystem.isFullMapOpen) toggleSiren(); };
+  touchControls.onRides = () => { if (!mapSystem.isFullMapOpen) rideShare?.press(); };
 
   // the frame rate, between the name and the GitHub link (made here too, for a page opened before it was in index.html)
   if (!document.getElementById('hud-fps')) {
@@ -2006,6 +2012,8 @@ async function initApp() {
     onRetry: () => { if (!mapSystem.isFullMapOpen && nightRun.active && !nightRun.skipReveal()) nightRun.retry(); },
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell; as the squirrel, eat an acorn (Y)
     // (in a quest's fight B is the parry, not the horn: quest-missions.js)
+    // the pad's down in a car, outside a Night Run (whose retry it is): A2 Rides (ride-share.js)
+    onRides: () => { if (!mapSystem.isFullMapOpen && !nightRun.active) rideShare?.press(); },
     onHorn: () => {
       if (mapSystem.isFullMapOpen || missions?.parry()) return;
       if (acorns.active) { acorns.eat(); return; }
@@ -2064,7 +2072,7 @@ async function initApp() {
       { keys: ['KeyZ'], pad: [TRIGGER.LT], does: 'Water', water: true },
       { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
       { keys: ['KeyB'], pad: [BUTTON.B], does: 'Horn' }, { keys: ['KeyL'], pad: [BUTTON.UP], does: 'Siren', siren: true },
-      { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Radio' }, { pad: [STICK.RIGHT], does: 'Orbit' },
+      { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Radio' }, { keys: ['KeyU'], pad: [BUTTON.DOWN], does: 'Rides' }, { pad: [STICK.RIGHT], does: 'Orbit' },
       { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }],
     cyclist: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Pedal' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Brake' },
@@ -3061,6 +3069,7 @@ async function initApp() {
     // (a campus tour stops, keeping how far it got)
     tour?.onReset();
     build.quit();
+    if (rideShare?.online) rideShare.goOffline(null);
     p.fallen = null;
     // (and the computer judged afresh: see watchWork)
     save('slowWork', null);
@@ -4604,6 +4613,21 @@ async function initApp() {
     if (what === 'monaco') { goToTrack(); return; }
     if (what === 'gameday') { document.body.classList.toggle('show-gameday'); return; }
     if (what === 'build') { if (controllerManager.activeMode !== 'person') travelBy('person'); toggleBuild(); return; }
+    // (A2 Rides from a car: the one you're in, or yours; the bells from the foot of Burton Tower)
+    if (what === 'rides') {
+      if (controllerManager.activeMode !== 'car') travelBy('car');
+      setTimeout(() => { if (rideShare && !rideShare.online) rideShare.press(); }, 400);
+      return;
+    }
+    if (what === 'carillon') {
+      if (controllerManager.activeMode !== 'person') travelBy('person');
+      const { x, z, heading } = TELEPORT_LOCATIONS.burton;
+      teleportTo(x, z, heading);
+      let tries = 0;
+      const open = () => { openCarillon(); if (!carillon.open && ++tries < 10) setTimeout(open, 500); };
+      setTimeout(open, 500);
+      return;
+    }
   });
   const landmarkWalk = new LandmarkWalk(LANDMARKS, TELEPORT_LOCATIONS);
   const darts = new ParachuteDarts(scene, controllerManager, (x, z, altitude, heading) => {
@@ -5079,6 +5103,12 @@ async function initApp() {
         step: s.stop ? `${s.carrying ? 'Deliver to' : 'Pick up at'} ${s.stop.name}` : `${s.offers} offers waiting · P for the phone`,
         where: Number.isFinite(s.stop?.x) ? { x: s.stop.x, z: s.stop.z, label: s.stop.name } : null });
     }
+    if (rideShare?.online) {
+      const r = rideShare.ride, st = rideShare.state;
+      rows.push({ id: 'rides', kicker: 'A2 Rides · online', title: r ? `${r.name} to ${r.place}` : 'Waiting for a request',
+        step: st === 'offer' ? 'A request: U takes it' : st === 'pickup' ? `Pick up ${r.name} at the curb` : st === 'riding' ? `Drop ${r.name} at ${r.place}` : 'Drive around: requests come in',
+        where: st === 'pickup' ? { x: r.from.x, z: r.from.z, label: r.name } : st === 'riding' ? { x: r.to.x, z: r.to.z, label: r.place } : null });
+    }
     if (hunt?.active) rows.push({ id: 'itemhunt', kicker: 'Item Hunt', title: 'Item Hunt', step: 'Find the five items: the clues are on screen', where: null });
     if (streetRace?.active) {
       const g = streetRace.route.gates[streetRace.next];
@@ -5136,6 +5166,9 @@ async function initApp() {
       inTrainingRange(cm.activeMode, cm.entities.person, stop, stop.y));
   }
   document.getElementById('btn-campus').onclick = () => campusUI.tree();
+  // A2 Rides (ride-share.js): fares and tips go in the one wallet (money.js)
+  rideShare = new RideShare({ scene, cm: controllerManager, cameraSystem, mapSystem, trafficSystem,
+    notice: (t, secs) => showNotice(t, secs), soundOn: () => audioSystem.enabled, pay: (n, why) => money?.pay(n, why) });
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
   function toBasketballCourt(x, z) {
     const c = basketball.courts.find(c => Math.hypot(c.cx - x, c.cz - z) < 1);
@@ -5394,10 +5427,12 @@ async function initApp() {
       case 'KeyT':
         if (racetrack.active) backOnTrack();
         break;
-      // U: the squirrel buries or digs up an acorn; at the Diag shrine, its trial; otherwise the Character menu
+      // U: the squirrel buries or digs up an acorn; at the Diag shrine, its trial; in a car A2 Rides (ride-share.js:
+      // online, take the offer, offline; Shift-U offline at once); otherwise the Character menu
       case 'KeyU':
         if (acorns.active) acorns.buryOrDig();
         else if (onFoot && (shrineTrial.active || canUseShrine())) { if (!shrineTrial.cycleWeapon()) enterShrineTrial(); }
+        else if (controllerManager.activeMode === 'car' && !racetrack.active && rideShare) rideShare.press(e.shiftKey);
         else document.getElementById('btn-character')?.click();
         break;
       case 'Digit7':
@@ -6269,6 +6304,7 @@ async function initApp() {
       if (shrinePromptLabel.textContent !== label) shrinePromptLabel.textContent = label;
     }
     build.update(dt, !canBuildNow());
+    rideShare?.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) {
       swingFoci[0] = controllerManager.entities.person.position;
@@ -6984,7 +7020,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
+    dispose() { rideShare?.dispose(); closeShrineRestart(); shrineTutorial.cancel(); shrineTrial.reset(); removeColliders([shrine.collider]); shrine.dispose(); trialStick.dispose(); trialPotions.dispose(); trialEffects.dispose(); combatEffects.dispose(); shrinePrompt.hidden = true; shrineTint.classList.remove('active');
       combatDamage.classList.remove('flash'); combatDamage.style.removeProperty('--low-health-opacity');
       combatCombo.textContent = ''; combatCombo.classList.remove('pop');
       combat.reset(); combatKnockout.hidden = true; combatHud.hidden = true; combatRating.classList.remove('flash');
