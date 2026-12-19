@@ -8,6 +8,19 @@
 
 <p align="center"><a href="https://eecs498-aase.github.io/go-to-ann-arbor/"><img src=".github/play-in-browser.svg" width="220" height="48" alt="Play in your browser"></a>&nbsp;&nbsp;<a href="https://lamp.dev/?repo=https://github.com/mrubens/go-to-ann-arbor&amp;from=readme"><img src=".github/open-in-lamp.svg" width="164" height="48" alt="Open in Lamp"></a></p>
 
+## What the class added
+
+Students in EECS 498 AASE each added a feature to the game in Hackathon 3. This version combines them, and where several students built the same idea it keeps one.
+
+- Activities, in the toolbar, starts most of them: the walking tour, Clue Hunt, Item Hunt, Mural Detective and the Postcard Challenge; the Kerrytown Night Run, a street race through traffic and the Circuit de Monaco; A2 Rides, driving riders across town; and Fight Night at the Big House, night creatures, a tarot reading, Echo the Carillon, Michigan Game Day, Build Mode, Campus Skills and Parachute Darts.
+- Quests (J) is the journal for the missions and the side quests, which maize beacons mark around town. The Active panel under the place's name lists what you have going.
+- Inventory (I) holds what you carry, and the phone (P) runs A2 Eats deliveries.
+- Character (U) picks who you play (some have powers), your clothes, and a pet that follows you. The Garage sells cars, and everything you earn goes into one wallet.
+- More, on the mode bar, has a scooter, the fire truck, the Diag squirrel and a bald eagle.
+- Around town you can talk to people, fight (O), carry a paintball marker (Tab), rob a bank, ride the Boober, get abducted by the UFO, shoot hoops, play baseball, field goals and cricket, and have your cards read by the three witches (F at their tables). Police jets chase a wanted helicopter, and crashes dent cars, break walls and set off explosions.
+
+The design notes for each feature are in [docs/features](docs/features).
+
 ## Open it in Lamp
 
 [Lamp](https://lamp.dev) is a Mac app that builds apps from a description and changes them as you ask. [Open Go To Ann Arbor in Lamp](https://lamp.dev/?repo=https://github.com/mrubens/go-to-ann-arbor&from=readme) for a copy of your own, to use and to change as you like, with the credits below kept. Or, in Lamp, choose File → Open from GitHub… and paste `https://github.com/mrubens/go-to-ann-arbor`.
@@ -50,6 +63,8 @@ It's a web page with no build step: serve `Web/` with any static web server and 
 - Uses [MiDrive construction and closures](https://mdotjboss.state.mi.us/MiDrive/map) by Michigan Department of Transportation
 - Uses [OpenSky Network live aircraft states](https://opensky-network.org) by The OpenSky Network
 - Uses [Ann Arbor scooter locations (GBFS)](https://gbfs.spin.pm/api/gbfs/v2_3/ann_arbor/gbfs) by Bird Rides (Spin), LicenseRef-Bird-GBFS-Data-License
+- Uses [The Victors, 1914 Victor Records recording](https://commons.wikimedia.org/wiki/File:The_Victors_March_(1914)_-_Victor_17672-A.ogg) by Louis Elbel (composer) and Victor Records, LicenseRef-Public-Domain
+- Uses [Rider-Waite-Smith tarot, 1909 printing](https://commons.wikimedia.org/wiki/Category:Rider-Waite_tarot_deck_(Roses_%26_Lilies)) by Pamela Colman Smith and Arthur Edward Waite, LicenseRef-Public-Domain
 
 Map data is ODbL-1.0: it stays under that license, credited, in this remix.
 
