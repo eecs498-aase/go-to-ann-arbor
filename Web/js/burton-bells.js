@@ -20,6 +20,7 @@ function setBellTower(at) { BELL_TOWER.at = at; }
 // The quarter bells' strike notes (Hz) in E-flat, the Westminster tune's four bells high to low (G, F, E-flat, B-flat),
 // and the bourdon's an octave under the E-flat
 const QUARTER_NOTES = [392.0, 349.23, 311.13, 233.08];
+const CARILLON_NOTES = ['G', 'F', 'E♭', 'B♭'];
 const BOURDON = 155.56;
 // Westminster's five changes (bells by index above), each three crotchets and a minim
 const CHANGES = [[0, 1, 2, 3], [2, 0, 1, 3], [2, 1, 0, 2], [0, 2, 1, 3], [3, 1, 0, 2]];
@@ -87,6 +88,36 @@ function bellMakings(ctx) {
 function bellBuffers(ctx) {
   const b = bellMakings(ctx);
   return { quarter: finish(b.quarter), bourdon: finish(b.bourdon) };
+}
+
+// A short, direct-mix strike for the memory game, using the same quarter-bell buffer as the tower.
+function playCarillonNote(ctx, output, note) {
+  const pitch = QUARTER_NOTES[CARILLON_NOTES.indexOf(note)];
+  if (!pitch) return null;
+  const buffer = finish(bellMakings(ctx).quarter);
+  const source = ctx.createBufferSource();
+  const gain = ctx.createGain();
+  const now = ctx.currentTime, end = now + 0.48;
+  source.buffer = buffer;
+  source.playbackRate.value = pitch / QUARTER_NOTES[0];
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.55, now + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.08, end - 0.06);
+  gain.gain.linearRampToValueAtTime(0, end);
+  source.connect(gain).connect(output);
+  const release = () => {
+    source.onended = null;
+    source.disconnect();
+    gain.disconnect();
+  };
+  source.onended = release;
+  source.start(now);
+  source.stop(end);
+  return () => {
+    if (!source.onended) return;
+    source.stop();
+    release();
+  };
 }
 
 // The Westminster changes for `quarter` (0 the hour), then `strikes` strokes of the bourdon; returns an event voice
@@ -177,4 +208,4 @@ class BurtonBells {
   }
 }
 
-export { BELL_REACH, BELL_TOWER, setBellTower, playBells, BurtonBells, QUARTERS, CHANGES };
+export { BELL_REACH, BELL_TOWER, setBellTower, playBells, playCarillonNote, BurtonBells, QUARTERS, CHANGES };

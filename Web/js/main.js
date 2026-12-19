@@ -27,6 +27,7 @@ import { setupFeatureGuide } from './feature-guide.js';
 import { LandmarkWalk } from './landmark-walk.js';
 import { ParachuteDarts } from './parachute-darts.js';
 import { PostcardChallenge } from './postcard.js';
+import { createCarillonChallenge } from './carillon-challenge.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -3093,6 +3094,7 @@ async function initApp() {
     }
     p.riding = 'car';
     selectMode('car');
+    updateCarillonEntry();
     // (and the police with it: no stars, no pursuit, no helicopter overhead, traffic.js resetPolice)
     trafficSystem.resetPolice?.();
     // (the paintball marker slung again, its hopper full, every splat gone)
@@ -4519,6 +4521,7 @@ async function initApp() {
       mapOpenedAt = open ? performance.now() : null;
       basketball.cancelInput();
       suspendTravel(open);
+      updateCarillonEntry();
       if (open) {
         cameraSystem.releaseMouseLook();
         combat?.cancelInput();
@@ -4926,6 +4929,46 @@ async function initApp() {
   shrineRestartDialog.addEventListener('click', (e) => {
     if (e.target === shrineRestartDialog) closeShrineRestart();
   });
+  const carillonButton = document.getElementById('btn-carillon');
+  // Keep held keys from restarting world actions via auto-repeat when the dialog closes.
+  const pressedKeys = new Map();
+  window.addEventListener('keydown', (event) => {
+    if (!event.isTrusted) return;
+    if (event.repeat && pressedKeys.get(event.code)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    pressedKeys.set(event.code, false);
+  }, true);
+  window.addEventListener('keyup', (event) => {
+    if (event.isTrusted) pressedKeys.delete(event.code);
+  }, true);
+
+  const carillon = createCarillonChallenge(document.getElementById('carillon-dialog'), audioSystem, (open) => {
+    if (open) {
+      controllerManager.entities.person.speed = 0;
+    } else {
+      for (const code of pressedKeys.keys()) pressedKeys.set(code, true);
+    }
+    suspendTravel(open || mapSystem.isFullMapOpen);
+    if (!open && !carillonButton.hidden) carillonButton.focus({ preventScroll: true });
+  });
+
+  function updateCarillonEntry() {
+    const burton = TELEPORT_LOCATIONS.burton;
+    const person = controllerManager.entities.person;
+    const eligible = !mapSystem.isFullMapOpen && controllerManager.activeMode === 'person' && !person.onBus
+      && Math.hypot(person.position.x - burton.x, person.position.z - burton.z) <= 30;
+    if (carillonButton.hidden === eligible) carillonButton.hidden = !eligible;
+    if (!eligible) carillon.close();
+  }
+
+  function openCarillon() {
+    updateCarillonEntry();
+    if (!carillonButton.hidden && !document.body.classList.contains('hud-minimized')) carillon.start();
+  }
+  carillonButton.addEventListener('click', openCarillon);
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.backpackQuest = quest;
@@ -6168,8 +6211,8 @@ async function initApp() {
       gamepadControls.supply(f.pads[0]);
       if (editingCharacter) characterEditor.handlePad(f.pads[0]);
       else {
-        if (!mapSystem.isFullMapOpen && !diagDialog.open && !tour?.cardOpen) championPad(f.pads[0]);
-        gamepadControls.update(dt);
+        if (!mapSystem.isFullMapOpen && !diagDialog.open && !tour?.cardOpen && !carillon.open) championPad(f.pads[0]);
+        if (!carillon.open) gamepadControls.update(dt);
         if (!mapSystem.isFullMapOpen && !document.hidden) {
           const pad = f.pads[0];
           if (golf.dialog.open) golf.dialogPad(pad, dt);
@@ -6241,6 +6284,7 @@ async function initApp() {
     } else {
       controllerManager.update(playerDt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null, rpsMovementLocked);
     }
+    updateCarillonEntry();
     paintball.afterControllers(dt);
     blockMQuest.update(controllerManager);
     // Resolve the bat slam using ground or enemy contact after this frame's movement.

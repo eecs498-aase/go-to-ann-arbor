@@ -212,6 +212,8 @@
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
     <div id="hud-location" class="location" aria-live="off"></div>
+    <!-- Echo the Carillon (carillon-challenge.js): shown on foot within 30 m of Burton Tower -->
+    <button id="btn-carillon" class="panel tool-btn" type="button" aria-haspopup="dialog" hidden>Play the bells</button>
     <section id="game-day-hud" class="panel game-day-hud" aria-label="Michigan Game Day tailgate quest">
       <div class="game-day-heading"><strong>Michigan Game Day</strong><span id="game-day-count" aria-live="polite">0/3</span></div>
       <div id="game-day-phase" class="game-day-phase">Checking Ann Arbor time…</div>
@@ -810,6 +812,19 @@
     <button id="cam-arbRiver" class="pop-item cam-btn" data-camera="arbRiver" type="button"><span class="pop-name">Arb &amp; Huron River</span></button>
     <button id="cam-drone" class="pop-item cam-btn" data-camera="drone" type="button"><span class="pop-name">Auto-Director Aerial</span></button>
   </div>
+
+  <dialog id="carillon-dialog" class="panel carillon-dialog" aria-labelledby="carillon-title">
+    <h2 id="carillon-title">Echo the Carillon</h2>
+    <p id="carillon-status" role="status"></p>
+    <div class="carillon-pads" role="group" aria-label="Bell pads">
+      <button type="button" data-note="G" autofocus>G</button>
+      <button type="button" data-note="F">F</button>
+      <button type="button" data-note="E♭">E♭</button>
+      <button type="button" data-note="B♭">B♭</button>
+    </div>
+    <button id="carillon-continue" class="tool-btn" type="button" hidden></button>
+    <button id="carillon-close" class="tool-btn" type="button">Close</button>
+  </dialog>
 
   <!-- Full-Screen Interactive Ann Arbor Street Map ([M]) -->
   <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-modal="true" aria-label="Ann Arbor map">
