@@ -1,5 +1,11 @@
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
-import { game, hot, save, load, log, asset, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
+import { game, hot, save, load, log, asset, input, random, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
+import { createProfileStore } from './quest-profile.js';
+import { createQuestManager } from './quest-system.js';
+import { DEFINITIONS, RULES, sourceInventory, buildCatalog, spawnCandidates, purchaseEligible, reachShapeBlocked } from './drink-quests.js';
+import { worldHour, projectWorld, createElapsedState, sampleElapsed, openInterval } from './shop-hours.js';
+import { createQuestUI } from './quest-ui.js';
+import { GEO } from './city-geodata.js';
 import { BIKE_OFF_DV, bikeOnCar } from './car-bikes.js';
 import { sunShadowPass } from './shadow-cadence.js';
 import * as THREE from 'three/webgpu';
@@ -11,7 +17,7 @@ import { createPostProcessing } from './post-processing.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
-import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
+import { getLocationLabel, isTypingInField, nearestRoads, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -21,7 +27,7 @@ import { buildRailways } from './railways.js';
 import { pumpSpots, canopyFootprints, insideCanopy } from './gas-stations.js';
 import { buildParkedCars } from './parked-cars.js';
 import { buildCityBlocks } from './buildings.js';
-import { setDistricts, setNeighborhoods } from './districts.js';
+import { setDistricts, setNeighborhoods, neighborhoodAt, historicDistrictAt } from './districts.js';
 import { setRoofShapes, setBuildingLooks } from './houses.js';
 import { buildStreetDetails } from './street-details.js';
 import { createTrafficSystem, createHighwayTraffic, freewayLanes, VEHICLE_RADIUS } from './traffic.js';
@@ -31,7 +37,7 @@ import { buildTrafficControls } from './traffic-controls.js';
 import { buildPedSignals } from './ped-signals.js';
 import { buildMidblockBeacons } from './midblock-crossings.js';
 import { buildShopSigns } from './shop-signs.js';
-import { setShopTypes } from './shop-types.js';
+import { setShopTypes, shopFrontages, shopGeneration, shopTypesReady } from './shop-types.js';
 import { createShopInteriors } from './shop-interiors.js';
 import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js';
 import { TUMBLE_DV as TUMBLE_DV_OF_CAR, OTHER_TUMBLE_DV, tumbleBody, tumbleHooks } from './car-tumble.js';
@@ -59,7 +65,7 @@ import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem } from './city-map.js';
 import { setupSceneCulling, updateSceneCulling, cullAlso, showShadowStandIns } from './scene-culling.js';
 import { installNodeFrameIds } from './node-frame-ids.js';
-import { loadTerrain, setPools, setOnTerrain, groundHeight, waterLevel, riverDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter } from './terrain.js';
+import { loadTerrain, setPools, setOnTerrain, groundHeight, waterLevel, riverDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter, terrainGridReady, terrainGeneration, prepareGroundAt, inspectGroundReadiness, streetDeckTop, OVERPASS_STREETS } from './terrain.js';
 import { loadYardData, allYards, squareYards } from './yards.js';
 import { LIFT } from './ground-lifts.js';
 import { buildCascades, CASCADE_START } from './cascades.js';
@@ -94,7 +100,7 @@ import { buildBleachers } from './bleachers.js';
 import { buildRoundabouts } from './roundabouts.js';
 import { buildFreewayBarriers } from './freeway-barriers.js';
 import { buildBoatDocks } from './boat-docks.js';
-import { buildTruckRigs } from './trailers.js';
+import { buildTruckRigs, TRAILERS } from './trailers.js';
 import { buildSpecialVehicles, liftCar, lowerCar } from './special-vehicles.js';
 import { buildSkatePark } from './skate-park.js';
 import { buildParkingStructures } from './parking-structures.js';
@@ -135,6 +141,8 @@ if (window.webkit?.messageHandlers?.lampNative && /Mac/.test(navigator.platform)
 // works out how to draw every object anew for a new one of them, which held the game still for a second at each change.
 // Everything else here (the HUD, the controllers, the sound) is made again from the page as it is now.
 const live = hot(import.meta);
+const questSession = live.keep('questSessionV1', () => ({}), { lasting: true });
+const questReattachment = questSession.booted === true;
 // how many times the code has run in this page (more than once after a change while it's played: see watchWork)
 const liveRuns = live.keep('liveRuns', () => ({ n: 0 }));
 liveRuns.n++;
@@ -146,6 +154,27 @@ const BUILDING_DATA = ['js/building-geodata.js', 'js/building-geodata.bin.gz'];
 const TREE_DATA = ['js/tree-geodata.js', 'js/tree-geodata.bin.gz', 'js/tree-placements.js'];
 
 async function initApp() {
+  let questManager = null, questUI = null, inputOwner = 'world';
+  const questHeldKeys = new Set(), questSuppressedKeys = new Set();
+  const questListeners = new AbortController();
+  const questAllows = (action) => !questManager || questManager.may(action);
+  function questGuard(action) {
+    questManager?.tick();
+    if (inputOwner === 'quest') return false;
+    if (questAllows(action)) return true;
+    showNotice(action === 'quality' ? 'Quality can change after the quest.' : 'This action is unavailable during a quest.', 3);
+    return false;
+  }
+  const worldInputOwned = () => inputOwner === 'world' && !questManager?.state().preparing;
+  function setInputOwner(owner) {
+    if (owner === inputOwner) return;
+    for (const key of questHeldKeys) questSuppressedKeys.add(key);
+    inputOwner = owner;
+    controllerManager.resetInput(); touchControls.reset(); gamepadControls.reset();
+    controllerManager.keysSuspended = !worldInputOwned();
+    touchControls.setEnabled(worldInputOwned());
+  }
+
   // where an uncaught error came from, for the log (Lamp's loop rethrows it, so the log's own line names only the loop)
   if (!window.__stackLogged) {
     window.__stackLogged = true;
@@ -469,7 +498,8 @@ async function initApp() {
   setBuildingLooks(looksBytes ? JSON.parse(new TextDecoder().decode(looksBytes)) : null);
   // what kind of business each named storefront is (build-shop-types.py), before the shop walls are built
   const shopTypeBytes = await asset('data/shop-types.json');
-  setShopTypes(shopTypeBytes ? JSON.parse(new TextDecoder().decode(shopTypeBytes)) : null);
+  const questRawTypes = shopTypeBytes ? JSON.parse(new TextDecoder().decode(shopTypeBytes)) : null;
+  setShopTypes(questRawTypes);
   const blocks = live.keep('blocks', () => cityPart((g) => buildCityBlocks(g, landmarkColliders, addresses, gasStations), { cull: setupSceneCulling, still: true }),
     { inputs: [heights, landmarks, parkingPart, bandShellPart, restroomsPart, draftedPart], from: [CITY_MAP, ...BUILDING_DATA, 'data/addresses.json', 'data/districts.json', 'data/gas-stations.json', 'data/roof-shapes.json', 'data/building-looks.json', 'data/shop-types.json', 'js/shop-types.js', 'js/building-footprints.js', 'js/houses.js', 'js/trees.js'] });
   const cityBlocks = blocks.made;
@@ -934,7 +964,12 @@ async function initApp() {
     m.getMatrixAt(j, out);
     return out;
   };
-  const housePosts = async (made, on) => {
+  const questHousePending = new Set();
+  const housePosts = (made,on) => {
+    const task=placeHousePosts(made,on);questHousePending.add(task);
+    task.finally(()=>questHousePending.delete(task)).catch(()=>{});return task;
+  };
+  const placeHousePosts = async (made, on) => {
     const mb = made.userData.mailboxes;
     if (!mb) return;
     if (!on) { removeColliders(postsOf.get(made) || []); postsOf.delete(made); return; }
@@ -1118,6 +1153,7 @@ async function initApp() {
   // (at rest on the apron's pavement, laid over the lawn there: airport.js PAVE, as controllers.js helicopterFloor has it)
   const restingHeight = (x, z) => groundHeight(x, z) + (onAirfield(x, z) ? PAVE : 0) + 0.25;
   function startInHelicopter(s) {
+    if (!questGuard('transport')) return false;
     const h = controllerManager.entities.helicopter;
     const at = airportPart.made.take(s.atAirport);
     airportPart.made.dress(h, 'helicopter');
@@ -1141,7 +1177,7 @@ async function initApp() {
     const ys = others.map((e) => e.position.y);
     for (const e of others) e.position.y = -1e6;
     cm.setMode(mode);
-    cm.teleportActiveTo(p.x, p.z, p.heading, p.y);
+    cm.restoreActiveTo(p.x, p.z, p.heading, p.y, () => !questManager || questReattachment);
     others.forEach((e, i) => { e.position.y = ys[i]; });
   }
   try {
@@ -1218,12 +1254,15 @@ async function initApp() {
         x: entity.position.x, y: entity.position.y, z: entity.position.z, heading: entity.heading
       }]));
       const leftEmpty = Object.keys(controllerManager.entities).filter((mode) => controllerManager.entities[mode].leftEmpty);
-      save('player', { version: 2, activeMode: controllerManager.activeMode, entities, carLook: controllerManager.carLook, leftEmpty,
+      const positionSaved = save('player', { version: 2, activeMode: controllerManager.activeMode, entities, carLook: controllerManager.carLook, leftEmpty,
         boat: controllerManager.entities.kayak.boat, boatHex: controllerManager.entities.kayak.boatHex,
         boatAshore: controllerManager.entities.kayak.beached || undefined, liveryTaken: liveryPart.made.taken, docksTaken: docksPart.made.taken,
         launchesTaken: kayakLaunches.taken, riverTaken: riverPeoplePart.made.taken });
-      save('parkedSwaps', parkedCars.history);
-    } catch { /* Storage may be disabled or full. */ }
+      const parkedSaved = save('parkedSwaps', parkedCars.history);
+      questSession.positionSaveError = positionSaved !== true || parkedSaved !== true ? 'Player position could not be saved.' : null;
+      if (questSession.positionSaveError) log('[quest position save]', questSession.positionSaveError);
+      return !questSession.positionSaveError;
+    } catch (e) { questSession.positionSaveError = 'Player position could not be saved.'; log('[quest position save]', String(e)); return false; }
   }
 
   const keptCamera = live.keep('camera', () => CameraSystem.makeCamera());
@@ -1412,11 +1451,7 @@ async function initApp() {
     log(`${who ? 'Player 2 hit' : 'Hit'} by a car at ${speed.toFixed(1)} m/s`);
   });
   // pagehide also covers navigation away on mobile; preserve the context across back-forward cache restores.
-  window.addEventListener('pagehide', (event) => {
-    savePlayerState();
-    if (!event.persisted) audioSystem.dispose();
-  });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) savePlayerState(); });
+  // Removable page lifecycle handlers are installed with quest recovery below.
   markInit('controllers');
 
   // The shadow stand-ins each part made (cityPart) draw in this run's sun shadow
@@ -1552,12 +1587,12 @@ async function initApp() {
   };
   touchControls.onGetInOut = () => getInOrOut();
   // the touch horn (shown while driving a car), as B on the keyboard
-  touchControls.onHorn = () => { if (!mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); };
+  touchControls.onHorn = () => { if (worldInputOwned() && !mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); };
   // and the siren's (shown in a cruiser or the ambulance), as L
   // and the trailer's, as G
-  touchControls.onTow = () => { if (!mapSystem.isFullMapOpen && detachBoat()) towHold.done = true; };
+  touchControls.onTow = () => { if (worldInputOwned() && !mapSystem.isFullMapOpen && detachBoat()) towHold.done = true; };
   touchControls.onTowHold = (on) => { towHold.touch = on; };
-  touchControls.onSiren = () => { if (!mapSystem.isFullMapOpen) toggleSiren(); };
+  touchControls.onSiren = () => { if (worldInputOwned() && !mapSystem.isFullMapOpen) toggleSiren(); };
 
   // the frame rate, between the name and the GitHub link (made here too, for a page opened before it was in index.html)
   if (!document.getElementById('hud-fps')) {
@@ -1584,14 +1619,17 @@ async function initApp() {
       const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
       travelBy(modes[(modes.indexOf(controllerManager.activeMode) + step + modes.length) % modes.length]);
     },
-    onCycleCamera: cycleCamera,
+    onCycleCamera: (step) => { if (worldInputOwned()) cycleCamera(step); },
+    ownsWorldInput: worldInputOwned,
+    questPanel: () => inputOwner === 'quest',
+    onQuestBack: () => questUI?.close(),
     onGetInOut: getInOrOut,
     onToggleMap: () => mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
     onCloseMap: () => mapSystem.toggleFullMap(false),
     onMapInput: (input, dt) => mapSystem.gamepad(input, dt),
-    onRadio: (dir) => carRadio.tune(dir),
+    onRadio: (dir) => { if (worldInputOwned()) carRadio.tune(dir); },
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell
-    onHorn: () => { if (!mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); },
+    onHorn: () => { if (worldInputOwned() && !mapSystem.isFullMapOpen) audioSystem.honk(controllerManager.getActiveEntity()); },
     // the pad's up, as L: a cruiser's or the ambulance's lights and siren
     // (towing, the strobes wait for the pad's up to be let go of before it's held long enough to sling: a sling never
     // flips them too)
@@ -1689,6 +1727,7 @@ async function initApp() {
     return c && !c.sit ? -1 : spot;
   }
   function getInNow() {
+    if (questManager?.state().restricted) { const target = questPurchaseTarget(); return worldInputOwned() && target ? `${questManager.session.rules.buyLabel} — $5` : ''; }
     const cm = controllerManager, p = cm.entities.person;
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
     if (p.onBus) return 'Get off';
@@ -1829,6 +1868,7 @@ async function initApp() {
   }
 
   function selectMode(mode) {
+    if (!questGuard('transport')) return false;
     // (a landmark's flyover doesn't follow the player into another vehicle)
     endChampionFlyover();
     selectingMode = true;
@@ -1866,6 +1906,7 @@ async function initApp() {
   // 1 to 5 (the mode buttons, the bumpers): another way of getting around starts at its own view of the city, unless
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
+    if (!questGuard('transport')) return false;
     const cm = controllerManager;
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
@@ -1889,6 +1930,7 @@ async function initApp() {
   // Reset game: every way of getting around back at its own start, the player in their own car on Main St, the time
   // back to now and what earlier plays left behind (parked cars swapped) forgotten
   function resetGame() {
+    if (!questGuard('reset')) return false;
     const cm = controllerManager;
     const p = cm.entities.person;
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
@@ -1937,7 +1979,7 @@ async function initApp() {
     // the parked cars taken and left in this play put back as they were (parked-cars.js), their boxes with them
     // (onColliders above)
     parkedCars.reset?.();
-    selectTime('now');
+    requestTimePreset('now');
     touchControls.reset();
     gamepadControls.reset();
     cameraSystem.resetForTeleport();
@@ -1967,6 +2009,7 @@ async function initApp() {
       btn.classList.toggle('active', v === chosen);
       btn.setAttribute('aria-pressed', String(v === chosen));
       btn.addEventListener('click', () => {
+        if (!questGuard('quality')) return;
         closePopovers();
         if (v === qualityChoice()) return;
         if (!setQualityChoice(v)) { showNotice('The quality could not be saved in this browser', 3); return; }
@@ -1979,6 +2022,7 @@ async function initApp() {
   }
 
   function goToStart(mode) {
+    if (!questGuard('reset')) return false;
     const s = SCENIC_STARTS[mode];
     if (!s) return;
     endChampionFlyover();
@@ -2151,7 +2195,13 @@ async function initApp() {
   }
 
   function getInOrOut() {
-    if (mapSystem.isFullMapOpen) return;
+    questManager?.tick();
+    if (!worldInputOwned() || mapSystem.isFullMapOpen) return;
+    if (questManager?.state().restricted) {
+      const target = questPurchaseTarget();
+      if (target) { const result = questManager.purchase(target.id); if (!result.ok) showNotice(result.reason,3); }
+      return;
+    }
     const cm = controllerManager;
     const was = cm.activeMode;
     cm.traffic = trafficSystem;
@@ -2532,10 +2582,24 @@ async function initApp() {
   }
 
   // (`seconds`: the player's own change of time of day, blended over a couple of seconds)
-  function selectTime(timeId, seconds = 0) {
+  function requestTimePreset(timeId, seconds = 0) {
+    if (!questGuard('time')) return false;
+    applySelectedTime(timeId,seconds); questUI?.refresh?.(); return true;
+  }
+  function refreshSelectedTime() {
+    const retained = questReattachment && questSession.run?.phase !== 'terminal' ? questSession.run?.startPreset : null;
+    applySelectedTime(retained || selectedTimePreset);
+  }
+  function restoreTimePreset(timeId) {
+    applySelectedTime(questReattachment && questSession.run?.phase !== 'terminal' ? questSession.run?.startPreset || timeId : timeId);
+  }
+  let selectedTimePreset = 'now';
+  const questWorldCache = {};
+  function applySelectedTime(timeId, seconds = 0) {
+    selectedTimePreset=timeId;
     lightingSystem.applyPreset(timeId, timeId === 'now', seconds);
     setStreetLife(timeId, lightingSystem.weather); // the hour, date and weather the people go by (street-life.js)
-    setShopHour(townTime(timeId).hour); // which kinds of business are open (shop-types.js)
+    setShopHour(worldHour(timeId, Date.now(), townTime, questWorldCache)); // which kinds of business are open (shop-types.js)
     trafficSystem.setCrowdBusy?.(...crowdBusy(timeId));
     // rain or snow falls only under the real sky, and only then are the roads wet or slippery (road-feel.js)
     precipitation.set(timeId === 'now' ? lightingSystem.weather : null);
@@ -2570,9 +2634,7 @@ async function initApp() {
   const supportsPopover = typeof HTMLElement.prototype.togglePopover === 'function';
   function closePopovers() {
     if (!supportsPopover) return;
-    popovers.forEach((pop) => {
-      if (pop.matches(':popover-open')) pop.hidePopover();
-    });
+    document.querySelectorAll(':popover-open').forEach((pop) => pop.hidePopover());
   }
   popovers.forEach((pop) => {
     const invoker = document.querySelector(`[popovertarget="${pop.id}"]:not(.compact-btn)`);
@@ -2640,7 +2702,7 @@ async function initApp() {
 
   timeButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      selectTime(btn.getAttribute('data-time'), 2);
+      requestTimePreset(btn.getAttribute('data-time'), 2);
     });
   });
 
@@ -2698,6 +2760,7 @@ async function initApp() {
   const VIEW_SIZE = { stadium: [45, 260], arb: [30, 220], gallup: [20, 160], westpark: [20, 140], fuller: [20, 160],
     burnspark: [20, 130], burton: [65, 40], diag: [30, 120], crisler: [30, 120], yost: [25, 90], huron: [25, 160], cascades: [10, 120] };
   function startChampionFlyover() {
+    if (!questGuard('flyover')) return false;
     if (championFlying) return;
     const t = championShown;
     if (t) {
@@ -2744,7 +2807,7 @@ async function initApp() {
   elChampion.addEventListener('click', () => (championFlying ? endChampionFlyover() : startChampionFlyover()));
   // the keys (the page reads them itself): T flies round the tree whose card is up; Escape or a driving key comes back
   window.addEventListener('keydown', (e) => {
-    if (isTypingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey || mapSystem.isFullMapOpen) return;
+    if (!worldInputOwned() || questSuppressedKeys.has(e.code) || isTypingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey || mapSystem.isFullMapOpen) return;
     if (championFlying && /^(Escape|Key[WASDT]|Arrow)/.test(e.code)) endChampionFlyover();
     else if (!championFlying && (championShown || viewLandmark) && e.code === 'KeyT') startChampionFlyover();
   });
@@ -2901,9 +2964,11 @@ async function initApp() {
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp) {
+    if (!questGuard('teleport')) return false;
     arrival = null;
     endChampionFlyover();
     const destination = controllerManager.teleportActiveTo(x, z, heading);
+    if (!destination) return false;
     log(`[teleport] asked ${x.toFixed(1)}, ${z.toFixed(1)} → landed ${destination.x.toFixed(1)}, ${destination.z.toFixed(1)} as ${controllerManager.activeMode}`);
     touchControls.reset();
     gamepadControls.reset();
@@ -2924,17 +2989,20 @@ async function initApp() {
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
       mapOpenedAt = open ? performance.now() : null;
+      setInputOwner(open ? 'map' : 'world');
       controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
-      controllerManager.keysSuspended = open;
-      touchControls.setEnabled(!open);
+      controllerManager.keysSuspended = !worldInputOwned();
+      touchControls.setEnabled(worldInputOwned());
       gamepadControls.setEnabled(!open);
       const mapHint = document.getElementById('fullmap-hover-info');
       if (open && touchControls.available && mapHint) {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
       }
     },
-    onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
+    canTeleport: () => questAllows('teleport') && inputOwner !== 'quest',
+    ownsInput: () => inputOwner !== 'quest',
+    onTeleport: (x, z) => questGuard('teleport') && (toFishingSpot(x, z) || teleportTo(x, z))
   });
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
@@ -2942,6 +3010,7 @@ async function initApp() {
 
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
   function toFishingSpot(x, z) {
+    if (!questGuard('teleport')) return false;
     const s = fishing.spotsHere().find((o) => Math.hypot(o.x - x, o.z - z) < 1);
     if (!s) return null;
     if (controllerManager.activeMode !== 'person') selectMode('person');
@@ -2950,6 +3019,7 @@ async function initApp() {
 
   teleportButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (!questGuard('teleport')) return;
       const key = btn.getAttribute('data-teleport');
       const loc = TELEPORT_LOCATIONS[key];
       if (loc) {
@@ -2987,7 +3057,7 @@ async function initApp() {
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
-    if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!worldInputOwned() || questSuppressedKeys.has(e.code) || isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.code) {
       case 'Digit1':
         travelBy('person');
@@ -3076,7 +3146,7 @@ async function initApp() {
     fetchWeather().then((w) => {
       lightingSystem.weather = w;
       log(`[weather] ${w.live ? 'Ann Arbor now' : 'offline, so'}: ${w.text}${w.tempF != null ? `, ${w.tempF}°F` : ''}`);
-      if (lightingSystem.activePresetId === 'now') selectTime('now');
+      if (lightingSystem.activePresetId === 'now') refreshSelectedTime();
     });
     // the Huron's flow at the USGS gauge, which the kayak's current follows
     // PFAS in the Huron by town, from the state's sampling: how much foam drifts on it
@@ -3089,7 +3159,7 @@ async function initApp() {
       log(`[river] ${r.live ? `Huron at Ann Arbor now: ${Math.round(r.cfs)} cubic feet a second` : 'offline, so its usual flow'}, current ×${r.scale.toFixed(2)}`);
     });
   };
-  selectTime('now');
+  refreshSelectedTime();
   // the web fonts change the buttons' widths once they arrive
   if (document.fonts) document.fonts.ready.then(placeModeIndicator);
   markInit('ui');
@@ -3404,6 +3474,7 @@ async function initApp() {
     if (key) showNotice(`${lead}: press ${key} for split screen`, 3.5);
   }
   function joinSecondPlayer() {
+    if (!questGuard('split')) return false;
     if (split.second) return;
     const cm = controllerManager;
     split.second = createSecondPlayer({ scene, colliders: allColliders, beside: cm, map: mapSystem, kept: split.kept,
@@ -3430,6 +3501,7 @@ async function initApp() {
   }
   // Each half's camera as wide as its half; one view again, the first camera as wide as the screen
   function showSplit(on) {
+    if (on && !questGuard('split')) return false;
     if (on === split.drawn) return;
     split.drawn = on;
     if (on) {
@@ -3468,6 +3540,15 @@ async function initApp() {
     controllerManager.policeHeli = ph;
   }
   const frame = (f) => {
+    questManager?.tick();
+    if (lightingSystem.activePresetId === 'now') { try { setShopHour(worldHour('now',Date.now(),townTime,questWorldCache)); } catch { questManager?.tick(); } }
+    if (questManager) {
+      controllerManager.keysSuspended = !worldInputOwned();
+      if (!worldInputOwned()) controllerManager.resetInput();
+      touchControls.setQuestSuppressed?.(questManager.state().restricted || !worldInputOwned());
+      questUI?.update?.();
+    }
+
     profAt = performance.now();
     prof.cur.clear();
     renderer.info.reset();
@@ -3503,7 +3584,8 @@ async function initApp() {
     skidEffects.update(dt, controllerManager.entities.car, controllerManager.activeMode === 'car', cameraSystem.camera);
 
     // Update 3rd-person controllers, camera, signals, traffic & vehicle collisions, building LODs, and dynamic shadow focus
-    if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
+    if (worldInputOwned() && !mapSystem.isFullMapOpen) championPad(f.pads[0]);
+    gamepadControls.viewIsSplit = split.on && questAllows('split') && inputOwner !== 'quest';
     gamepadControls.supply(f.pads[0]);
     gamepadControls.update(dt);
     golf.update(dt);
@@ -3563,16 +3645,13 @@ async function initApp() {
     }
     cameraSystem.update(dt, elapsed);
     {
-      // a second controller: offered split screen once, and View on either controller turns it on and off
-      const two = Boolean(f.pads[1]?.connected);
-      // (View is split screen's while a second controller's in, not the toolbar's too: gamepad-controls.js)
-      gamepadControls.viewIsSplit = two;
-      if (two && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
-      if (two && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
-      if (two && ((f.pads[0].pressed | f.pads[1].pressed) & BUTTON.VIEW)) {
-        split.on = !split.on;
-        if (!split.on) splitNotice('One view');
-      }
+      const two = Boolean(f.pads[1]?.connected), splitAllowed = questAllows('split') && inputOwner !== 'quest';
+      // In single view primary View always reaches the toolbar, even with two pads connected.
+      gamepadControls.viewIsSplit = split.on && splitAllowed;
+      if (two && splitAllowed && !split.offered && !split.on) { split.offered = true; splitNotice('Second controller'); }
+      if (two && splitAllowed && QUALITY.shadows && !split.warmed) { split.warmed = true; warmSplit(); }
+      const viewPressed = split.on ? ((f.pads[0]?.pressed || 0) | (f.pads[1]?.pressed || 0)) : (f.pads[1]?.pressed || 0);
+      if (two && splitAllowed && (viewPressed & BUTTON.VIEW)) { split.on = !split.on; if (!split.on) splitNotice('One view'); }
       showSplit(split.on && two);
       if (split.drawn) split.second.update(dt, elapsed, f.pads[1], !mapSystem.isFullMapOpen);
     }
@@ -3701,7 +3780,7 @@ async function initApp() {
     // (by the clock, as the weather is: a frame of play counts at most 0.05 s, and none while the page was hidden)
     if (lightingSystem.activePresetId === 'now' && Date.now() - nowCheckedAt > 60e3) {
       nowCheckedAt = Date.now();
-      selectTime('now');
+      refreshSelectedTime();
     }
     if (Date.now() - weatherAskedAt > 15 * 60e3) askWeather();
     precipitation.update(cameraSystem.camera, elapsed);
@@ -3807,6 +3886,7 @@ async function initApp() {
       starsPart.made.update(cameraSystem.camera, starsAt(cameraSystem.camera));
     } else renderPipeline.render();
     gpuTime.end();
+    if (!mapCovers) { for (const waiter of questRenderWaiters.splice(0)) { if (waiter.current()) waiter.resolve(); } }
     mark('render');
     prof.n++;
     prof.draws += renderer.info.render.drawCalls;
@@ -3971,7 +4051,7 @@ async function initApp() {
     const entities = Object.fromEntries(Object.entries(controllerManager.entities).map(([mode, entity]) => [mode, {
       x: entity.position.x, y: entity.position.y, z: entity.position.z, heading: entity.heading, speed: entity.speed || 0
     }]));
-    return { version: 2, activeMode: controllerManager.activeMode, entities, camera: cameraSystem.activePresetId,
+    return { version: 2, questBinding: questManager ? { runId: questManager.session.runId, generation: questManager.session.bindingGeneration } : null, activeMode: controllerManager.activeMode, entities, camera: cameraSystem.activePresetId,
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
              split: { on: split.on, offered: split.offered, second: split.second?.snapshot() ?? null }, golf: golf.snapshot(), fishing: fishing.snapshot(),
@@ -3980,6 +4060,18 @@ async function initApp() {
   }
   function startFrom(state) {
     if (state?.version !== 2) return;
+    if (questReattachment && questSession.run?.runId && questSession.run.phase !== 'terminal') {
+      // A retained quest never restores an earlier vehicle/activity/split snapshot over its foot state.
+      if (questSession.run.initialPlacementDone) {
+        const p=state.entities?.person;
+        if (p) controllerManager.placeQuestPerson(p,p.heading,()=>true);
+      } else {
+        // Before initial placement the ordinary snapshot still owns transport/location.
+        for(const [mode,p] of Object.entries(state.entities || {}))if(controllerManager.entities[mode])restorePlace(mode,p);
+        controllerManager.setMode(state.activeMode);
+      }
+      restoreTimePreset(questSession.run.startPreset); return;
+    }
     if (state.train?.kind === 'train') controllerManager.resumeTrain(state.train);
     for (const mode of Object.keys(controllerManager.entities)) {
       const p = state.entities?.[mode];
@@ -3988,7 +4080,7 @@ async function initApp() {
       if (Number.isFinite(p.speed)) controllerManager.entities[mode].speed = p.speed;
     }
     selectMode(Object.hasOwn(controllerManager.entities, state.activeMode) ? state.activeMode : controllerManager.activeMode);
-    if (state.time) selectTime(state.time);
+    if (state.time) restoreTimePreset(state.time);
     if (state.camera) selectCamera(state.camera, true);
     if (Number.isFinite(state.zoom)) cameraSystem.zoomMultiplier = state.zoom;
     if (typeof state.hudHidden === 'boolean') hudChosen = true;
@@ -3999,6 +4091,237 @@ async function initApp() {
     if (state.fishing && controllerManager.activeMode === 'person') fishing.restore(state.fishing);
     if (state.split) { split.on = state.split.on === true; split.offered = state.split.offered === true; split.kept = state.split.second; }
   }
+
+  // Quest adapters use the same host storage object as lamp-game save(). Preview's per-play
+  // save context is unsupported: it currently presents a fresh wallet on each preview play.
+  const questProfile = createProfileStore({
+    readRaw: () => localStorage.getItem('lamp.save.questProfile'),
+    writeRecord: (record) => save('questProfile',record)
+  }, questSession.profileState ??= {});
+  questSession.run ??= {};
+  const questHostSample = () => ({ epochMs: Date.now(), performanceMs: performance.now(), timeOrigin: performance.timeOrigin });
+  let questOpeningCache = { key: null, intervals: new Map() };
+  const questClock = {
+    probe() {
+      const host = questHostSample();
+      if (!Object.values(host).every(Number.isFinite)) throw new Error('clock_unavailable');
+      const preset=lightingSystem.activePresetId || 'now';
+      return { ...host, preset, hour:worldHour(preset,host.epochMs,townTime,questWorldCache) };
+    },
+    reset() { questSession.clock = createElapsedState(questHostSample()); },
+    sample() {
+      const host=questHostSample();
+      questSession.clock ??= createElapsedState(host);
+      const elapsed=sampleElapsed(questSession.clock,host),preset=lightingSystem.activePresetId || 'now';
+      return { ...elapsed,preset,hour:worldHour(preset,host.epochMs,townTime,questWorldCache) };
+    },
+    project(sample,durationMs) {
+      const projection=projectWorld(sample.preset,sample.epochMs,durationMs,townTime);
+      const key=`${sample.preset}/${townTime('now',sample.epochMs).date}/${questCatalogRevision}`;
+      if(questOpeningCache.key!==key) {
+        const intervals=new Map();
+        for(const category of ['cafe','bar'])for(const entry of questCatalogs?.[category]?.entries || []) {
+          const id=`${entry.category}:${entry.biz}`;
+          if(!intervals.has(id))intervals.set(id,openInterval(entry.category,entry.biz));
+        }
+        questOpeningCache={key,intervals};
+      }
+      return {...projection,intervals:questOpeningCache.intervals};
+    }
+  };
+  let questCatalogs=null, questCatalogKey='', questCatalogRevision=0;
+  const questSourceInventory=sourceInventory(GEO.signs,questRawTypes);
+  const questRenderWaiters=[];
+  const questLabels={neighborhoodAt,historicDistrictAt,nearestRoads:(x,z,r)=>nearestRoads(x,z,r).map((v)=>({name:v.road.name,dist:v.dist}))};
+  function questTrafficSnapshot(x,z,radius=6) {
+    const shapes=[];
+    // Highway/far-arterial fleets have no physical on-foot collision entry point: only
+    // near traffic's cars/buses (including pursuit units in cars) participate here.
+    for(const v of [...trafficSystem.cars,...trafficSystem.buses]) {
+      if(!v.edge || v.held || Math.hypot(v.x-x,v.z-z)>radius+(v.tail || 0)+(v.halfL ?? 2.18)+3)continue;
+      if((v.ay != null && !Number.isFinite(v.ay)) || (v.air && v.ay == null))return {ready:false,reason:'local_loading',shapes:[]};
+      const street=v.edge?.street;
+      const base=v.ay ?? (street && OVERPASS_STREETS.has(street) ? streetDeckTop(v.x,v.z,street) : null) ?? groundHeight(v.x,v.z);
+      if(!Number.isFinite(base))return {ready:false,reason:'local_loading',shapes:[]};
+      shapes.push({record:v,x:v.x,z:v.z,yaw:v.yaw+(v.yawOffset || 0),hx:v.halfWidth ?? 1,hz:v.halfL ?? 2.18,minY:base-.3,maxY:base+(v.bus?4:3)});
+      if(v.tr && TRAILERS[v.trailer]) {
+        const t=v.tr,spec=TRAILERS[v.trailer];
+        shapes.push({record:t,x:t.hx+Math.sin(t.yaw)*spec.mid,z:t.hz+Math.cos(t.yaw)*spec.mid,yaw:t.yaw,hx:spec.halfW,hz:spec.halfL,minY:base-.3,maxY:base+spec.top});
+      }
+    }
+    return {ready:true,shapes};
+  }
+  function questLocal(point,{remote=false,structuralSnapshot=null,dynamicSnapshot=null}={}) {
+    const traffic=remote?{ready:true,shapes:[]}:questTrafficSnapshot(point.x,point.z,6);
+    const readiness=remote?{ready:terrainGridReady()}:inspectGroundReadiness(point.x,point.z,3);
+    const shapesAt=(p,options={})=>options.structural && structuralSnapshot ? structuralSnapshot : !options.structural && dynamicSnapshot ? dynamicSnapshot :
+      controllerManager.localObstacleSnapshot(p.x,p.z,6,{structural:!!options.structural,extra:traffic.shapes});
+    return {ready:readiness.ready&&traffic.ready,reason:readiness.status==='failed'?'local_fault':'local_loading',
+      exteriorGroundAt:(x,z,y)=>controllerManager.exteriorGroundAt(x,z,y),
+      personSpaceClear:(p,options={})=>controllerManager.personSpaceClear(p,{...options,snapshot:shapesAt(p,options)}),
+      reachClear:(from,to,options={})=>shapesAt(from,options).every((shape)=> {
+        if(options.ignore && (shape.record===options.ignore || options.ignore.polygons?.includes(shape.polygon)))return true;
+        return !reachShapeBlocked(from,to,shape,options.rules?.reachMargin ?? RULES.reachMargin);
+      })};
+  }
+  function refreshQuestCatalogs() {
+    const key=`${shopGeneration()}/${terrainGeneration()}`;
+    if(questCatalogKey===key && questCatalogs)return;
+    questCatalogKey=key;questCatalogRevision++;
+    if(!terrainGridReady() || !shopTypesReady()) {
+      questCatalogs={cafe:{status:'catalog_loading',entries:[],inspection:[]},bar:{status:'catalog_loading',entries:[],inspection:[]}};return;
+    }
+    const built=buildCatalog(questSourceInventory,shopFrontages(),questLocal(RULES.anchor,{remote:true}),questLabels);
+    questCatalogs=built.cafe?built:{cafe:built,bar:built};
+    if(questSourceInventory.status==='catalog_fault')log('[quest catalog source fault]',{reason:questSourceInventory.reason,manifest:questSourceInventory.manifest,sources:questSourceInventory.sources?.map(s=>s.sourceId)});
+    for(const category of ['cafe','bar']) {
+      questCatalogs[category].generation=questCatalogRevision;
+      for(const item of questCatalogs[category].inspection || [])log('[quest catalog]',{category,id:item.id,members:item.members?.map?.(m=>m.sourceId ?? m),status:item.status,reason:item.reason,interactionSignId:item.interactionSignId,biz:item.biz,door:item.door,standing:item.standing});
+    }
+    questUI?.refresh?.();
+  }
+  const questDelay=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
+  async function questGroundAndHouses(point,current,radius=40) {
+    const ground=await prepareGroundAt(point.x,point.z,{radius,current});
+    if(!current() || !ground.ok)return false;
+    // Existing location hook builds one nearby house square per eligible call. A stable
+    // pass after its cadence has elapsed means the required local presentation has caught up.
+    if(houseStream) {
+      for(;;) {
+        if(!current())return false;
+        const size=houseStream.built.size;
+        houseStream.update(point.x,point.z);
+        await questDelay(70);
+        if(!current())return false;
+        if(houseStream.built.size===size)break;
+      }
+    }
+    await Promise.all([...questHousePending]);
+    if(!current())return false;
+    // House work yields while the old, potentially distant transport still owns
+    // the streaming centre. Refresh required ground after that wait so placement
+    // follows attached presentation without another frame at the old location.
+    const finalGround=await prepareGroundAt(point.x,point.z,{radius,current});
+    return current() && finalGround.ok;
+  }
+  function questPlacementValid(run) {
+    const player=controllerManager.questPlayerState(),spawn=run.chosenSpawn;
+    if(!spawn || !['person'].includes(player.mode) || !player.grounded ||
+      ['jumping','jumpPrep','swimming','riding','bus','sitting','swing','fall','ragdoll','chute'].some(k=>player[k]) ||
+      Math.hypot(player.x-spawn.x,player.z-spawn.z)>run.rules.readinessTolerance)return false;
+    const local=questLocal(spawn),ground=local.exteriorGroundAt(player.x,player.z,spawn.y);
+    return local.ready && ground.ready && Math.abs(player.y-ground.height)<=run.rules.standingTolerance &&
+      Math.abs(player.floorHeight-ground.height)<=run.rules.standingTolerance && local.personSpaceClear(player,{rules:run.rules});
+  }
+  const questEnvironment={
+    activity:()=>split.on||split.drawn?'split_screen':golf.active||fishing.active?'another_activity':null,
+    catalog(category){refreshQuestCatalogs();return questCatalogs[category];},
+    catalogGeneration:()=>questCatalogRevision,
+    async prepareLocation(run,{current}) {
+      if(!await questGroundAndHouses(run.chosenSpawn || run.rules.anchor,current,run.rules.spawnRadius))return {ok:false,reason:'preparation_failed'};
+      if(!current())return {ok:false,reason:'preparation_failed'};
+      if(run.initialPlacementDone)return {ok:true,position:run.chosenSpawn};
+      const candidates=spawnCandidates(GEO.roads,GEO.frame.sidewalk,run.rules);
+      while(current()) {
+        const structural=controllerManager.localObstacleSnapshot(run.rules.anchor.x,run.rules.anchor.z,run.rules.spawnRadius+3,{structural:true});
+        const traffic=questTrafficSnapshot(run.rules.anchor.x,run.rules.anchor.z,run.rules.spawnRadius+3);
+        const dynamic=controllerManager.localObstacleSnapshot(run.rules.anchor.x,run.rules.anchor.z,run.rules.spawnRadius+3,{extra:traffic.shapes});
+        const local=questLocal(run.rules.anchor,{structuralSnapshot:structural,dynamicSnapshot:dynamic});
+        const valid=[];let pending=false;
+        for(const point of candidates) {
+          if(!controllerManager.isPointOnSidewalk(point.x,point.z))continue;
+          const ground=local.exteriorGroundAt(point.x,point.z,groundHeight(point.x,point.z)+.22);
+          if(!ground.ready){pending=true;continue;}
+          const p={...point,y:ground.height};
+          if(riverDepth(p.x,p.z)>.08 || !local.personSpaceClear(p,{structural:true,rules:run.rules}))continue;
+          valid.push(p);
+        }
+        if(!pending && !valid.length)return {ok:false,reason:'unsafe_spawn'};
+        if(traffic.ready)for(const p of valid) {
+          if(!local.personSpaceClear(p,{rules:run.rules}))continue;
+          if(!current())return {ok:false,reason:'preparation_failed'};
+          if(!controllerManager.placeQuestPerson(p,p.heading,current))continue;
+          run.chosenSpawn={x:p.x,y:p.y,z:p.z,heading:p.heading};run.initialPlacementDone=true;
+          cameraSystem.resetForTeleport();selectCamera('chase',false);updateSceneCulling(controllerManager.entities.person.position);
+          savePlayerState();log('[quest spawn candidate; acceptance still pending]',run.chosenSpawn);
+          return {ok:true,position:run.chosenSpawn};
+        }
+        run.message=pending?'Preparing State Street…':'Start temporarily blocked';
+        const next=questClock.sample().elapsedMs+250;
+        while(current() && questClock.sample().elapsedMs<next)await questDelay(16);
+      }
+      return {ok:false,reason:'preparation_failed'};
+    },
+    renderLocked:(run,current)=>new Promise(resolve=>questRenderWaiters.push({resolve,current})),
+    validatePlacement(run) {
+      if(questPlacementValid(run))return true;
+      if(run.finalPlacementUsed || !run.chosenSpawn)return false;
+      run.finalPlacementUsed=true;
+      return controllerManager.placeQuestPerson(run.chosenSpawn,run.chosenSpawn.heading,()=>questManager.state().preparing) && questPlacementValid(run);
+    },
+    async certify(run,current) {
+      if(!current() || !await questGroundAndHouses(run.chosenSpawn,current,3))return {ok:false};
+      return {ok:current() && questPlacementValid(run)};
+    },
+    validatePurchase:(target,rules)=>{
+      const player=controllerManager.questPlayerState(),local=questLocal(player);
+      // Current opening is sampled again at the transaction boundary by the manager.
+      let hour;try{hour=questClock.probe().hour;}catch{return {ok:false,reason:'clock_unavailable'};}
+      return purchaseEligible(target,player,local,hour,rules);
+    },
+    cleanup(){for(const key of questHeldKeys)questSuppressedKeys.add(key);gamepadControls.reset();touchControls.reset();setInputOwner(inputOwner==='quest'?'quest':mapSystem.isFullMapOpen?'map':'world');controllerManager.resetInput();touchControls.setQuestSuppressed?.(!worldInputOwned());savePlayerState();},
+    savePosition:savePlayerState
+  };
+  function questPurchaseTarget() {
+    if(!questManager || questManager.session.phase!=='playing' || !worldInputOwned())return null;
+    const run=questManager.session,player=controllerManager.questPlayerState(),purchased=questProfile.record?.attempt?.purchased || [];
+    const catalog=questEnvironment.catalog(run.rules.category);
+    if(!['ready','catalog_fault'].includes(catalog.status))return null;
+    let hour;try{hour=questClock.probe().hour;}catch{return null;}
+    const local=questLocal(player);
+    return run.targets.filter(t=>!purchased.includes(t.id) && purchaseEligible(t,player,local,hour,run.rules).ok)
+      .sort((a,b)=>Math.hypot(player.x-a.standing.x,player.z-a.standing.z)-Math.hypot(player.x-b.standing.x,player.z-b.standing.z) || (a.id<b.id?-1:a.id>b.id?1:0))[0] || null;
+  }
+  questProfile.initialize();
+  questManager=createQuestManager({profile:questProfile,clock:questClock,random,environment:questEnvironment,log,
+    notice:(reason,details)=>showNotice(reason==='success'?'Quest complete! $50 earned.':reason==='purchase'?'Drink purchased — $5.':`Quest ended: ${reason.replaceAll('_',' ')}${details.penaltyCents?' — $5 charged.':''}`,4)
+  },questSession.run);
+  if(!questReattachment)questManager.recover();
+  questSession.booted=true;
+  controllerManager.resetInput();touchControls.reset();gamepadControls.reset();
+  window.addEventListener('keydown',e=>{
+    questManager.tick();
+    // A fresh binding has not seen the initial press of a key held through an
+    // edit. Its repeats must wait for release, just like other ownership changes.
+    if(e.repeat && !questHeldKeys.has(e.code))questSuppressedKeys.add(e.code);
+    if(questSuppressedKeys.has(e.code)){e.preventDefault();e.stopImmediatePropagation();return;}
+    questHeldKeys.add(e.code);
+  },{capture:true,signal:questListeners.signal});
+  window.addEventListener('keyup',e=>{questHeldKeys.delete(e.code);questSuppressedKeys.delete(e.code);},{capture:true,signal:questListeners.signal});
+  questUI=createQuestUI({manager:questManager,scene,player:()=>controllerManager.entities.person.position,worldInputOwned,
+    ordinaryOpener:document.getElementById('quest-open'),mapOpener:document.getElementById('quest-map-open'),
+    closePopovers,setInputOwner,getInputOwner:()=>inputOwner,map:mapSystem,
+    requestStart(id){const result=questManager.start(id);if(result.ok){questUI.close();mapSystem.toggleFullMap(false);setInputOwner('world');}return result;},
+    purchaseTarget:questPurchaseTarget,requestPurchase:getInOrOut,
+    markerValid:(target)=>questLocal(target.standing).ready,
+    positionError:()=>questSession.positionSaveError
+  });
+  if(questSession.run.recoveryNotice){showNotice(questSession.run.recoveryNotice,6);questSession.run.recoveryNotice=null;}
+  questManager.subscribe(()=>{
+    controllerManager.keysSuspended=!worldInputOwned();
+    touchControls.setEnabled(worldInputOwned());
+    touchControls.setQuestSuppressed?.(questManager.state().restricted || !worldInputOwned());
+    for(const button of document.querySelectorAll('[data-mode],[data-time],[data-teleport],[data-quality]')) {
+      const action=button.hasAttribute('data-time')?'time':button.hasAttribute('data-teleport')?'teleport':button.hasAttribute('data-quality')?'quality':'transport';
+      button.disabled=!questManager.may(action);
+    }
+  });
+  window.addEventListener('pagehide',e=>{questManager.pageHide();savePlayerState();if(!e.persisted)audioSystem.dispose();},{signal:questListeners.signal});
+  const questReturn=()=>{questManager.tick();questUI.refresh();savePlayerState();};
+  window.addEventListener('pageshow',questReturn,{signal:questListeners.signal});
+  window.addEventListener('focus',questReturn,{signal:questListeners.signal});
+  document.addEventListener('visibilitychange',questReturn,{signal:questListeners.signal});
+  window.addEventListener('storage',e=>{if(e.key===null || e.key==='lamp.save.questProfile'){questProfile.compare();questUI.refresh();}},{signal:questListeners.signal});
 
   // sharp: drawing smaller never made frames faster here (the log showed it undone every time), it only blurred the city
   // fill: drawn at the window's shape everywhere but the Xbox (stage.js), which keeps the fixed 1920x1080 stage
@@ -4020,13 +4343,15 @@ async function initApp() {
     // the Xbox: Lamp's stage at 1920x1080 (scale 1); elsewhere the window's shape at the tier's pixels
     stopFilling?.();
     stopFilling = fillWindow(renderer, (w, h) => { stage = { w, h }; fitCameras(); });
-    const was = pendingRestore(); if (was) startFrom(was); else golf.resume(); // (a golf round saved at the last close)
+    const was = pendingRestore(); if (was) startFrom(was); else if (!questManager?.state().restricted) golf.resume();
+    controllerManager.setActionPolicy((action) => questManager.may(action));
+    questManager.reattach(); // (a golf round saved at the last close)
   // (on an Xbox too: the runtime's own steps, from 1920x1080, undid its smaller size and left it at 960x540 or full size)
   }, frame: guardedFrame, touch: false, keyboard: false, snapshot, sharp: XBOX || TIER.name !== 'phone', fill: FILLS,
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { questManager?.invalidate(); questUI?.dispose(); questListeners.abort(); controllerManager.setActionPolicy(null); stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

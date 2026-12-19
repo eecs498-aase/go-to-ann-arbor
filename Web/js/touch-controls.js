@@ -74,7 +74,7 @@ class TouchControls {
     }
 
     this.getInOut?.addEventListener('pointerdown', (event) => {
-      if (!this.canInteract() || event.button !== 0) return;
+      if (this.questSuppressed || !this.canInteract() || event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
       this.onGetInOut?.();
@@ -145,6 +145,11 @@ class TouchControls {
     if (this.root) this.root.hidden = !this.enabled || !this.available;
   }
 
+  setQuestSuppressed(suppressed) {
+    this.questSuppressed=!!suppressed;
+    if(this.getInOut){this.getInOut.hidden=this.questSuppressed;this.getInOut.disabled=this.questSuppressed;}
+  }
+
   setGetOutWords(words) {
     if (!this.getInOut || !this.root) return;
     this.getInOut.setAttribute('aria-label', words);
@@ -161,7 +166,7 @@ class TouchControls {
     this.reset();
     if (!this.root) return;
     if (this.getInOut) {
-      this.getInOut.hidden = false;
+      this.getInOut.hidden = !!this.questSuppressed;
       this.setGetOutWords(mode === 'person' ? 'Get in' : 'Get out');
     }
     if (this.horn) this.horn.hidden = mode !== 'car';

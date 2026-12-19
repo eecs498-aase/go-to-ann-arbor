@@ -54,6 +54,7 @@ import { FEEL, OPEN_BOATS, buildOpenBoat } from './player-boats.js';
 import { vehicleContact, resolveVehicleContact } from './vehicle-physics.js';
 import { STADIUM, bowlSurface, carSurface, onStands, radiiAt } from './stadium-shape.js';
 import { hot, log, rumble } from '../lamp-game.js';
+import { terrainGridReady } from './terrain.js';
 import { createNosFlames } from './nos-flame.js';
 import { roadCondition, surfaceAt, SURFACE } from './road-feel.js';
 import { dumpTruckGeo, excavatorGeo, truckWheelGeo, TRUCK_WHEELS } from './road-work.js';
@@ -717,6 +718,7 @@ class ThirdPersonControllerManager {
   }
 
   setMode(mode) {
+    if (mode !== 'person' && !this.actionAllowed('transport', { mode })) return false;
     if (!this.entities[mode]) return;
     const person = this.entities.person;
     if (person.onBus && mode !== 'person') this.getOffBus(this.traffic?.leaveBus());
@@ -770,6 +772,17 @@ class ThirdPersonControllerManager {
   }
 
   teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
+    if (!this.actionAllowed('teleport')) return false;
+    return this._restoreActiveTo(x, z, heading, savedAltitude);
+  }
+
+  // Restoration is explicitly authorized synchronously; ordinary callers always use the guarded entry.
+  restoreActiveTo(x, z, heading, savedAltitude, authorize) {
+    if (authorize?.() !== true) return false;
+    return this._restoreActiveTo(x, z, heading, savedAltitude);
+  }
+
+  _restoreActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
     if (this.entities.person.onBus) { this.traffic?.leaveBus(); this.getOffBus(null); }
     const ent = this.getActiveEntity();
     // (somewhere else from a train's cab: the train is left standing on its line, and the player is there in their
@@ -1902,6 +1915,7 @@ class ThirdPersonControllerManager {
   // along the line by the train (driveTrain), the train's cars drawn where they always are. The camera rides high and
   // well back over the cars behind. `back`: climbed into the cab at its tail (the passenger train's), which leads now.
   boardTrain(t, back = false) {
+    if (!this.actionAllowed('transport', { mode: 'train' })) return false;
     const car = this.entities.car, rail = this.railways;
     if (!t || !rail) return false;
     if (car.train && car.train !== t) this.leaveTrain();
@@ -1921,6 +1935,7 @@ class ThirdPersonControllerManager {
 
   // A reload's train (main.js): the one they had, put back where it stood on its line and theirs again
   resumeTrain(look) {
+    if (!this.actionAllowed('transport', { mode: 'train' })) return false;
     const t = this.railways?.restore(look?.train, look?.s, look?.dir, look?.flipped);
     if (!t || !this.boardTrain(t)) return false;
     // (going as it was, through a change to the game's code)
@@ -2289,6 +2304,7 @@ class ThirdPersonControllerManager {
 
   // `peek`: only say what F would do now (main.js's hint), changing nothing
   enterOrExit(parked = null, traffic = null, peek = false) {
+    if (!this.actionAllowed('transport')) return false;
     const mode = this.activeMode;
     const p = this.entities.person;
     if ((p.fallen || p.chute) && mode === 'person') return null;
@@ -2431,6 +2447,110 @@ class ThirdPersonControllerManager {
     return play > -Infinity ? Math.max(pile, groundHeight(x, z) + 0.19 + play) : pile;
   }
 
+  setActionPolicy(policy) { this.actionPolicy = typeof policy === 'function' ? policy : null; }
+  actionAllowed(action, details = {}) { return !this.actionPolicy || this.actionPolicy(action, details) === true; }
+
+  exteriorBaseHeight(x, z, mode = 'person', at) {
+    let deck = groundHeight(x, z);
+    if (mode !== 'kayak' && Number.isFinite(at) && deck > at + 1) deck = Math.min(deck, riverbedHeight(x, z));
+    // and over a road a bridge crosses (where the deck isn't the ground: the road runs on under it), someone up on the
+    // deck stays on it
+    if (mode !== 'kayak' && Number.isFinite(at)) {
+      const top = deckTop(x, z);
+      if (top > deck + 1 && at > top - 1.5) deck = top;
+    }
+    const base = deck + (mode !== 'kayak' && onAirfield(x, z) ? PAVE + 0.04 : 0);
+    return base;
+  }
+
+  exteriorGroundAt(x, z, referenceY) {
+    if (!terrainGridReady() || ![x,z,referenceY].every(Number.isFinite)) return { ready: false };
+    const base = this.exteriorBaseHeight(x,z,'person',referenceY);
+    return { ready: Number.isFinite(base), height: base + (this.isPointOnSidewalk(x,z) ? TOWN_BOUNDS.sidewalkHeight : 0) };
+  }
+
+  // Scan the current array, never _colliderCells or the mutating _personStanding cache.
+  readPersonFloor(x, z, feetY) {
+    let top = this.getGroundHeight(x,z,'person',feetY);
+    for (const k of this.colliders) {
+      if (k.stadium || (!k.solid && !k.polygon && !k.obb && !k.keepsSurvey && bowlSurface((k.minX+k.maxX)/2,(k.minZ+k.maxZ)/2)!==null) ||
+          k.stand || k.stepOn || k.thin || k.knock || k.parked || k.onHit || k.maxY < feetY-40 || k.maxY-(k.minY ?? 0)<2.2) continue;
+      const roof = roofHeightAt(k,x,z);
+      if (Number.isFinite(roof) && roof <= feetY+0.6) top = Math.max(top,roof);
+    }
+    return top;
+  }
+
+  localObstacleSnapshot(x,z,radius=6,{structural=false,extra=[]}={}) {
+    const shapes=[];
+    for(const c of this.colliders) {
+      if(c.knock?.down || (structural && c.parked) || x+radius<c.minX || x-radius>c.maxX || z+radius<c.minZ || z-radius>c.maxZ)continue;
+      const o=c.obb;
+      shapes.push({record:c,polygon:c.polygon,minX:c.minX,maxX:c.maxX,minZ:c.minZ,maxZ:c.maxZ,minY:c.minY ?? 0,maxY:c.maxY,
+        ...(o ? {x:o.cx,z:o.cz,hx:o.hx,hz:o.hz,cos:o.cs,sin:o.sn} : {})});
+    }
+    if(!structural) {
+      const body=(e,hx,hz,height)=>{
+        if(!e?.position || Math.hypot(e.position.x-x,e.position.z-z)>radius+Math.hypot(hx,hz))return;
+        shapes.push({record:e,x:e.position.x,z:e.position.z,hx,hz,yaw:e.heading || 0,minY:e.position.y-0.3,maxY:e.position.y+height});
+      };
+      const car=this.entities.car;
+      if(!car.train && !GROUND_KINDS.has(car.machine))body(car,car.boxW ?? .86,car.boxL ?? 2.18,car.rig==='semi'?3.6:car.machine?2.6:car.bike?1.1:1.4);
+      const t=car.trailer;
+      if(t?.placed)body(t.body,t.spec.halfW,t.spec.halfL,t.spec.top-.15);
+      const boat=this.entities.kayak;
+      if(boat?.boat==='motorboat' && this.activeMode!=='kayak' && !boat.ashore && boat.leftEmpty)body(boat,RUNABOUT.halfW,RUNABOUT.halfL,1.15);
+      for(const b of this.truckRigs?.launched || []) {
+        if(Math.hypot(b.x-x,b.z-z)>radius+RUNABOUT.halfL)continue;
+        shapes.push({record:b,x:b.x,z:b.z,hx:RUNABOUT.halfW,hz:RUNABOUT.halfL,yaw:b.yaw,minY:b.y-.3,maxY:b.y+1.15});
+      }
+      for(const train of this.railways?.trains || [])for(const tc of train.cars){
+        const m=tc.mesh;if(!m.visible || Math.hypot(m.position.x-x,m.position.z-z)>radius+tc.L/2+3)continue;
+        shapes.push({record:tc,x:m.position.x,z:m.position.z,hx:1.55,hz:tc.L/2,yaw:m.rotation.y,minY:m.position.y-4,maxY:m.position.y+4});
+      }
+      shapes.push(...extra);
+    }
+    return shapes;
+  }
+
+  personSpaceClear(position,{structural=false,extra=[],rules={personRadius:.48,personHeight:1.9},snapshot=null}={}) {
+    if(![position.x,position.y,position.z].every(Number.isFinite))return false;
+    const body=collisionBody('person',rules.personRadius,0);body.top=rules.personHeight;
+    const shapes=snapshot || this.localObstacleSnapshot(position.x,position.z,3,{structural,extra});
+    for(const s of shapes) {
+      const cs=s.cos ?? Math.cos(s.yaw || 0),sn=s.sin ?? Math.sin(s.yaw || 0);
+      const hx=s.hx,hz=s.hz,ex=Number.isFinite(hx+hz)?Math.abs(cs)*hx+Math.abs(sn)*hz:0,ez=Number.isFinite(hx+hz)?Math.abs(sn)*hx+Math.abs(cs)*hz:0;
+      const c={minX:s.minX ?? s.x-ex,maxX:s.maxX ?? s.x+ex,minZ:s.minZ ?? s.z-ez,maxZ:s.maxZ ?? s.z+ez,
+        minY:s.minY,maxY:s.maxY,polygon:s.polygon,...(Number.isFinite(hx+hz)?{obb:{cx:s.x,cz:s.z,hx,hz,cs,sn}}:{})};
+      if(buildingContact(c,position.x,position.y,position.z,body))return false;
+    }
+    return true;
+  }
+
+  questPlayerState() {
+    const p=this.entities.person;
+    return {mode:this.activeMode,x:p.position.x,y:p.position.y,z:p.position.z,grounded:p.grounded===true,
+      floorHeight:this.readPersonFloor(p.position.x,p.position.z,p.position.y),jumping:p.jumping,jumpPrep:p.jumpPrep,
+      swimming:p.swimming,riding:p.riding,bus:p.onBus,sitting:p.sitting,swing:p.swing,fall:p.fallen,ragdoll:p.rig?.ragdolling,chute:p.chute};
+  }
+
+  placeQuestPerson(position,heading,authorize) {
+    if(authorize?.()!==true || ![position.x,position.y,position.z,heading].every(Number.isFinite) || !this.personSpaceClear(position))return false;
+    const p=this.entities.person,old=this.getActiveEntity();
+    if(p.onBus){this.traffic?.leaveBus();this.getOffBus(null);}
+    if(this.entities.car.train){this.leaveTrain();this.restyleCar({...OWN_CAR});}
+    if(old!==p){old.leftEmpty=true;old.speed=0;if(old===this.entities.car)this.stopCar(old);if(old===this.entities.helicopter)old.verticalSpeed=0;}
+    if(p.swing)this.leaveSwing(false);
+    if(p.chute)this.dropChute();
+    p.riding=null;p.sitting=null;p.fallen=null;p.swimming=false;p.jumping=false;p.jumpPrep=0;p.verticalVel=0;p.speed=0;
+    p.rig.ragdolling=false;this._personStanding?.clear();this.setMode('person');
+    p.position.set(position.x,position.y,position.z);p.heading=heading;p.prevX=position.x;p.prevZ=position.z;p.grounded=true;
+    p.walkCamera=false;p._charHidden=false;p.mesh.visible=true;p.mesh.position.copy(p.position);p.mesh.rotation.y=heading;
+    p.rig.placed=false;p.rig.reset(position.x,position.z,heading,personGround,this);
+    p.crowd.begin();p.crowd.add(p.rig,0);p.crowd.end();this.resetInput();
+    return true;
+  }
+
   getGroundHeight(x, z, mode = 'person', y) {
     // Lamp: the ground's own height there (terrain.js), with what's laid on it, and up on a road work's dirt pile
     // (road-work.js pileTop), which is driven and walked over like a ramp
@@ -2441,15 +2561,7 @@ class ThirdPersonControllerManager {
     // under a street or railway bridge (swimming, wading or driven along the river's bed, more than a step below its
     // deck): the bed and banks under it, not the deck over them
     const at = y ?? this.entities?.[mode]?.position.y;
-    let deck = groundHeight(x, z);
-    if (mode !== 'kayak' && Number.isFinite(at) && deck > at + 1) deck = Math.min(deck, riverbedHeight(x, z));
-    // and over a road a bridge crosses (where the deck isn't the ground: the road runs on under it), someone up on the
-    // deck stays on it
-    if (mode !== 'kayak' && Number.isFinite(at)) {
-      const top = deckTop(x, z);
-      if (top > deck + 1 && at > top - 1.5) deck = top;
-    }
-    const base = deck + (mode !== 'kayak' && onAirfield(x, z) ? PAVE + 0.04 : 0);
+    const base = this.exteriorBaseHeight(x, z, mode, at);
     let ground = Math.max(base, mode === 'kayak' ? -Infinity : this.rampTop(x, z, Number.isFinite(at) ? at : Infinity, mode === 'car' ? 0.9 : mode === 'cyclist' ? 0.3 : 0));
     // Lamp: up on the Border to Border Trail's surface, as on a sidewalk (b2b-trail.js b2bTop: its top where it's laid,
     // easing to the ground just past its edges), not sunk into it
@@ -3791,6 +3903,7 @@ class ThirdPersonControllerManager {
   // On a bus (main.js getInOrOut): carried in it, out of sight, the camera pulled back to see the bus; off at its
   // door, on the curb
   getOnBus(ride) {
+    if (!this.actionAllowed('transport', { mode: 'bus' })) return false;
     const p = this.entities.person;
     p.onBus = true;
     p.walkCamera = true;

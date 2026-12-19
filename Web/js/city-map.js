@@ -713,9 +713,9 @@ const overlaps = (boxes, b) => boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b
 
 class CityMapSystem {
   // Lamp: the game's code ran again and this map goes with that run (main.js).
-  release() { systems.delete(this); }
+  release() { this.disposed=true;this.stopHint?.();clearTimeout(this.fullQueued);clearTimeout(this.fullSettle);systems.delete(this); }
 
-  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle }) {
+  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle, canTeleport = () => true, ownsInput = () => true }) {
     systems.add(this);
     this.controllerManager = controllerManager;
     this.cameraSystem = cameraSystem;
@@ -723,6 +723,10 @@ class CityMapSystem {
     this.allBlocks = allBlocks;
     this.onTeleport = onTeleport;
     this.onToggle = onToggle;
+    this.canTeleport = () => !this.disposed && !this.questSuspended && ownsInput() && canTeleport();
+    this.inputAllowed = () => !this.disposed && !this.questSuspended && ownsInput();
+    this.questCells=[];this.questRevision=0;
+    this.questOpener=document.getElementById('quest-map-open');
 
     this.miniCanvas = document.getElementById('minimap-canvas');
     this.miniCtx = this.miniCanvas ? this.miniCanvas.getContext('2d') : null;
@@ -853,6 +857,7 @@ class CityMapSystem {
     }
 
     window.addEventListener('keydown', (e) => {
+      if (!this.inputAllowed()) return;
       if (e.code === 'Escape' && this.isFullMapOpen) {
         this.toggleFullMap(false);
       } else if (e.code === 'KeyM' && !isTypingInField(e) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -888,7 +893,7 @@ class CityMapSystem {
       });
 
       this.fullCanvas.addEventListener('pointermove', (e) => {
-        if (!this.isFullMapOpen || !this.fullCanvas) return;
+        if (!this.inputAllowed() || !this.isFullMapOpen || !this.fullCanvas) return;
         if (this.isPanning ? e.pointerId !== this.panPointerId : e.pointerType !== 'mouse') return;
         const rect = this.fullCanvas.getBoundingClientRect();
         const mx = e.clientX - rect.left;
@@ -909,7 +914,7 @@ class CityMapSystem {
         if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
           const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
           if (this.elHoverInfo) {
-            this.elHoverInfo.textContent = `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
+            this.elHoverInfo.textContent = `${getLocationLabel(wPos.x, wPos.z)} · ${this.canTeleport()?'Click to teleport here':'Walking quest: teleport unavailable'} · Right-click to set a route`;
             delete this.elHoverInfo.dataset.place;
           }
         }
@@ -985,11 +990,11 @@ class CityMapSystem {
         const hit = findAddress(book, q);
         if (!hit) {
           this.search(q.replace(/^\d+\s+/, '')); // no such house: show the street
-          if (this.goOnFind === q) this.goTo(this.searchBest);
+          if (this.goOnFind === q && this.canTeleport()) this.goTo(this.searchBest);
           return;
         }
         this.searchBest = { x: hit.x, z: hit.z };
-        if (this.goOnFind === q) {
+        if (this.goOnFind === q && this.canTeleport()) {
           this.goTo(this.searchBest);
           return;
         }
@@ -1062,6 +1067,7 @@ class CityMapSystem {
 
   // Enter in the search field: the map closes and the player goes to the best match (a house once the addresses are in)
   goToSearch() {
+    if (!this.canTeleport()) { this.goOnFind=null; return false; }
     const q = String(this.elSearchInput?.value || '').trim().toLowerCase();
     if (!q) return;
     this.goOnFind = q;
@@ -1072,6 +1078,7 @@ class CityMapSystem {
   // Goes to a search's match: a Teleport menu place as its button does (its viewpoint, on foot where it says),
   // anywhere else straight there
   goTo(best) {
+    if (!this.canTeleport()) { this.goOnFind=null; return false; }
     this.goOnFind = null;
     if (!best) return;
     const btn = best.key && document.querySelector(`[data-teleport="${best.key}"]`);
@@ -1082,6 +1089,7 @@ class CityMapSystem {
 
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
+    if (!this.canTeleport()) return false;
     let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
     // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water)
     const r = 12 / this.viewZoom;
@@ -1101,7 +1109,7 @@ class CityMapSystem {
   // stick pans, the triggers or the pad's up and down zoom about the cursor, A teleports there, X sets the GPS route
   // there and Y clears it; View goes to the search field (B there comes back to the cursor)
   gamepad({ move, pan, zoom, go, mark, clear, search }, dt) {
-    if (!this.isFullMapOpen || !this.fullCanvas) return;
+    if (!this.inputAllowed() || !this.isFullMapOpen || !this.fullCanvas) return;
     if (search && this.elSearchInput) {
       this.elSearchInput.focus();
       this.elSearchInput.select?.();
@@ -1193,7 +1201,7 @@ class CityMapSystem {
     if (!el || !this.cursor.on) return;
     const place = this.cursorPlace || '';
     // (written again when the route is set or cleared, as Y's part comes and goes with it)
-    const key = `${place}|${this.waypoint ? 1 : 0}`;
+    const key = `${place}|${this.waypoint ? 1 : 0}|${this.canTeleport()}`;
     if (!force && el.dataset.place === key) return;
     el.dataset.place = key;
     el.replaceChildren(place);
@@ -1202,13 +1210,13 @@ class CityMapSystem {
       if (!g) return;
       el.append(' · ', g, ` ${text}`);
     };
-    part(BUTTON.A, 'teleport here');
+    if(this.canTeleport())part(BUTTON.A, 'teleport here');else el.append(' · Walking quest: teleport unavailable');
     part(BUTTON.X, 'set route');
     if (this.waypoint) part(BUTTON.Y, 'clear route');
     part(STICK.RIGHT, 'pan');
     const zoomIn = glyph(TRIGGER.RT), zoomOut = glyph(TRIGGER.LT);
     if (zoomIn && zoomOut) el.append(' · ', zoomOut, ' ', zoomIn, ' zoom');
-    part(BUTTON.VIEW, 'search');
+    part(BUTTON.VIEW, 'map controls / quests');
   }
 
   cancelPan() {
@@ -1220,6 +1228,8 @@ class CityMapSystem {
   }
 
   toggleFullMap(open) {
+    if (!this.inputAllowed()) return false;
+    this.goOnFind=null;
     this.isFullMapOpen = Boolean(open);
     if (!this.isFullMapOpen) {
       this.cancelPan();
@@ -1236,6 +1246,9 @@ class CityMapSystem {
     if (this.onToggle) this.onToggle(this.isFullMapOpen);
     if (!this.modal) return;
     this.modal.classList.toggle('hidden', !this.isFullMapOpen);
+    if(this.isFullMapOpen)this.modal.setAttribute('aria-modal','true');else this.modal.removeAttribute('aria-modal');
+    if(this.questOpener)this.questOpener.hidden=!this.isFullMapOpen;
+    const ordinary=document.getElementById('quest-open');if(ordinary)ordinary.hidden=this.isFullMapOpen;
     if (this.isFullMapOpen) {
       // the HUD's popovers live in the top layer, above the map
       for (const pop of document.querySelectorAll('.popover[popover]')) {
@@ -1256,11 +1269,41 @@ class CityMapSystem {
         this.cursorPlace = getLocationLabel(this.viewCenterX, this.viewCenterZ);
         this.drawCursorHint(true);
       } else if (this.elHoverInfo) {
-        this.elHoverInfo.textContent = this.hoverDefault;
+        this.elHoverInfo.textContent = this.canTeleport()?this.hoverDefault:'Walking quest: teleport unavailable · Drag to pan · Zoom and search remain available';
         delete this.elHoverInfo.dataset.place;
       }
       this.renderFullMap();
     }
+  }
+
+  setQuestCells(cells,revision) {
+    if(this.questRevision===revision)return;
+    this.questRevision=revision;this.questCells=cells;
+    // Deferred address requests may still highlight, but can no longer carry a teleport intent.
+    if(!this.canTeleport())this.goOnFind=null;
+    this.renderMinimap();if(this.isFullMapOpen)this.queueFullMap();
+  }
+  suspendQuestModal() {
+    const token={modal:this.modal?.getAttribute('aria-modal'),inert:this.modal?.inert};
+    this.questSuspended=true;this.cancelPan();
+    if(this.modal){this.modal.removeAttribute('aria-modal');this.modal.inert=true;}
+    return token;
+  }
+  restoreQuestModal(token) {
+    this.questSuspended=false;
+    if(this.modal){this.modal.inert=token.inert;if(this.isFullMapOpen)this.modal.setAttribute('aria-modal','true');else this.modal.removeAttribute('aria-modal');}
+  }
+  drawQuestCells(ctx,v) {
+    const groups=new Map();
+    for(const objective of this.questCells){const k=objective.cell.id;let group=groups.get(k);if(!group)groups.set(k,group={cell:objective.cell,items:[]});group.items.push(objective);}
+    ctx.save();ctx.font=`600 12px ${FONT}`;ctx.textAlign='left';ctx.textBaseline='top';ctx.lineWidth=1.5;
+    for(const {cell,items} of groups.values()) {
+      const x=v.toX(cell.x),y=v.toY(cell.z),w=v.toX(cell.x+cell.size)-x,h=v.toY(cell.z+cell.size)-y;
+      ctx.fillStyle=items[0].category==='bar'?'rgba(117,186,255,.12)':'rgba(255,197,103,.12)';
+      ctx.strokeStyle=items[0].category==='bar'?'#75baff':'#dfb66e';ctx.fillRect(x,y,w,h);ctx.strokeRect(x,y,w,h);
+      ctx.fillStyle=ctx.strokeStyle;ctx.fillText(items.map(t=>t.label).join(' / '),x+5,y+5);
+    }
+    ctx.restore();
   }
 
   resizeFullCanvas() {
@@ -1588,6 +1631,7 @@ class CityMapSystem {
   // =========================================================================
   // `r` is the radar: this map's own, or another player's (addRadar)
   renderMinimap(r = this) {
+    if (this.disposed) return;
     if (!r.miniCtx || !r.miniCanvas) return;
     // Nothing to draw while the radar is hidden (narrow screens, clean view)
     // (its size kept by a ResizeObserver where there is one, rather than read from the layout each frame, which made
@@ -1679,6 +1723,7 @@ class CityMapSystem {
     v.screen(ctx);
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
+    this.drawQuestCells(ctx,v);
 
     // Live moving traffic blips on radar
     if (this.trafficSystem && this.trafficSystem.cars) {
@@ -1779,6 +1824,7 @@ class CityMapSystem {
   }
 
   renderFullMap() {
+    if (this.disposed) return;
     if (this.fullQueued) { clearTimeout(this.fullQueued); this.fullQueued = 0; }
     this.clearRouteBtn?.classList.toggle('hidden', !this.waypoint);
     if (!this.fullCtx || !this.fullCanvas || !this.isFullMapOpen) return;
@@ -1843,6 +1889,7 @@ class CityMapSystem {
     v.screen(ctx);
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
+    this.drawQuestCells(ctx,v);
 
     // GPS route on the full map
     if (this.waypoint) {
@@ -1992,6 +2039,7 @@ class CityMapSystem {
     v.screen(ctx);
     const toX = (wx) => v.toX(wx);
     const toY = (wz) => v.toY(wz);
+    this.drawQuestCells(ctx,v);
 
     // 3. Iconic Landmark Pins & Collision-Free Labels (placed first: their boxes keep the other names clear)
     ctx.font = `700 11px ${FONT}`;

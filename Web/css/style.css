@@ -1829,3 +1829,26 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 }
 .notice.citation::first-line { font-weight: 700; font-size: 12px; letter-spacing: 0.1em; }
 @media (max-width: 700px) { .notice.citation { font-size: 13px; padding: 10px 16px; } }
+
+/* Quest access stays outside the clean-view HUD and above the full map. */
+#quest-toolbar { position:fixed; right:max(14px,env(safe-area-inset-right)); top:max(88px,env(safe-area-inset-top)); z-index:92; max-width:min(340px,72vw); color:#f0eee8; font:14px/1.45 Inter,system-ui,sans-serif; }
+#quest-toolbar button, #quest-map-open, #quest-panel button, #quest-purchase { color:#f0eee8; background:#202932; border:1px solid #65717e; border-radius:10px; padding:10px 14px; font:inherit; cursor:pointer; }
+#quest-toolbar button { display:flex; gap:14px; align-items:center; }
+#quest-wallet,#quest-map-wallet { color:#e9c77f; font-variant-numeric:tabular-nums; }
+#quest-summary { margin-top:6px; padding:8px 12px; background:#151c24ed; border-radius:9px; font-variant-numeric:tabular-nums; }
+#quest-panel { position:fixed; z-index:94; top:50%; left:50%; transform:translate(-50%,-50%); width:min(620px,calc(100vw - 32px)); max-height:calc(100dvh - 40px); overflow:auto; padding:22px; box-sizing:border-box; color:#f0eee8; background:#151c24; border:1px solid #6a7683; border-radius:16px; box-shadow:0 0 0 100vmax #0009; font:15px/1.5 Inter,system-ui,sans-serif; }
+#quest-panel header { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+#quest-panel h2,#quest-panel h3 { margin:0; }
+.quest-cards { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.quest-cards article { padding:14px; border:1px solid #44505d; border-radius:10px; }
+#quest-panel button:disabled { opacity:.5; cursor:default; }
+#quest-panel button:focus-visible,#quest-toolbar button:focus-visible,#quest-map-open:focus-visible,#quest-purchase:focus-visible { outline:3px solid #efc568; outline-offset:3px; }
+.quest-warning,#quest-error { color:#f5c777; }
+#quest-objectives { list-style:none; padding:0; }
+#quest-objectives li { padding:7px 0; border-bottom:1px solid #36414e; }
+#quest-objectives .completed { color:#9cbf9f; }
+.quest-legend { color:#aebbc8; font-size:13px; }
+.quest-sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+#quest-purchase { position:fixed; z-index:92; right:max(24px,env(safe-area-inset-right)); bottom:max(180px,calc(env(safe-area-inset-bottom) + 150px)); display:flex; align-items:center; gap:8px; min-height:48px; }
+#quest-toolbar [hidden],#quest-panel[hidden],#quest-panel [hidden],#quest-map-open[hidden],#quest-purchase[hidden] { display:none!important; }
+@media (max-width:640px) { #quest-toolbar { top:max(70px,env(safe-area-inset-top)); font-size:12px; } #quest-panel { padding:16px; } .quest-cards { grid-template-columns:1fr; } #quest-purchase { max-width:190px; font-size:13px; bottom:max(185px,calc(env(safe-area-inset-bottom) + 160px)); } }

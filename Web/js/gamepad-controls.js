@@ -46,7 +46,7 @@ function standard(pad) {
 
 // The toolbar (time of day, Teleport, the map, record, sound, reset, clean view) and its lists, which a controller reaches
 // by View: what's in it that can be pressed now, and whether the focus is in it
-const MENU = '#hud-toolbar, .popover:popover-open';
+const MENU = '#hud-toolbar, #quest-toolbar, #quest-panel:not([hidden]), #fullmap-modal:not(.hidden), .popover:popover-open';
 const shown = (el) => (typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : el.offsetParent !== null)
   && !el.disabled;
 const pressables = (root) => root ? [...root.querySelectorAll('button')].filter(shown) : [];
@@ -87,7 +87,7 @@ class GamepadControls {
   // View: into the toolbar, its first button (or the one for the sky now) given the focus; again, back out of it
   toggleMenu() {
     if (this._padFocus && inMenu(document.activeElement)) { this.leaveMenu(); return; }
-    const items = pressables(document.getElementById('hud-toolbar'));
+    const items = [...pressables(document.getElementById('quest-toolbar')),...pressables(document.getElementById('hud-toolbar'))];
     const first = items.find((b) => b.classList.contains('active')) || items[0];
     if (first) this.focusItem(first);
   }
@@ -112,9 +112,10 @@ class GamepadControls {
   // list or leaves; nothing drives meanwhile
   menuInput(pad, edge, pressed) {
     const target = document.activeElement;
-    const list = openList();
-    const items = list ? pressables(list) : pressables(document.getElementById('hud-toolbar'));
-    const s = stick(pad, 0), now = performance.now();
+    const panel=this.callbacks.questPanel?.();
+    const list = panel ? document.getElementById('quest-panel') : openList();
+    const items = list ? pressables(list) : !this.enabled ? pressables(document.getElementById('fullmap-modal')) : [...pressables(document.getElementById('quest-toolbar')),...pressables(document.getElementById('hud-toolbar'))];
+    const s = this.axesSuppressed ? {x:0,y:0} : stick(pad, 0), now = performance.now();
     // the stick steps once as it's pushed, then again every quarter second while it's held
     const dir = Math.abs(s.x) > 0.5 || Math.abs(s.y) > 0.5 ? (Math.abs(s.x) > Math.abs(s.y) ? Math.sign(s.x) : Math.sign(s.y)) : 0; // (down the list as the d-pad's down: a pad's y is down-positive)
     let step = (edge(15) || edge(13) ? 1 : 0) - (edge(14) || edge(12) ? 1 : 0);
@@ -129,6 +130,7 @@ class GamepadControls {
     }
     if (edge(0) && inMenu(target) && typeof target.click === 'function') {
       target.click();
+      if(this.callbacks.questPanel?.()){const first=pressables(document.getElementById('quest-panel'))[0];if(first)this.focusItem(first);return;}
       // the map, opened from it, has the pad now
       if (!this.enabled) { this.leaveMenu(); return; }
       // a list it opened (Teleport, Reset) takes the focus, at its first entry
@@ -140,6 +142,7 @@ class GamepadControls {
       else if (inMenu(document.activeElement)) this.focusItem(document.activeElement);
     }
     if (edge(1)) {
+      if(panel){this.callbacks.onQuestBack?.();this.reset();return;}
       if (list) {
         if (typeof list.hidePopover === 'function') list.hidePopover();
         const opener = document.querySelector(`[popovertarget="${list.id}"]`);
@@ -177,6 +180,7 @@ class GamepadControls {
     this.revision++;
     this.controller.clearGamepadInput();
     const pad = this.readPad();
+    this.axesSuppressed=!!pad && (Math.hypot(...(pad.axes || []))>.15);
     if (pad && pad.index === this.padIndex && pad.id === this.padId) {
       this.previousButtons = buttons(pad);
       this.suppressedButtons = this.previousButtons.slice();
@@ -207,6 +211,7 @@ class GamepadControls {
     if (!pad) return;
 
     const pressed = buttons(pad);
+    if(this.axesSuppressed && Math.hypot(...(pad.axes || []))<=.15)this.axesSuppressed=false;
     if (this.syncButtons) {
       // Connecting, switching pads, or resetting must not turn a held button into a fresh action.
       this.previousButtons = pressed.slice();
@@ -229,6 +234,11 @@ class GamepadControls {
     this.previousButtons = pressed;
 
     const target = document.activeElement;
+    if(this.callbacks.questPanel?.()){
+      this.controller.clearGamepadInput();
+      if(!target?.closest?.('#quest-panel')){const first=pressables(document.getElementById('quest-panel'))[0];if(first)this.focusItem(first);}
+      this.menuInput(pad,(i)=>menuEdges[i],pressed);return;
+    }
     const typing = isTypingInField({ target }) || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
     // Lamp's pad is only what reached this page (its preview has no focus to lose).
     const away = this.supplied === undefined && (!this.focused || document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
@@ -248,9 +258,10 @@ class GamepadControls {
     if (this._padFocus && !inMenu(target)) { this._padFocus.classList.remove('pad-focus'); this._padFocus = null; }
     // in the toolbar or one of its lists (View): the pad works the toolbar until it's left. Only by the pad's own way
     // in: a toolbar button clicked with the mouse keeps the focus, and the pad still drives
-    if (this.enabled && !toggleMap && ((this._padFocus && inMenu(target)) || menu)) {
+    if (!toggleMap && ((this._padFocus && inMenu(target)) || menu)) {
       this.controller.clearGamepadInput();
-      if (menu) this.toggleMenu();
+      if(menu && !this.enabled){const first=pressables(document.getElementById('fullmap-modal'))[0];if(first)this.focusItem(first);}
+      else if (menu) this.toggleMenu();
       else this.menuInput(pad, (i) => menuEdges[i], pressed);
       // what's held as the toolbar is left does nothing until it's let go
       this.suppressedButtons = pressed.slice();
@@ -275,6 +286,8 @@ class GamepadControls {
       this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu }, dt);
       return;
     }
+    if(this.callbacks.ownsWorldInput && !this.callbacks.ownsWorldInput()){this.controller.clearGamepadInput();return;}
+    if(this.axesSuppressed){this.controller.clearGamepadInput();return;}
     if (cycleMode) this.callbacks.onCycleMode?.(cycleMode);
     if (revision !== this.revision) return;
     if (getInOut) this.callbacks.onGetInOut?.();

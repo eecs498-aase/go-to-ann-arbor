@@ -16,6 +16,10 @@
 
 It's a web page with no build step: serve `Web/` with any static web server and open it in a browser. The AI inside it, and anything it does with other apps or your Mac, goes through Lamp, so a browser shows it without them.
 
+## Developer navigation
+
+The [browser entry point](Web/README.md) and [JavaScript module map](Web/js/README.md) describe the game and drink quests. The [coffee/bar quest design](docs/designs/coffee-shop-quest.md) is the implementation contract; [IMPLEMENT.md](docs/egm/coffee-shop-quest/IMPLEMENT.md) records progress, APIs, open questions and verification.
+
 ## Credits
 
 - Based on [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, MIT, at commit `13dd142b480b` (license: `LICENSE-slop-newyork`)

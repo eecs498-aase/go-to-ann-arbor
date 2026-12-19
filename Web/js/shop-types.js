@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GEO } from './city-geodata.js';
 import { hot } from '../lamp-game.js';
+import { categoryShare } from './shop-hours.js';
 
 // Lamp: what kind of business each named storefront is, and which shopfront bays are its own.
 //
@@ -42,6 +43,9 @@ const state = hot(import.meta).keep('shopTypeState', () => ({ types: null, varia
 // every named bay as the walls were built, for the rooms behind the glass (shop-interiors.js): where it is, whose, and
 // the building it's in; `hour` is the town's hour as the shopfronts last heard it (setShopHour, tsl-materials.js)
 state.bays ??= [];
+state.generation ??= 0;
+export const shopGeneration = () => state.generation;
+export const shopTypesReady = () => !!state.types;
 state.hour ??= 12;
 export const shopBays = () => state.bays;
 // every building's outline as it stands (buildings.js's colliders with a `polygon`), so a room is never set where a
@@ -67,6 +71,7 @@ const CELL = 40;
 const signCount = () => ((GEO.signs && GEO.signs.list.length) || 0) / 7;
 
 export function setShopTypes(data) {
+  state.generation++;
   const n = signCount();
   state.types = new Uint8Array(n);
   state.variants = new Uint8Array(n);
@@ -132,6 +137,7 @@ export const signPlace = (i) => state.placed.get(i);
 // before the city's walls are built (again)
 export function beginShopBays() {
   state.placed.clear();
+  state.generation++;
   state.nextRow = 1;
   state.bays = [];
   shopBayMap.image.data.fill(0);
@@ -202,6 +208,7 @@ export function shopWallRow(a, b, record = null, polygon = null) {
     data[at + 1] = bizNumber(i);
     data[at + 2] = state.cuisines ? state.cuisines[i] : 0;
     if (record) {
+      state.generation++;
       state.bays.push({ row, col: c, sign: i, type: state.types[i], own: own > 0, variant: state.variants[i] ? 1 : 0, biz: bizNumber(i), cuisine: state.cuisines ? state.cuisines[i] : 0,
         x: a.x + ux * (c + 0.5) * width, z: a.y + uz * (c + 0.5) * width, ux, uz, width, record, polygon });
     }
@@ -220,20 +227,7 @@ export function shopBayStats() {
 // ---------------------------------------------------------------------------------------------------------------------
 // Opening hours: the share of each kind that is open at an hour of the day (0-24), [opens, closes, how many hours the
 // doors open and close over]. A bay is open while its business's own number is under the share.
-const HOURS = {
-  unknown: [9, 21, 2], restaurant: [11, 22.5, 1.5], fast_food: [10, 25.5, 2.5], cafe: [6.5, 19.5, 2], bakery: [6.5, 19, 2],
-  bar: [15, 26.2, 1], books: [10, 20.5, 1.5], apparel: [10, 20, 1.5], jewelry_gift: [10, 18.5, 1.5], grocery: [7, 23.5, 2.5],
-  salon: [9, 19.5, 1.5], bank: [9, 17.2, 0.6], medical: [8, 19, 2.5], bike_sports: [10, 19.5, 1.5], dispensary: [9, 21.2, 1],
-  gallery: [10.5, 18, 1.5], theatre: [12, 24.3, 1], retail: [10, 20, 2], service: [8.5, 18, 1.5]
-};
-export function shopOpenShares(hour) {
-  return SHOP_TYPES.map((name) => {
-    const [open, close, over] = HOURS[name];
-    let best = 0;
-    for (const h of [hour, hour + 24]) best = Math.max(best, Math.min(1, (h - open) / over + 0.5, (close - h) / over + 0.5));
-    return Math.max(0, best);
-  });
-}
+export function shopOpenShares(hour) { return SHOP_TYPES.map((name) => categoryShare(name, hour)); }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // How each kind's shopfront looks, for createStorefront (tsl-materials.js): the room seen through the glass (walls,
@@ -377,3 +371,12 @@ export const SHOP_LOOK_TABLES = (() => {
   t.cuisine = c;
   return t;
 })();
+
+// Read-only descriptors over the existing allocation. Rows never enter destination identity.
+export function shopFrontages() {
+  return state.bays.map((bay) => ({ sign: bay.sign, own: bay.own, category: SHOP_TYPES[bay.type], biz: bay.biz,
+    x: bay.x, z: bay.z, width: bay.width, ux: bay.ux, uz: bay.uz, nx: -bay.uz, nz: bay.ux,
+    baseY: Number.isFinite(bay.record?.ground) ? bay.record.ground + 0.23 : NaN,
+    doorLeft: bayDoorLeft(bay.biz, bay.col), polygon: bay.polygon, record: bay.record,
+    generation: state.generation }));
+}

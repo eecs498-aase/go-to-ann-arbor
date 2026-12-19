@@ -22,6 +22,7 @@ import { baseHeight, digAt, levelAt, onDeck, BUCKET, bucketKey, drapeLayer, CORE
 import { LIFT } from './ground-lifts.js';
 import { TIER } from './device-tier.js';
 
+export const terrainGridReady = () => grid !== null;
 let grid = null; // { x0, z0, step, cols, rows, heights: Float32Array }
 
 // Lamp: kept while main.js runs again for a change (lamp-game.js, "Running the game's code again"), so the heights are
@@ -1921,6 +1922,8 @@ async function cutLayers(part, missing, ground, jobs) {
 // cut and drawn, read back from the page's database when an earlier play cut them; those left far behind are let go.
 const STREAM_TILE = 500;
 const stream = hot(import.meta).keep('groundStream', () => ({ radius: 0, x: 0, z: 0, layers: [], busy: false, cut: 0 }));
+stream.generation ??= 0;
+export const terrainGeneration = () => stream.generation;
 // Streams the big ground layers set on the ground from here on, around (x, z) to begin with
 function streamGround(radius, x = 0, z = 0) {
   Object.assign(stream, { radius, x, z });
@@ -2038,6 +2041,10 @@ function streamLayer(part, job, groundKey) {
   const look = { material: obj.material, castShadow: obj.castShadow, receiveShadow: obj.receiveShadow, renderOrder: obj.renderOrder,
     frustumCulled: job.instances ? true : obj.frustumCulled, mask: job.instances ? 1 : obj.layers.mask };
   const layer = { part, key, tolerance: job.tolerance, group, look, flat, built: new Map(), away: 0 };
+  layer.generation = ++stream.generation;
+  layer.requiredKeys = new Set(layer.flat.keys());
+  layer.placements = new Map();
+  layer.failures = new Map();
   stream.layers.push(layer);
   forgetSavedFlats(layer);
   return layer;
@@ -2054,6 +2061,10 @@ function streamFromSquares(part, { name, key, squares, make, look, tolerance = 0
   const layer = { part, key: `${groundKey}.s${tolerance}.${key}`, tolerance, group, make, flat: new Map(squares.map((k) => [k, null])), built: new Map(), away: 0,
     look: { castShadow: false, receiveShadow: true, renderOrder: 0, frustumCulled: true, mask: 1, ...look } };
   if (opaque(layer.look.material)) layer.look.renderOrder += GROUND_ORDER; // (the ground drawn last: groundOrder)
+  layer.generation = ++stream.generation;
+  layer.requiredKeys = new Set(layer.flat.keys());
+  layer.placements = new Map();
+  layer.failures = new Map();
   stream.layers.push(layer);
   return layer;
 }
@@ -2082,7 +2093,14 @@ function wantedTiles(x, z, layers = stream.layers) {
 // Draws these tiles: read back or cut on several cores, then saved. At the start (`now`) they go straight in, so the
 // ground near the player is in the scene, uploaded and compiled behind the loading screen; while playing on a device
 // that spreads its loads they're put in one a frame (putStreamedGround).
-async function buildTiles(list, now = false) {
+function buildTiles(list, now = false) {
+  const prior = stream.inFlight || Promise.resolve();
+  const task = prior.catch(() => {}).then(() => buildTileBatch(list, now));
+  stream.inFlight = task;
+  task.finally(() => { if (stream.inFlight === task) stream.inFlight = null; }).catch(() => {});
+  return task;
+}
+async function buildTileBatch(list, now = false) {
   const { ground } = groundOfGrid(grid);
   const names = list.map(([layer, k]) => `${layer.key}/${k}`);
   const saved = await readTiles(names);
@@ -2095,11 +2113,13 @@ async function buildTiles(list, now = false) {
     if (!layer.make) {
       let flat = layer.flat.get(k);
       if (flat === STORED) flat = (await readTiles([flatName(layer, k)]))[0] || SAVED;
-      if (flat !== SAVED) return flat;
+      if (flat !== SAVED && flat != null) return flat;
+      if (flat == null) { (layer.failures ||= new Map()).set(k, 'missing_source'); return FAILED; }
       // let go as saved, but not found there now (the browser cleared some of its storage): asked again a little
       // later, and after a third miss no more, the coarse ground under the town showing there instead
       const misses = (layer.misses ||= new Map()).set(k, (layer.misses.get(k) || 0) + 1).get(k);
       log(`[stream] ${layer.group.name} ${k}: its saved tile is missing${misses >= 3 ? ', left out' : ''}`);
+      (layer.failures ||= new Map()).set(k, misses >= 3 ? 'exhausted_cache_misses' : 'cache_miss');
       if (misses >= 3) layer.flat.delete(k);
       stream.retryAt = performance.now() + 4000;
       return FAILED;
@@ -2109,6 +2129,7 @@ async function buildTiles(list, now = false) {
       if (!geo?.attributes.position?.count) return null;
       return tilesOfLayer(splitLong(layerOfGeometry(geo, false)), STREAM_TILE, true).get(k) || null;
     } catch (error) {
+      (layer.failures ||= new Map()).set(k, 'build_error');
       log(`[stream] ${layer.group.name} ${k}: ${error?.message || error}`);
       stream.retryAt = performance.now() + 4000;
       return FAILED;
@@ -2131,6 +2152,7 @@ async function buildTiles(list, now = false) {
   }
   list.forEach(([layer, k], i) => {
     if (layer.built.has(k) || !saved[i]) return;
+    layer.failures?.delete(k);
     if (!saved[i].count) { layer.built.set(k, null); return; }
     const { look } = layer;
     const mesh = new THREE.Mesh(geometryOfLayer(saved[i]), look.material);
@@ -2145,10 +2167,12 @@ async function buildTiles(list, now = false) {
     layer.built.set(k, mesh);
     const put = () => {
       if (layer.built.get(k) !== mesh) return; // let go before it was put in
+      layer.placements?.delete(k);
       layer.group.add(mesh);
       mesh.updateMatrixWorld(true);
     };
     // Lamp: on the Xbox one a frame (putStreamedGround), so a batch's uploads don't all land on one frame
+    (layer.placements ||= new Map()).set(k, put);
     if (TIER.spreadLoads && !now) (stream.pending ||= []).push(put); else put();
   });
   return missing.length;
@@ -2192,10 +2216,11 @@ function updateGroundStreaming(x, z, x2 = NaN, z2 = NaN) {
   }
   const before = stream.layers.length;
   stream.layers = stream.layers.filter((layer) => layer.away < 600);
+  if (stream.layers.length < before) stream.generation++;
   if (stream.layers.length < before) log(`[stream] let go of ${before - stream.layers.length} layers no longer drawn`);
   if (putStreamedGround()) changed = true;
   // (after a tile that couldn't be made or cut, a few seconds' wait before asking again, not a try every frame)
-  if (!stream.busy && !(stream.pending?.length > BATCH) && !(performance.now() < (stream.retryAt || 0))) {
+  if (!stream.busy && !stream.readinessCount && !(stream.pending?.length > BATCH) && !(performance.now() < (stream.retryAt || 0))) {
     const layers = stream.layers.filter((layer) => !layer.away);
     let want = wantedTiles(x, z, layers).slice(0, BATCH);
     if (two && want.length < BATCH) want = want.concat(wantedTiles(x2, z2, layers).filter(([l, k]) => !want.some(([l2, k2]) => l2 === l && k2 === k)).slice(0, BATCH - want.length));
@@ -2386,3 +2411,57 @@ export {
   tessellate, drapeGeometry, liftGeometry, liftInstances, setOnTerrain,
   streamGround, updateGroundStreaming, putStreamedGround, groundStreamStats, groundStreamCenter, groundStreamBytes, streamFromSquares, streamNear
 };
+
+// A request captures its source set before any cache-miss path can delete flat entries.
+function groundRequirements(x, z, radius = 0) {
+  const required = [];
+  for (const layer of stream.layers.filter((l) => !l.away)) {
+    for (const k of layer.requiredKeys || layer.flat.keys()) {
+      if (tileDistance(k, x, z) <= radius) required.push({ layer, k, generation: layer.generation });
+    }
+  }
+  return required;
+}
+const attachedGroundLayer = (layer) => {
+  let top = layer.group;
+  while (top.parent) top = top.parent;
+  return !!top.isScene;
+};
+export function inspectGroundReadiness(x, z, radius = 0, captured = null) {
+  if (!terrainGridReady()) return { ready: false, status: 'queued', reason: 'height_grid' };
+  const entries = captured || groundRequirements(x, z, radius);
+  for (const entry of entries) {
+    const { layer, k } = entry;
+    if (!stream.layers.includes(layer) || layer.generation !== entry.generation || !attachedGroundLayer(layer)) {
+      entry.status = 'failed'; entry.reason = 'layer_replaced_or_detached'; continue;
+    }
+    if (!layer.built.has(k)) { entry.status = layer.failures?.has(k) ? 'failed' : 'queued'; entry.reason = layer.failures?.get(k); continue; }
+    const mesh = layer.built.get(k);
+    entry.status = mesh === null ? 'valid-empty' : mesh.parent === layer.group ? 'placed' : 'built';
+  }
+  const failed = entries.find((e) => e.status === 'failed');
+  return { ready: !failed && entries.every((e) => ['placed', 'valid-empty'].includes(e.status)), status: failed ? 'failed' : entries.every((e) => ['placed', 'valid-empty'].includes(e.status)) ? 'placed' : 'queued', reason: failed?.reason, entries };
+}
+export async function prepareGroundAt(x, z, { radius = 40, current = () => true } = {}) {
+  if (!terrainGridReady()) return { ok: false, reason: 'height_grid' };
+  const generation = stream.generation, entries = stream.radius ? groundRequirements(x, z, radius) : [];
+  stream.readinessCount = (stream.readinessCount || 0) + 1;
+  // Cancellation is independent of a stalled shared database/build promise.
+  let timer;
+  const cancelled = new Promise((resolve) => {
+    const probe = () => { if (!current()) resolve(false); else timer = setTimeout(probe, 16); }; probe();
+  });
+  const wait = async (promise) => Promise.race([Promise.resolve(promise).then(() => true), cancelled]);
+  try {
+    if (!current() || (stream.inFlight && !await wait(stream.inFlight))) return { ok: false, reason: 'cancelled' };
+    if (generation !== stream.generation) return { ok: false, reason: 'layer_replaced_or_detached' };
+    const missing = entries.filter(({layer,k}) => !layer.built.has(k)).map(({layer,k}) => [layer,k]);
+    if (missing.length && !await wait(buildTiles(missing, true))) return { ok: false, reason: 'cancelled' };
+    if (!current() || generation !== stream.generation) return { ok: false, reason: 'cancelled_or_replaced' };
+    // Flush only this request's queued placements; ordinary streaming budgets stay unchanged.
+    for (const {layer,k} of entries) layer.placements?.get(k)?.();
+    const result = inspectGroundReadiness(x,z,radius,entries);
+    return { ...result, ok: result.ready, generation };
+  } catch (e) { return { ok: false, reason: 'ground_build_failed', error: String(e) }; }
+  finally { clearTimeout(timer); stream.readinessCount--; }
+}

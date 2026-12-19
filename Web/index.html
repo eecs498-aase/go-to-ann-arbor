@@ -128,6 +128,7 @@
       <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="4.4" fill="currentColor" stroke="none"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
     </defs>
+    <symbol id="i-cup" viewBox="0 0 24 24"><path d="M4 8h12v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8Zm12 1h2a3 3 0 0 1 0 6h-2M7 3v2m5-2v2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
   </svg>
 
   <!-- Loading Screen -->
@@ -141,6 +142,27 @@
   </div>
 
   <!-- 3D WebGPU Viewport Container -->
+
+  <aside id="quest-toolbar" aria-label="Quests and wallet">
+    <button id="quest-open" type="button" aria-controls="quest-panel" aria-expanded="false">Quests <span id="quest-wallet">Wallet loading…</span></button>
+    <div id="quest-summary" hidden><span id="quest-status"></span><button id="quest-quick-abandon" type="button" hidden>Abandon — free</button></div>
+  </aside>
+  <section id="quest-panel" role="dialog" aria-labelledby="quest-title" hidden>
+    <header><h2 id="quest-title">Drink quests</h2><button id="quest-close" type="button" aria-label="Close quests">Close</button></header>
+    <p>Wallet: <strong id="quest-panel-wallet"></strong></p>
+    <p>Start at 318 S State St. Walk to three venues in any order. Drinks cost $5 each; completion earns $50. At least 4:00, longer for spread-out venues. You need $15 to start.</p>
+    <div class="quest-cards">
+      <article><h3>Coffee Run</h3><p>Cafés and tea shops · 06:00–18:00</p><p id="coffee-run-reason"></p><p id="coffee-run-warning" class="quest-warning"></p><button id="coffee-run-start" type="button" disabled>Start</button></article>
+      <article><h3>Bar Run</h3><p>Bars · 18:00–06:00</p><p id="bar-run-reason"></p><p id="bar-run-warning" class="quest-warning"></p><button id="bar-run-start" type="button" disabled>Start</button></article>
+    </div>
+    <p id="quest-error" role="status"></p><button id="quest-save-retry" type="button" hidden>Retry saving</button>
+    <p id="quest-panel-status"></p><p id="quest-limit"></p><ol id="quest-objectives" aria-label="Quest objectives"></ol>
+    <p class="quest-legend">A / B / C: broad map search areas. Entrance lights appear nearby.</p>
+    <button id="quest-abandon" type="button" hidden>Abandon — free</button>
+    <p id="quest-announcement" class="quest-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+  </section>
+  <button id="quest-purchase" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg><span>Buy drink — $5</span></button>
+
   <main id="canvas-container" aria-label="3D Interactive Go To Ann Arbor Viewport"></main>
 
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
@@ -404,12 +426,13 @@
   </div>
 
   <!-- Full-Screen Interactive Ann Arbor Street Map ([M]) -->
-  <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-modal="true" aria-label="Full Ann Arbor Interactive Street Map">
+  <section id="fullmap-modal" class="fullmap-modal hidden" role="dialog" aria-label="Full Ann Arbor Interactive Street Map">
     <div id="fullmap-canvas-wrap" class="fullmap-canvas-wrap">
       <canvas id="fullmap-canvas"></canvas>
     </div>
 
     <div class="fullmap-header">
+      <button id="quest-map-open" type="button" aria-controls="quest-panel" aria-expanded="false" hidden>Quests <span id="quest-map-wallet"></span></button><button id="quest-map-abandon" type="button" hidden>Abandon — free</button>
       <div class="panel fullmap-title">
         <img class="mta-bullet app-logo" src="img/app-icon.png" alt="" aria-hidden="true">
         <div>

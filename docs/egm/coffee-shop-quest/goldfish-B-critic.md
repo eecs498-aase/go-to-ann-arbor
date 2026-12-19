@@ -1,0 +1,89 @@
+# Goldfish B — Round 1 critic report
+
+Design reviewed: `docs/designs/coffee-shop-quest.md`, before the 28 accepted follow-up amendments in this review invocation. The report below preserves the original critique; it is not a review of the subsequently amended document. User-requested completion and accepted dispositions are recorded in `GOLDFISH.md`.
+
+**NOT READY.** The document specifies many desired outcomes but leaves unresolved contracts where timing, persistence, geometry, and existing input behavior meet.
+
+1. **The purchase deadline rule has no implementable commit definition.**
+   The document requires a third purchase to be *committed strictly before* the deadline, but describes checking expiry before calling a whole-record writer. A request can pass validation just before expiry and finish saving after it. The saved record would already contain success and the reward; checking afterward cannot safely undo that with another potentially failing write. Define whether admission, storage mutation, or successful return determines purchase time, and test a write that crosses the deadline. See [the timing rule](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:62) and [transaction requirements](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:120).
+
+2. **Activation has the same timing gap.**
+   Activation samples the clocks, filters venues, chooses targets, persists them, and establishes the deadline on the first controllable frame. Saving and rendering can take time. Starting the deadline before that work consumes controllable playtime; starting it afterward invalidates the opening-window projection taken earlier. The document needs one precise activation ordering, including slow saves and delayed rendering. [Activation sequence](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:196).
+
+3. **The storage adapter assumes two interfaces access the same authoritative record.**
+   Raw reads use storage directly, while writes use Lamp's `save`. Their equivalence, key format, preview behavior, and failure semantics are not established by the document. Existing [player restoration code](/home/angad/aase/go-to-ann-arbor/Web/js/main.js:1150) explicitly says Lamp saves are isolated to one preview play. A direct storage read might therefore disagree with a successful runtime write. The adapter contract needs evidence, particularly in preview mode. [Proposed adapter](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:194).
+
+4. **“Until persistence recovers” is an unfinished state machine.**
+   There is no recovery operation, retry trigger, or reconciliation sequence. After a failed terminal write, memory may consider the run finished while storage still says active. Simply enabling Start when a later write succeeds risks overwriting that unfinished record. Specify how recovery persists the pending failure, preserves committed spending, clears the fault, and enables another attempt. Also distinguish a transient failure from corrupt or unsupported data that retrying cannot repair. [Failure handling](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:122).
+
+5. **The position-persistence promise exceeds the transaction design.**
+   Money and progress are saved together, but player position is saved separately afterward. Existing [`savePlayerState`](/home/angad/aase/go-to-ann-arbor/Web/js/main.js:1212) ignores unsuccessful save results and swallows exceptions. A purchase can be acknowledged while its position is not saved, or termination can occur between the two writes. Calling this function does not ensure the acknowledged action position survives. Either weaken that guarantee or design persistence that can provide it. [Position requirement](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:206).
+
+6. **Hot-edit callback protection is insufficient.**
+   Run-ID checks reject callbacks from abandoned runs, but hot edits intentionally retain the same run ID. A readiness callback from the disposed presentation can therefore pass its identity check and activate the retained run using obsolete controllers, geometry, or clock bindings. Define a presentation/binding generation or equivalent invalidation mechanism in addition to run identity. [Retained lifecycle](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:204).
+
+7. **Hot retention does not specify which rules are retained.**
+   The manager receives definitions, clocks, stores, catalog access, and randomness. “Rebind retained state” does not establish which dependencies update and which remain frozen. If a hot edit changes prices, reward, duration, category data, or the definition registry, does an existing attempt use its original rules? Keeping an old manager can retain obsolete closures; rebinding everything can change an attempt halfway through. The document needs an explicit policy. [Manager ownership](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:128).
+
+8. **A connected second controller can remove access to the quest toolbar.**
+   [Main's frame loop](/home/angad/aase/go-to-ann-arbor/Web/js/main.js:3563) sets `gamepadControls.viewIsSplit` whenever a second controller is connected. [Gamepad input](/home/angad/aase/go-to-ann-arbor/Web/js/gamepad-controls.js:225) consequently withholds View from toolbar navigation. Blocking split-screen activation does not restore that button's toolbar function. A controller joining during a quest can leave a controller-only player unable to reach Abandon. Specify View ownership while split screen is prohibited, including when two controllers are connected before Start.
+
+9. **The direct controller guard list misses `boardTrain`.**
+   The document names train resumption but not direct boarding. [`boardTrain`](/home/angad/aase/go-to-ann-arbor/Web/js/controllers.js:1904) strips the current car and claims the train without calling `setMode`. Guarding mode changes or `resumeTrain` does not protect that entry point. This contradicts the stated requirement that restrictions work through direct controller paths. [Controller changes](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:184).
+
+10. **Guarding `selectTime` can also block required automatic updates.**
+    Existing code calls [`selectTime`](/home/angad/aase/go-to-ann-arbor/Web/js/main.js:2535) from user controls, weather completion, periodic Now refresh, initialization, and hot restoration. The design says to guard this function while keeping Now advancing and restoration working, but provides no distinction between manual changes and authorized refreshes. Define that distinction before adding the guard.
+
+11. **Duplicate signage does not automatically have one opening identity.**
+    The catalog consolidates signs into physical businesses, but [`bizNumber(i)`](/home/angad/aase/go-to-ann-arbor/Web/js/shop-types.js:55) derives opening identity from the individual sign index. Grouped signs can therefore have different rendered opening thresholds. The design does not say which sign's identity and frontage govern selection and purchases, or what happens when another sign for the same physical venue appears closed. “Resolve grouped duplicate signs to the same physical entrance” does not resolve this ownership conflict. [Catalog rules](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:154).
+
+12. **The deduplication rule is ambiguous and can violate branch separation.**
+    “Equal normalized names no more than 12 m apart” does not define clustering. With signs at 0, 10, and 20 m, connected-component grouping merges all three although the endpoints exceed 12 m; other algorithms produce different groups. Two separate same-name branches within 12 m also satisfy the merge rule. Define clustering, canonical-member ordering, and how physical ownership overrides distance.
+
+13. **Name normalization and destination-ID uniqueness are unspecified.**
+    Case, punctuation, apostrophes, Unicode normalization, accents, and whitespace can change matching and IDs. Metre-rounded coordinates can also collide for distinct records with the same normalized name and category. The design needs a deterministic normalization/canonicalization contract and explicit collision detection. Otherwise target identity can change across rebuilds despite the promise of stable IDs. [Identity construction](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:154).
+
+14. **Radius filtering and deduplication have an unresolved boundary interaction.**
+    The prescribed sequence filters original sign coordinates before grouping. Duplicate signs straddling the 2 km boundary can lose members, change the canonical sign, and select a different frontage or opening identity. The document also allows the resolved entrance to lie outside the radius even when its source sign qualifies. Decide whether eligibility belongs to a source sign, canonical physical location, or resolved entrance, and test that exact interpretation.
+
+15. **The catalog and start-location feasibility are deferred past the point where they determine scope.**
+    The document requires every eligible physical venue to have a usable rendered entrance, but supplies no enumerated catalog, verified counts, resolved entrance list, or validated spawn. Its completion criteria then prohibit unresolved defects while its file guardrails exclude generated geography and most facade-building code. An entrance defect may require a design amendment before implementation can finish. Establish the catalog/spawn evidence and a concrete correction path instead of assuming the twenty-file scope will suffice. [Scope restriction](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:112), [release criteria](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:304).
+
+16. **Several central factual claims lack explicit source references.**
+    The document does not identify exact geography/address data paths for the anchor and TeaHaus assertion, or the clock, runtime, shader, and collision source files needed to verify their contracts. Under the required source restriction, their implementations remain unknown. For example, `shop-types.js` proves the category schedules and business-number calculation, but does not itself prove the claimed shader door dimensions or opening threshold comparison. Add explicit read references separately from the allowed modification list.
+
+17. **The production geometry checks are placeholders.**
+    “Injected geometry checks” carries the entire guarantee against buying through walls, but no provider or query contract is identified. Existing [`clearSpot`](/home/angad/aase/go-to-ann-arbor/Web/js/controllers.js:5126) checks occupancy at a point; it does not establish an unobstructed segment from player to entrance. Specify the production source of footprint containment and path clearance, including collision height, player clearance, holes/courtyards, and endpoint handling. Pure fixtures cannot supply the missing production behavior. [Purchase geometry](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:160).
+
+18. **Entrance height is not tied precisely enough to rendered frontage height.**
+    The doorway calculation samples walkable terrain height, while existing [frontage placement](/home/angad/aase/go-to-ann-arbor/Web/js/shop-types.js:197) carries the building record's ground height. Those are different concepts on slopes, steps, and raised frontages. Specify how rendered door base, exterior standing surface, and purchase height relate. A 1.5 m vertical tolerance alone also does not establish that two positions occupy the same floor. [Doorway calculation](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:158).
+
+19. **“Collision-aware placement” does not guarantee the required sidewalk start.**
+    [`findTeleportPosition`](/home/angad/aase/go-to-ann-arbor/Web/js/controllers.js:863) searches rings out to 256 m and accepts collision-free positions without requiring the intended sidewalk. Its ordinary caller can also retain the previous position when no candidate succeeds. Reusing this operation needs a quest-specific bounded search region, sidewalk/surface requirement, explicit failure result, and verification of the actual landing position. “Safe sidewalk outside 318” is an outcome, not the missing placement rule.
+
+20. **Preparation can finish with the player displaced or incapacitated.**
+    Input restrictions do not stop world physics. Existing [traffic-hit handling](/home/angad/aase/go-to-ann-arbor/Web/js/main.js:1401) can knock the person down, and controller updates continue processing motion and ragdolls. Final activation rechecks time, money, and venues but does not explicitly recheck player position, standing state, or spawn safety. A player could receive an active countdown while fallen or displaced during loading. Define the final physical readiness check and its failure behavior.
+
+21. **Preparation has no bounded failure behavior.**
+    Readiness promises can remain pending, and the preparing phase has no deadline. The document specifies rejected readiness and stale completions, but not a readiness operation that never settles. It also does not clearly require Abandon to remain usable throughout preparation. Define cancellation availability, a preparation timeout or other escape path, and handling of later completion after that escape. [Preparation lifecycle](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:130).
+
+22. **Terrain readiness needs stronger acceptance tests than an awaited build promise.**
+    [`buildTiles`](/home/angad/aase/go-to-ann-arbor/Web/js/terrain.js:2136) inserts meshes into `layer.built` before deferred placement in the scene. Consequently, `wantedTiles` can report no missing tiles while required geometry is still queued. The existing code also deletes flat-tile entries after repeated cache misses, which can make missing required data disappear from a later “wanted” query. The design states the correct desired outcome but does not specify how readiness distinguishes these states. Test queued-but-unplaced tiles and exhausted cache misses explicitly.
+
+23. **The elapsed-clock and Now-projection contracts omit suspension and discontinuities.**
+    Naming an injected clock “monotonic” does not establish that it measures all elapsed time while the device is suspended. Likewise, projecting fractional Ann Arbor hours linearly does not specify behavior across wall-clock corrections or daylight-saving transitions. Define the actual clock sources, what happens when Now jumps forward/backward, and how projections remain consistent with purchase-time opening checks. Those cases are absent from the proposed tests. [Clock requirements](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:62).
+
+24. **Overlay input ownership is unresolved for keyboard input.**
+    The design handles controller panel priority and touch suspension, but existing [global keyboard shortcuts](/home/angad/aase/go-to-ann-arbor/Web/js/main.js:2987) check typing fields and full-map state, not quest-panel state. Suspending movement does not suppress F purchases or other global actions when focus is on a panel button. Define keyboard event ownership and fresh-input suppression across opening, closing, timeout, and hot rebinding. Restoring controls must not turn an overlay action into a purchase.
+
+25. **The always-visible toolbar conflicts with the existing map's modal accessibility semantics.**
+    [`fullmap-modal`](/home/angad/aase/go-to-ann-arbor/Web/index.html:400) declares `aria-modal="true"`. A separate toolbar outside that dialog cannot simply be layered above it and assumed accessible. The document also allows the quest panel and map to coexist without defining which owns focus, Escape, Back, and modal semantics. Choose a concrete composition and focus-restoration policy. CSS stacking alone does not solve this.
+
+26. **The map overlay update contract ignores existing render caches.**
+    [Full-map rendering](/home/angad/aase/go-to-ann-arbor/Web/js/city-map.js:1799) caches static content using view, search, and footprint state; minimap rendering has its own cache. If quest regions enter those cached layers, activation, purchase completion, abandonment, and frontage rebuilds need explicit invalidation. Alternatively, specify that quest regions render dynamically above the caches. Otherwise completed or abandoned search squares can remain visible.
+
+27. **The wallet can permanently disable both quests.**
+    Persistent spending, a $15 minimum, no refunds, and no other specified earning mechanism create an absorbing unavailable state. Starting at $1,000, 99 failures after two purchases each leave $10 and prevent either quest from starting. Unlimited retries are therefore conditional on solvency. The document should explicitly accept this permanent lockout or specify a recovery mechanism; the current unavailable-message requirement does not address it.
+
+28. **The validation plan omits the cases most likely to invalidate its guarantees.**
+    Add explicit checks for writes crossing deadlines, activation-save latency, storage recovery after failed terminal writes, raw-read/runtime-write disagreement, stale callbacks from an earlier hot binding with the same run ID, second-controller toolbar ownership, queued-but-unplaced terrain, preparation displacement, and real geometry-query integration. The existing “policy guards” tests can verify a permission function while every actual entry point remains incorrectly wired. The running-game checks need corresponding expected outcomes for these scenarios. [Proposed tests](/home/angad/aase/go-to-ann-arbor/docs/designs/coffee-shop-quest.md:254).
