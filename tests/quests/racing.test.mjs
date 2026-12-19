@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWorld } from './harness.mjs';
-import { QUEST_TYPES } from '../../Web/js/quests.js';
+import { QUEST_TYPES } from '../../Web/js/quest-missions.js';
 import { GEO } from '../../Web/js/city-geodata.js';
 
 const ID = 'north-campus-race';

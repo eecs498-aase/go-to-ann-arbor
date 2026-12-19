@@ -1,5 +1,5 @@
 // A small fake DOM for the quest tests: elements with classes, styles, data, text, children, events and `hidden`,
-// looked up by id or by a single class or id selector. Only what quests.js, quest-fight.js and quest-race.js use.
+// looked up by id or by a single class or id selector. Only what quest-missions.js, quest-fight.js and quest-race.js use.
 
 class ClassList {
   constructor() { this.set = new Set(); }

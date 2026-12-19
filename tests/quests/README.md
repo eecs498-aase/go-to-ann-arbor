@@ -12,7 +12,7 @@ For line and branch coverage of the quest modules, add
 
 ## How they run
 
-The real game modules are loaded: `quests.js`, `quest-fight.js`, `quest-race.js` and what they import (three.js
+The real game modules are loaded: `quest-missions.js` (once `quests.js`), `quest-fight.js`, `quest-race.js` and what they import (three.js
 from `Web/three-fork`, the city's street and shop data, the person rig, the map's route finder). Only these are
 stood in for:
 

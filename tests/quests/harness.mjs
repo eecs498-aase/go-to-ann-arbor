@@ -2,7 +2,7 @@
 // (the player on foot and their car), the maps, the camera, the sound and the traffic system's police switch.
 // Each test gets a fresh page, save and log.
 import * as THREE from 'three/webgpu';
-import { QuestSystem, QUESTS } from '../../Web/js/quests.js';
+import { QuestSystem, QUESTS } from '../../Web/js/quest-missions.js';
 import { PersonRig } from '../../Web/js/pedestrians.js';
 import { saves, lines, rumbles } from '../../Web/lamp-game.js';
 import { installWindow, resetDocument } from './dom.mjs';

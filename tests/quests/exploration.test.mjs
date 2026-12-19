@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWorld, QUESTS } from './harness.mjs';
-import { QUEST_TYPES, INTERACT_COLOR } from '../../Web/js/quests.js';
+import { QUEST_TYPES, INTERACT_COLOR } from '../../Web/js/quest-missions.js';
 import { GEO } from '../../Web/js/city-geodata.js';
 import { readFileSync } from 'node:fs';
 import { beginShopBays, setShopTypes, shopWallRow, shopBays, bayDoorLeft } from '../../Web/js/shop-types.js';
