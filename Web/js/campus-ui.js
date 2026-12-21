@@ -42,7 +42,7 @@ export function createCampusUI({ progress, activities, hour, soundOn, setModal, 
       section.append(heading);
       for (const perk of perks.filter(item => item.branch === branch)) {
         const description = document.createElement('p');
-        description.textContent = perk.name + ' — ' + perk.effect;
+        description.textContent = perk.name + ': ' + perk.effect;
         section.append(description);
         const owned = progress.has(perk.id);
         const purchase = button(section, owned ? 'Purchased · ' + perk.name : (balance ? 'Buy ' : 'Locked · ') + perk.name + ' · 1 point', () => {

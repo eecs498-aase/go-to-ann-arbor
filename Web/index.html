@@ -520,10 +520,11 @@
   </dialog>
   <!-- Reset: everything back where a first play starts -->
   <form id="hunt-setup" class="popover hunt-card" popover data-anchor="hud-toolbar" data-side="below">
-    <label for="hunt-seed">Enter a seed (1–5)</label>
+    <strong>Item Hunt</strong>
+    <label for="hunt-seed">Five crystals, in one of five hunts. Pick 1 to 5, or any. Then choose on the map where to start.</label>
     <input id="hunt-seed" type="number" min="1" max="5" required inputmode="numeric">
-    <button class="tool-btn" type="submit">Use seed</button>
-    <button class="tool-btn" id="hunt-random" type="button">Random</button>
+    <button class="tool-btn" type="submit">Hunt this one</button>
+    <button class="tool-btn" id="hunt-random" type="button">Any</button>
   </form>
   <aside id="hunt-panel" class="hunt-card" hidden>
     <strong id="hunt-heading">Item Hunt</strong>

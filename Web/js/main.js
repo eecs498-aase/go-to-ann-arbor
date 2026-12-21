@@ -5622,7 +5622,8 @@ async function initApp() {
   sideQuests.onChange = () => { panel.drawCard(); if (panel.open) panel.draw(); };
   document.getElementById('btn-todo').addEventListener('click', () => panel.toggle('todo'));
   document.getElementById('btn-you').addEventListener('click', () => panel.toggle('style'));
-  const oneThing = new OneThing(things.sessions, { stopped: (was, now) => panel.note(`${was.name} ended`, `One thing at a time: ${now.name.replace(/^(Your|The|What) /, '').toLowerCase()} is on now`) });
+  const oneThing = new OneThing(things.sessions, { stopped: (was, now) => panel.note(`${was.name} ended`, `One thing at a time: ${now.name.replace(/^(Your|The|What) /, '').toLowerCase()} is on now`),
+    started: (now) => { if (now.id !== 'race') streetRace?.putAway(); } });
   const oneWalk = new OneThing(things.walks);
   // what the features report, stamped and paid (bucket-list.js), and told at the top of the screen
   const stopHearing = onReport((id, result) => {

@@ -289,6 +289,9 @@ export class StreetRace {
     this.onChange();
   }
 
+  // the result put away before its time, with something else begun
+  putAway() { if (this.state === 'done') { this.state = 'idle'; this.el.hidden = true; } }
+
   // Y: during a run or just after one, the same route again; otherwise a new one from here
   key() {
     if (this.active || this.state === 'done') return this.start(true);

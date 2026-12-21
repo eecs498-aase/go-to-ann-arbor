@@ -4,9 +4,10 @@
 //
 // A session: { id, name, active(): is it on, stop(): end it as its own way out does, with?: ids that may run beside it }
 export class OneThing {
-  constructor(sessions, { stopped = () => {}, every = 0.2 } = {}) {
+  constructor(sessions, { stopped = () => {}, started = () => {}, every = 0.2 } = {}) {
     this.sessions = sessions;
     this.stopped = stopped; // (session stopped, the one it made way for)
+    this.started = started; // (the session that just began)
     this.every = every;
     this.wait = 0;
     this.on = new Set();
@@ -30,6 +31,7 @@ export class OneThing {
         s.stop();
         this.stopped(s, fresh);
       }
+      this.started(fresh);
     }
     // (read again: stopping one can end or start others)
     this.on = new Set(this.sessions.filter((s) => s.active()).map((s) => s.id));

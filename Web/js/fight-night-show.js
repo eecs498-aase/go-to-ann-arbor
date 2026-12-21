@@ -90,7 +90,7 @@ function buildFightNightShow(group) {
   // One moving cone and one instanced spark draw replace real lights and per-particle objects.
   const beamMat = new THREE.MeshBasicNodeMaterial({ color: '#bceeff', transparent: true,
     depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-  beamMat.opacityNode = night.mul(0.08);
+  beamMat.opacityNode = night.mul(0.035);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 1.3, 1, 12, 1, true), beamMat);
   frame.add(beam);
   const flash = uniform(0);

@@ -276,7 +276,7 @@ function buildFightNightArena(group) {
     const y1 = p.y.mul(cos(tilt)).sub(p.z.mul(sin(tilt))), z1 = p.y.mul(sin(tilt)).add(p.z.mul(cos(tilt)));
     m.positionNode = vec3(p.x.mul(cos(turn)).add(z1.mul(sin(turn))), y1, p.x.negate().mul(sin(turn)).add(z1.mul(cos(turn))));
     m.colorNode = vec3(0.85, 0.9, 1.0);
-    m.opacityNode = pow(float(1).sub(uv().y), float(1.4)).mul(night).mul(0.16);
+    m.opacityNode = pow(float(1).sub(uv().y), float(1.4)).mul(night).mul(0.045);
     const sl = new THREE.Mesh(geo, m);
     sl.name = 'FightNightSearchlight';
     sl.position.set(s * (STAGE_W / 2 - 1), DECK, STAGE_Z0 + 0.8);
