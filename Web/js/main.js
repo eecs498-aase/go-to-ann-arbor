@@ -5909,7 +5909,17 @@ async function initApp() {
     const culled = [];
     const jobs = [];
     const jobByMaterial = new Map();
-    const pipelines = new Set();
+    const { x, z } = groundStreamCenter();
+    const near = (o) => {
+      if (!o.geometry) return true;
+      let sphere = o.isInstancedMesh ? (o.boundingSphere ?? (o.computeBoundingSphere?.(), o.boundingSphere)) : null;
+      if (!sphere) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); sphere = o.geometry.boundingSphere; }
+      if (!sphere) return true;
+      compileSphere.copy(sphere).applyMatrix4(o.matrixWorld);
+      return Math.hypot(compileSphere.center.x - x, compileSphere.center.z - z) - compileSphere.radius < LATER_BEYOND;
+    };
+    // (chunks that draw with one shader want it now if any of them is near, whichever comes first)
+    const pipelines = new Set(), nearPipelines = new Set();
     scene.traverseVisible((o) => {
       if (o.frustumCulled) {
         culled.push(o);
@@ -5920,6 +5930,7 @@ async function initApp() {
       // only draw in the shadow maps (the warm-up frame compiles those).
       if (o.userData.shadowProxy) return;
       const pipeline = o.userData.sharesPipelineWith || o;
+      if (!nearPipelines.has(pipeline) && near(o)) nearPipelines.add(pipeline);
       if (pipelines.has(pipeline)) return;
       pipelines.add(pipeline);
       if (o.isInstancedMesh || Array.isArray(o.material)) {
@@ -5938,19 +5949,8 @@ async function initApp() {
     // Only what's within LATER_BEYOND of where the player starts is compiled behind the loading screen; the rest compiles
     // while they play, a few at a time, well before they get there (warmAhead, nearest first, and compileLater once the
     // city's on screen). Most shaders are of things far off, and each is made slowly, the most of all on the Xbox.
-    const later = [];
-    {
-      const { x, z } = groundStreamCenter();
-      const near = (o) => {
-        if (!o.geometry) return true;
-        let sphere = o.isInstancedMesh ? (o.boundingSphere ?? (o.computeBoundingSphere?.(), o.boundingSphere)) : null;
-        if (!sphere) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); sphere = o.geometry.boundingSphere; }
-        if (!sphere) return true;
-        compileSphere.copy(sphere).applyMatrix4(o.matrixWorld);
-        return Math.hypot(compileSphere.center.x - x, compileSphere.center.z - z) - compileSphere.radius < LATER_BEYOND;
-      };
-      for (let i = jobs.length - 1; i >= 0; i--) if (!jobs[i].some(near)) later.push(...jobs.splice(i, 1));
-    }
+    const later = [], wanted = (o) => nearPipelines.has(o.userData.sharesPipelineWith || o);
+    for (let i = jobs.length - 1; i >= 0; i--) if (!jobs[i].some(wanted)) later.push(...jobs.splice(i, 1));
 
     await showLoadingStage(`Compiling scene shaders... 0 / ${jobs.length} batches`);
     setLoadingProgress(0);
@@ -5993,10 +5993,10 @@ async function initApp() {
     renderer.setMRT(null);
     renderer.setRenderTarget(null);
     for (const o of culled) o.frustumCulled = true;
-    for (const job of later) { laterJobs.push(job); for (const o of job) laterObjects.add(o); }
+    for (const job of later) { laterJobs.push(job); for (const o of job) laterObjects.add(o.userData.sharesPipelineWith || o); }
   }
   const LATER_BEYOND = 450, compileSphere = new THREE.Sphere();
-  const laterJobs = [], laterObjects = new Set(); // (what's left for later, out of the warm-up frame too)
+  const laterJobs = [], laterObjects = new Set(); // (what's left for later, and the pipelines the warm-up frame leaves out too)
   // The shaders left for later, one at a time between frames: each takes the scene pass's target and every object
   // drawn unculled only while it's taken (compileAsync reads them at once, then waits for the GPU's compile)
   // (`detached`: objects made only to compile, in no scene: the cars a player might take, controllers.js)
@@ -7018,7 +7018,7 @@ async function initApp() {
       const pipelines = new Set();
       scene.traverseVisible((o) => {
         const pipeline = o.userData.sharesPipelineWith || o;
-        if (pipelines.has(pipeline) || laterObjects.has(o)) return;
+        if (pipelines.has(pipeline) || laterObjects.has(pipeline)) return;
         pipelines.add(pipeline);
         if (o.frustumCulled) {
           culled.push(o);
