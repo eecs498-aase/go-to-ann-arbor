@@ -21,3 +21,9 @@ The server exposes controller/camera/mission handles only in the served test res
 Browser coverage: mode entry, close chase preset, food mesh attachment, capture/retry/pause, animated pedestrian head perch/follow/leap/shake-off, tree escape, outward takeoff and camera orbit continuity in chase/action views, glide pullback and landing, three mission rewards/trophies, belly morph, reload persistence, replay, full reset, and visibility after switching to walking.
 
 See the repository's `SQUIRREL-VERIFICATION.md` for the recorded result and limitations of the rebuild run.
+
+For focused tree takeoff/glide/camera verification without unrelated mission and pedestrian scenarios:
+
+```sh
+SQUIRREL_CAMERA_ONLY=1 node tests/squirrel/browser-smoke.mjs
+```

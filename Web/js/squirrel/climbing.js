@@ -68,9 +68,20 @@ export function detach(s, leap, heading = s.heading) {
   const c = s.climbing;
   if (!c) return;
   const radius = radiusOf(c) + TUNING.radius + 0.16;
-  s.position.x = c.tree.x + Math.cos(c.angle) * radius;
-  s.position.z = c.tree.z + Math.sin(c.angle) * radius;
-  if (leap && Number.isFinite(heading)) s.heading = heading;
+  if (leap && Number.isFinite(heading)) {
+    // Clear the attachment along the launch ray, so the first flight step cannot hit the trunk.
+    // Picking the opposite radial side here would send a view-directed leap back into the tree.
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    const dx = s.position.x - c.tree.x, dz = s.position.z - c.tree.z;
+    const projection = dx * fx + dz * fz;
+    const clearance = Math.max(0, -projection + Math.sqrt(Math.max(0,
+      projection * projection + radius * radius - dx * dx - dz * dz)));
+    s.position.x += fx * clearance; s.position.z += fz * clearance;
+    s.heading = heading;
+  } else {
+    s.position.x = c.tree.x + Math.cos(c.angle) * radius;
+    s.position.z = c.tree.z + Math.sin(c.angle) * radius;
+  }
   s.gliding = leap && c.kind === 'tree';
   s.climbing = null; s.climbCooldown = 0.7;
   s.grounded = false; s.jumping = true;

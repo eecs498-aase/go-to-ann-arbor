@@ -197,3 +197,17 @@ test('mode-return round restart and replay keep only intended progress', () => {
   assert.equal(startRound(chasing.index).phase, 'seek'); assert.equal(startRound(chasing.index).index, 1);
   assert.equal(startRound().index, 0);
 });
+
+
+test('view-directed tree leap keeps squirrel facing with the camera, including orbit views', () => {
+  for (const view of [0, 1.1, -2.5, Math.PI]) {
+    const w = treeWorld(); advance(w, 1);
+    w.squirrelJumpHeading = outward => squirrelTakeoff(w.s.heading, outward, view - w.s.heading, true, view).heading;
+    const before = { ...w.s.position };
+    w.keys = { up: true }; frame(w);
+    assert(Math.cos(w.s.heading - view) > .999999);
+    assert((w.s.position.x-before.x)*Math.sin(view)+(w.s.position.z-before.z)*Math.cos(view) > 0);
+    assert(Math.hypot(w.s.position.x,w.s.position.z) > .4, 'launch clears trunk');
+    assert(w.s.gliding && !w.s.climbing);
+  }
+});

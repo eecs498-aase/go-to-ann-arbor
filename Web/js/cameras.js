@@ -96,10 +96,13 @@ class CameraSystem {
 
   squirrelLeapHeading(outwardHeading) {
     const s = this.controllerManager.entities.squirrel;
+    const look = this._squirrelLeapLook ??= new THREE.Vector3();
+    this.camera.getWorldDirection(look);
+    const viewHeading = Math.hypot(look.x, look.z) > 0.01 ? Math.atan2(look.x, look.z) : undefined;
     const takeoff = squirrelTakeoff(s.heading, outwardHeading, this.orbitYawOffset,
-      ['chase', 'action', 'pov'].includes(this.activePresetId));
+      ['chase', 'action', 'pov'].includes(this.activePresetId), viewHeading);
     this.orbitYawOffset = takeoff.orbitYaw;
-    if (takeoff.hold) { this.squirrelOrbitHold = true; this._snap = true; }
+    if (takeoff.hold) this.squirrelOrbitHold = true;
     return takeoff.heading;
   }
 

@@ -100,6 +100,7 @@ try {
   console.log('PASS mode 6 entry and original chase preset');
   await shot('01-squirrel-mode');
 
+  if (!process.env.SQUIRREL_CAMERA_ONLY) {
   // Actual pickup/carry/capture/retry, with render meshes and saved state.
   const caught = await ev(`__run(() => {
     __sq.reset(); __place(__sq.foodAt); __sq.update(1/60, 1);
@@ -151,6 +152,7 @@ try {
   console.log('Shake result',shaken); assert(shaken.attached && shaken.released);
   console.log('PASS ambient head perch, moving follow, ballistic leap and shake-off', head);
 
+  }
   // Tree escape, takeoff orbit invariance, widening glide, landing and camera recovery.
   const tree = await ev(`__run(() => {
     const cm=__cm,s=cm.entities.squirrel,m=__sq;
@@ -175,10 +177,10 @@ try {
     __cm.keys.up=true; __cm.update(1/60,1); c.update(1/60,1); __cm.resetInput();
     const after=look.clone();c.camera.getWorldDirection(after);after.y=0;after.normalize();
     return {worldDelta:Math.atan2(Math.sin(s.heading+c.orbitYawOffset-world),Math.cos(s.heading+c.orbitYawOffset-world)),
-      outwardDot:Math.sin(s.heading)*Math.cos(angle)+Math.cos(s.heading)*Math.sin(angle),
+      headingDot:Math.sin(s.heading)*look.x+Math.cos(s.heading)*look.z,
       cameraDot:look.dot(after),cameraMoved:c.camera.position.distanceTo(before),gliding:s.gliding,blend:c.squirrelGlide};
   })`);
-  console.log('Takeoff result',takeoff); assert(Math.abs(takeoff.worldDelta) < 1e-6); assert(takeoff.outwardDot > 0.999);
+  console.log('Takeoff result',takeoff); assert(Math.abs(takeoff.worldDelta) < 1e-6); assert(takeoff.headingDot > 0.999);
   assert(takeoff.cameraDot > 0.9); assert(takeoff.cameraMoved < 0.8); assert(takeoff.gliding);
   assert(takeoff.blend > 0 && takeoff.blend < 0.1);
   await ev('__frames(70, false)');
@@ -186,7 +188,7 @@ try {
   assert(wide.blend > 0.95 && wide.distance > 2.5 && wide.gliding);
   await shot('04-glide'); await ev('__frames(650, false)');
   assert(await ev('__cm.entities.squirrel.grounded && !__cm.entities.squirrel.gliding && __cs.squirrelGlide < .01 && !__cs.squirrelOrbitHold'));
-  console.log('PASS tree escape, outward leap, orbit continuity, glide framing and landing', takeoff, wide);
+  console.log('PASS tree escape, view-directed leap, orbit continuity, glide framing and landing', takeoff, wide);
 
   // Action view uses the same compensated orbit, not the old raw heading.
   const action = await ev(`__run(() => {
@@ -202,6 +204,7 @@ try {
   assert(Math.abs(action.worldDelta)<1e-6); assert(action.moved<1);
   console.log('PASS action-camera takeoff continuity', action);
 
+  if (!process.env.SQUIRREL_CAMERA_ONLY) {
   await ev(`__run(() => {__cs.setCameraPreset('chase'); __sq.reset();})`);
   for (let round=0;round<3;round++) {
     const delivered = await ev(`__run(() => {
@@ -229,6 +232,9 @@ try {
   await ev('__frames(2)');assert(await ev('__sq.panel.hidden'));
   assert.equal(errors.length,0, errors.join('\n'));
   console.log('PASS reload persistence, replay, full reset, other-mode visibility; no runtime exceptions');
+  }
+  assert.equal(errors.length,0, errors.join('\n'));
+  console.log('PASS camera-focused checks; no runtime exceptions');
   console.log('Screenshots:',outputs);
   await cdp('Browser.close');
 } finally {

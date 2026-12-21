@@ -102,3 +102,7 @@ Validate saved numbers as integers and clamp to supported ranges: completion 0â€
 
 - December 15: inventoried the prototype and backed up the current working tree outside the repository. Rebuild design written before replacement runtime work. Acceptance checks above are planned, not yet reported as passing.
 - December 15, after design commit `5ff257d`: replaced player and mission runtime with the planned modules; retained existing mode plumbing and shared assets. Added 28 deterministic tests and a real-browser integration runner. Browser verification identified a takeoff look-target discontinuity; corrected it by using the compensated orbit for the look target as well as the boom. All planned automated checks passed. Full results and platform/input limitations are recorded in `SQUIRREL-VERIFICATION.md`.
+
+## December 20 revision: keep takeoff aligned with the view
+
+The earlier outward-launch rule preserved the orbit but could leave the squirrel facing opposite the camera. Follow-camera takeoffs now use the current camera's horizontal viewing direction as the launch heading. Rebase the orbit by the heading difference without snapping the camera; preserve that view through the glide. Clear the trunk along the launch ray so a forward leap cannot immediately hit the attachment. Overhead/non-follow views retain the outward fallback. Acceptance now requires both an unchanged camera direction and a squirrel heading aligned with the pre-jump view, including a manually orbited view.

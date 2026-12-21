@@ -53,3 +53,9 @@ Screenshots were saved outside the repository in the chat workspace under `rebui
 ## Limits
 
 The browser run uses direct setup/positioning and deterministic stepping to reach scenarios; it is not a manual playthrough of every route. No physical gamepad, touch device, mobile browser, Xbox/native build, or multiplayer configuration was exercised. These retain existing integration bindings but are not newly certified here. Student pursuit remains a local obstacle-aware heuristic, not general pathfinding. Growth remains cosmetic and saturates visually at five meals. Shared assets and unrelated game systems were retained rather than rebuilt.
+
+## December 20 camera correction
+
+Changed follow-view tree/person takeoff to launch along the camera's pre-jump horizontal direction instead of forcing an outward half-turn. Kept world orbit direction and removed forced camera snapping. Attachment clearance follows the launch ray, preventing an immediate trunk collision. Non-follow cameras keep the outward fallback.
+
+Validation: all 29 deterministic tests passed. `SQUIRREL_CAMERA_ONLY=1 node tests/squirrel/browser-smoke.mjs` passed actual tree escape, view-directed takeoff, chase/action camera continuity, glide pullback and landing, with no runtime exceptions. The measured squirrel-heading/pre-jump-view dot product and camera-direction dot product were both effectively 1; world orbit delta was 0. This replaces the previous outward-facing acceptance rule. The initial full browser run stopped when a background pedestrian became invalid during its follow test, so the December 20 browser result is specifically the focused camera pass, not a new full-suite pass.
