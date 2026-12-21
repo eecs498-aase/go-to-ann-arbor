@@ -17,7 +17,7 @@ To add a feature: add an entry to `THINGS`, report its id when it is done, and g
 
 Freshman, then Sophomore at 5 things done (everything pays 10% more), Junior at 12 (20%), Senior at 22 (35%), Graduate at 34 (50%), and Legend with all of them (double).
 
-A new player is led through five first: the Diag, a tarot reading, the lost backpack, something maize and blue to wear, and a street race.
+A new player is led through five first: the Diag, a tarot reading, the lost backpack, something maize and blue to wear, and a street race. The welcome card and that lead-in replace the first-visit guide to the toolbar (`QINGPENGLAM`): most of the buttons it pointed at are in the one panel now.
 
 ## What is on it, and who made it
 
