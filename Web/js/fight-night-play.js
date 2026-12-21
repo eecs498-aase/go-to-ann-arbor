@@ -201,7 +201,7 @@ export class FightNightPlay {
     return { x: dx * c - dz * s, z: dx * s + dz * c };
   }
 
-  // a spot on the floor beside the ring, facing it, where F offers a fight: Activities > Fight Night goes there
+  // a spot on the floor beside the ring, facing it, where F offers a fight: the list's Go goes there
   // (main.js; student-features). Ring square metres back to the world: the inverse of toRing's turn
   ringside() {
     if (!STADIUM?.pitch) return null;

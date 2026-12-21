@@ -1272,7 +1272,7 @@ async function initApp() {
   controllerManager.bikeRacks = racksPart.made;
   controllerManager.pools = poolsPart.made;
   // the racetrack (racetrack.js): the Circuit de Monaco, far off past the countryside, built the first time it's driven,
-  // from Activities. (The race mode, Y, is the street races in town: street-race.js, made below)
+  // from the bucket list. (The race mode, Y, is the street races in town: street-race.js, made below)
   const monaco = createRacetrack();
   monaco.title = 'Circuit de Monaco';
   scene.add(monaco.group);
@@ -1534,7 +1534,7 @@ async function initApp() {
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
-  // the Missions (quest-missions.js), listed in the quest journal: made once the maps are, below; until then there are none
+  // the Missions (quest-missions.js), on the bucket list: made once the maps are, below; until then there are none
   let missions = null;
   // the one panel (game-panel.js), and what's on the list and where (things-to-do.js): made with the maps, below
   let panel = null, things = null;
@@ -1608,7 +1608,7 @@ async function initApp() {
   // the Witch of the Diag: on foot at her table by the block M, F has your cards read (witch.js)
   const witch = new Witch({ scene, cm: controllerManager, notice: (t, secs) => showNotice(t, secs), audio: () => audioSystem,
     wantedStars: () => trafficSystem.wantedStars ?? 0, blocked: () => mapSystem.isFullMapOpen, vibe: () => vibe });
-  // feral animals at night (night-animals.js), when Activities > Night creatures has them out: they come at the
+  // feral animals at night (night-animals.js), when the bucket list has them out (nightCreatures): they come at the
   // player on foot, and the paintball marker (paintball.js, Tab) chases them off (student-features: one marker for all)
   const nightPatrol = { on: false };
   const nightAnimals = new NightAnimals({ scene, cm: controllerManager, cameraSystem, canvas: renderer.domElement, notice: (t, secs) => showNotice(t, secs),
@@ -2975,7 +2975,7 @@ async function initApp() {
     if (mode === 'scooter') { rideScooter(); return; }
     if (mode === 'car' && onScooter()) { scooterToCar(); return; }
     if (cm.entities.person.beamed) return;
-    // Race (Y): a street race from here (street-race.js); Monaco's racetrack is a mode of its own, from Activities
+    // Race (Y): a street race from here (street-race.js); Monaco's racetrack is a mode of its own, from the list
     if (mode === 'track') { if (racetrack.active) goToTrack(); else raceHere(); return; }
     if (racetrack.active) { leaveTrack(mode); return; }
     if (mode === 'squirrel') { beSquirrel(); return; }
@@ -3142,7 +3142,7 @@ async function initApp() {
   let trackReturn = null, trackLoading = false;
   // the street races (street-race.js), made once the map is, below
   let streetRace = null;
-  // Race (Y, the mode bar's Race, Activities): a street race from where the player is, in their car. On foot, their own
+  // Race (Y, or the list): a street race from where the player is, in their car. On foot, their own
   // car's brought to them first (backToMyCar); in anything else, they're put in a car first (travelBy) and then race
   function raceHere() {
     const cm = controllerManager;
@@ -5443,7 +5443,6 @@ async function initApp() {
     const cardTitle = document.getElementById('tour-card-title');
     const cardText = backdrop.querySelector('.tour-card-text');
     const cardButton = document.getElementById('tour-card-continue');
-    const skipButton = document.getElementById('tour-card-skip');
     const tourLine = document.getElementById('hud-tour-line');
     let lineShown = null;
     tour = new CampusTour({
@@ -5467,13 +5466,11 @@ async function initApp() {
         gamepadControls.setEnabled(!on);
       },
       ui: {
-        showCard: (step, title, text, buttonText, secondText) => {
+        showCard: (step, title, text, buttonText) => {
           cardStep.textContent = step;
           cardTitle.textContent = title;
           cardText.textContent = text;
           cardButton.textContent = buttonText;
-          skipButton.textContent = secondText || '';
-          skipButton.hidden = !secondText;
           backdrop.hidden = false;
           cardButton.focus({ preventScroll: true });
         },
@@ -5491,7 +5488,6 @@ async function initApp() {
     });
     tour.restore();
     cardButton.addEventListener('click', () => tour.continue());
-    skipButton.addEventListener('click', () => tour.dismiss());
   }
 
   function toGolfCourse(landmark) {
@@ -5614,7 +5610,7 @@ async function initApp() {
       cameraSystem.camera.getWorldDirection(facing);
       return { x: p.x, z: p.z, heading: Math.atan2(facing.x, facing.z) };
     },
-    cash: () => money.wallet, night: isNight, town: townPays, chime: () => chime(audioSystem), notice: (t, secs) => showNotice(t, secs) });
+    cash: () => money.wallet, night: isNight, town: townPays, chime: () => chime(audioSystem), notice: (t, secs) => showNotice(t, secs), pullCards: () => witch.pullCards() });
   sideQuests.target = () => panel.target();
   // the list's things that have a place, for the full map's pins; a pin pressed opens the list on what's there
   mapSystem.things = () => THINGS.map((t) => ({ t, at: t.id === 'firecall' ? null : things.where(t.id) })).filter((o) => o.at)
@@ -5721,7 +5717,7 @@ async function initApp() {
       // Y: the squirrel eats an acorn; in a Night Run, run it again; otherwise the racetrack
       case 'KeyY':
         if (acorns.active) acorns.eat();
-        // (Build Mode is started from Activities; Y leaves it, as its hints say)
+        // (Build Mode is started from the list; Y leaves it, as its hints say)
         else if (build.active) toggleBuild();
         else if (nightRun.active) { if (!nightRun.skipReveal()) nightRun.retry(); }
         else travelBy('track');
@@ -6615,7 +6611,6 @@ async function initApp() {
     missions?.update(dt);
     // the campus tour: the pad's A presses a stop card's button, and the walk's checked (the first player's alone)
     if (tour.cardOpen && f.pads[0] && (f.pads[0].pressed & BUTTON.A)) tour.continue();
-    else if (tour.cardOpen && f.pads[0] && (f.pads[0].pressed & BUTTON.B)) tour.dismiss();
     if (!split.drawn) tour.tick();
     basketball.update(dt);
     combat.update(dt);

@@ -458,8 +458,7 @@ class Witch {
   // ---------------------------------------------------------------------------------------------------------------
   buildDom() {
     document.querySelectorAll('.witch-panel, .witch-grimoire, .witch-quest').forEach((el) => el.remove());
-    // (the pocket deck, cards pulled anywhere, is Activities > Pull tarot cards: main.js calls pullCards; student-features
-    // keeps K for captions and the toolbar to its few buttons)
+    // (the pocket deck, cards pulled anywhere, is in the Bag: game-panel.js. K is the captions')
     document.documentElement.style.setProperty('--witch-back', `url(${cardBackURL()})`);
     this.panel = document.createElement('div');
     this.panel.className = 'witch-panel';

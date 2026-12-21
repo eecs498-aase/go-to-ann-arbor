@@ -48,7 +48,7 @@ export function createBlockMQuest(panel) {
   render();
 
   return {
-    // how the curse stands, for the one Active panel (main.js activeQuestRows): the riddle to solve and where it leads
+    // how the curse stands, for the one card (things-to-do.js rows): the riddle to solve and where it leads
     get progress() {
       const at = state === 'active' ? OBJECTIVES[solved] : null;
       return { state, solved, total: OBJECTIVES.length, riddle: at?.riddle ?? null, where: at && { x: at.x, z: at.z } };

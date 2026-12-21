@@ -22,12 +22,13 @@ const STAMP_SECS = 4.2, NOTE_SECS = 2.6;
 
 export class GamePanel {
   // bucket: the BucketList; quests: the SideQuests (its book, offers and items); rows(): what the features have under way
-  // (main.js activeQuestRows); start(id): does an entry of the list, now; where(id): { x, z } or null; route(to): the
+  // (things-to-do.js); start(id): does an entry of the list, now; where(id): { x, z } or null; route(to): the
   // GPS to { x, z, name }; here(): { x, z, heading } of the player, the heading the view's; cash(): the wallet; night():
   // whether it's night in town; town(): what else pays more now, [{ why, times }]; chime(): the sound of a stamp;
   // notice(text, secs)
-  constructor({ bucket, quests, rows, start, where, route, here, cash, night, town, chime, notice }) {
-    Object.assign(this, { bucket, quests, externals: rows, start, where, route, here, cash, night, town, chime, notice });
+  // pullCards(): a reading from the pocket deck
+  constructor({ bucket, quests, rows, start, where, route, here, cash, night, town, chime, notice, pullCards }) {
+    Object.assign(this, { bucket, quests, externals: rows, start, where, route, here, cash, night, town, chime, notice, pullCards });
     this.el = document.getElementById('game-panel');
     this.pages = Object.fromEntries(PAGES.map((p) => [p, this.el.querySelector(`[data-page="${p}"]`)]));
     this.page = null;
@@ -94,6 +95,7 @@ export class GamePanel {
     if (!b) return;
     const { act, id } = b.dataset;
     if (act === 'close') this.close();
+    else if (act === 'cards') { this.close(); this.pullCards(); }
     else if (act === 'kind') { this.kind = id; this.drawTodo(); }
     else if (act === 'go') { this.close(); this.start(id); }
     else if (act === 'route') this.routeTo(id);
@@ -201,7 +203,7 @@ export class GamePanel {
   drawBag() {
     const q = this.quests, entries = Object.entries(q.book.inventory), pick = q.usable();
     let html = '';
-    if (!entries.length) html = '<div class="sq-empty">Your bag is empty. Errands give you things to carry, and rewards to keep.</div>';
+    if (!entries.length) html = '<div class="sq-empty">Nothing picked up yet. Errands give you things to carry, and rewards to keep.</div>';
     for (const [k, n] of entries) {
       const it = ITEMS[k];
       html += `<div class="sq-row${it.use ? ' usable' : ''}${k === pick ? ' on' : ''}"${it.use ? ` data-act="select" data-id="${k}"` : ''}>` +
@@ -209,6 +211,9 @@ export class GamePanel {
         `<div class="sq-step">${esc(it.about)}</div></div>` +
         (it.use ? `<button class="sq-btn sq-primary" data-act="use" data-id="${k}">${k === pick ? '<kbd>\\</kbd> ' : ''}${it.use === 'drink' ? 'Drink' : 'Use'}</button>` : '') + '</div>';
     }
+    // (the pocket deck the witches gave you: cards anywhere in town, witch.js)
+    html += '<div class="sq-row"><span class="sq-icon">🔮</span><div><div class="sq-title">Pocket tarot deck</div><div class="sq-step">Pull cards anywhere. The last one is your luck for a while</div></div>' +
+      '<button class="sq-btn sq-primary" data-act="cards">Pull</button></div>';
     this.put('bag', html);
   }
   rewardText(r) {

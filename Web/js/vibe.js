@@ -96,7 +96,7 @@ class Vibe {
     this.onKey = (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'Escape' && this.open) { e.preventDefault(); e.stopImmediatePropagation(); this.toggle(false); return; }
-      // (no key of its own here: J is the quest journal. The vibe opens from the ⋯ menu: student-features)
+      // (no key of its own here: J is the bucket list. The vibe opens from the ⋯ menu: student-features)
     };
     window.addEventListener('keydown', this.onKey, true);
   }

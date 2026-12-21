@@ -499,7 +499,7 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
   return {
     update,
     tryInteract,
-    // how the tailgate quest stands, for the one Active panel (main.js activeQuestRows): visits made, and the next
+    // how the tailgate quest stands, for the one card (things-to-do.js rows): visits made, and the next
     // tailgate not yet visited
     get progress() {
       const next = STOPS.find((stop) => !visited.has(stop.id));
