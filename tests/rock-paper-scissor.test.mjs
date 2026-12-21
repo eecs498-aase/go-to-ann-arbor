@@ -1,9 +1,10 @@
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RockPaperScissor } from '../Web/js/rock-paper-scissor.js';
 
 const opponent = {};
 
-Deno.test('a selected move resolves once at the five-second deadline', () => {
+test('a selected move resolves once at the five-second deadline', () => {
   let draws = 0;
   const game = new RockPaperScissor(() => { draws++; return 0.9; }, () => true);
 
@@ -23,7 +24,7 @@ Deno.test('a selected move resolves once at the five-second deadline', () => {
   assert.equal(draws, 1);
 });
 
-Deno.test('each move pairing produces the expected result', () => {
+test('each move pairing produces the expected result', () => {
   const expectations = {
     rock: ['tie', 'You lose', 'You win'],
     paper: ['You win', 'tie', 'You lose'],
@@ -41,7 +42,7 @@ Deno.test('each move pairing produces the expected result', () => {
   }
 });
 
-Deno.test('the latest valid move counts and duplicate clicks are ignored', () => {
+test('the latest valid move counts and duplicate clicks are ignored', () => {
   const game = new RockPaperScissor(() => 0, () => true);
 
   assert.equal(game.select('rock', 0), false);
@@ -58,7 +59,7 @@ Deno.test('the latest valid move counts and duplicate clicks are ignored', () =>
   assert.equal(game.select('rock', 5100), false);
 });
 
-Deno.test('a timeout reveals the NPC move and displays a loss for two seconds', () => {
+test('a timeout reveals the NPC move and displays a loss for two seconds', () => {
   const game = new RockPaperScissor(() => 0, () => true);
   assert.equal(game.start(opponent, 0), true);
   assert.equal(game.select('paper', 5000), false);
@@ -69,7 +70,7 @@ Deno.test('a timeout reveals the NPC move and displays a loss for two seconds', 
   assert.equal(game.update(7200), null);
 });
 
-Deno.test('unavailable and recycled pedestrian prompts cannot start a round', () => {
+test('unavailable and recycled pedestrian prompts cannot start a round', () => {
   const game = new RockPaperScissor(() => 0, pedestrian => pedestrian.placed);
   const pedestrian = { placed: false, placement: 1 };
 
@@ -80,7 +81,7 @@ Deno.test('unavailable and recycled pedestrian prompts cannot start a round', ()
   assert.equal(game.start(pedestrian, 0, 2), true);
 });
 
-Deno.test('opponent removal or reuse cancels a round before scoring', () => {
+test('opponent removal or reuse cancels a round before scoring', () => {
   for (const invalidate of [
     pedestrian => { pedestrian.placed = false; },
     pedestrian => { pedestrian.placement++; },
@@ -96,7 +97,7 @@ Deno.test('opponent removal or reuse cancels a round before scoring', () => {
   }
 });
 
-Deno.test('reset clears both a countdown and a displayed result', () => {
+test('reset clears both a countdown and a displayed result', () => {
   const game = new RockPaperScissor(() => 0, () => true);
 
   game.start(opponent, 0);
@@ -109,7 +110,7 @@ Deno.test('reset clears both a countdown and a displayed result', () => {
   assert.equal(game.start(opponent, 5101), true);
 });
 
-Deno.test('exiting after choosing clears the move and deadline before a rematch', () => {
+test('exiting after choosing clears the move and deadline before a rematch', () => {
   const game = new RockPaperScissor(() => assert.fail('Canceled round drew a move'), () => true);
 
   assert.equal(game.start(opponent, 0), true);

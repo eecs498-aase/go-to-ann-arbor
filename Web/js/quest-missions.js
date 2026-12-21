@@ -12,6 +12,8 @@ import { shopBays, bayDoorLeft } from './shop-types.js';
 import { LIFT } from './ground-lifts.js';
 import { FightPlay, FIGHT_SPAWN_RANGE } from './quest-fight.js';
 import { RacePlay, raceTime } from './quest-race.js';
+import { report } from './game-events.js';
+import { celebrate, chime } from './celebrate.js';
 
 export const QUEST_TYPES = {
   explore: { label: 'Exploration', color: '#4cd18a' },
@@ -21,7 +23,7 @@ export const QUEST_TYPES = {
 
 export const QUESTS = [
   {
-    id: 'comet-coffee', type: 'explore', name: 'Grab coffee at Comet Coffee', place: 'Nickels Arcade · State St',
+    id: 'comet-coffee', thing: 'coffee', type: 'explore', name: 'Grab coffee at Comet Coffee', place: 'Nickels Arcade · State St',
     shop: 'Comet Coffee', // its door is found from its sign (GEO.signs) and its bay (shop-types.js)
     radius: 2.6, leaveRadius: 10, waitSecs: 9,
     menu: ['Drip coffee', 'Latte', 'Cappuccino', 'Tea'],
@@ -29,16 +31,16 @@ export const QUESTS = [
     fact: 'Comet Coffee pours from a narrow storefront in Nickels Arcade, the glass-roofed passage between State St and Maynard St that opened in 1918.'
   },
   {
-    id: 'diag-fight', type: 'combat', name: 'Break up a fight on the Diag', place: 'Central Campus · The Diag',
+    id: 'diag-fight', thing: 'diagfight', type: 'combat', name: 'Break up a fight on the Diag', place: 'Central Campus · The Diag',
     at: { x: 839.5, z: 305.5 }, // a few steps south of the block M (diag-m.js), where the walks meet
     radius: 6, retry: true, playerHealth: 5,
     waves: [{ count: 2, health: 3, telegraph: 0.5 }, { count: 2, health: 3, telegraph: 0.45 }, { count: 1, health: 6, telegraph: 0.38 }]
   },
   {
-    id: 'north-campus-race', type: 'race', name: 'North Campus race', place: 'Pierpont Commons to Central Campus',
+    id: 'north-campus-race', thing: 'northrace', type: 'race', name: 'North Campus race', place: 'Pierpont Commons to Central Campus',
     // on Murfin Ave by Pierpont Commons, to State St in front of the Michigan Union (quest-race.js)
     at: { x: 2465.7, z: -1250 }, start: { x: 2465.7, z: -1250 }, finish: { x: 630, z: 500 },
-    radius: 5, retry: false, car: 'sports', offRouteMeters: 40, offRouteSecs: 2,
+    radius: 5, retry: true, car: 'sports', offRouteMeters: 40, offRouteSecs: 2,
     medals: { gold: 115, silver: 130, bronze: 150 } // seconds (racing.md)
   }
 ];
@@ -119,7 +121,6 @@ export class QuestSystem {
     this.waitLeft = 0;
     this.shown = '';
     this.card = document.getElementById('hud-quest');
-    this.list = document.getElementById('quests-list');
     this.dialog = document.getElementById('quest-dialog');
     this.prompt = document.getElementById('quest-prompt');
     this.promptKey = '';
@@ -140,8 +141,6 @@ export class QuestSystem {
     });
     document.getElementById('quest-fight-punch')?.addEventListener('click', () => this.fight.attack());
     document.getElementById('quest-fight-parry')?.addEventListener('click', () => this.fight.parry());
-    document.getElementById('missions-popover')?.addEventListener('beforetoggle', (e) => { if (e.newState === 'open') this.renderList(); });
-    this.renderList();
     if (kept.active && this.quests.some((q) => q.id === kept.active && this.canStart(q))) this.start(kept.active, true);
   }
 
@@ -222,7 +221,7 @@ export class QuestSystem {
     while (this.lines.length && this.lines[0].age > 6.6) this.lines.shift().el.remove();
   }
 
-  // (a quest with no retries, the race, runs once: won or lost, it's done)
+  // (a quest with no retries runs once: won or lost, it's done. None of them is one now)
   canStart(q) { return q.retry === false ? this.status[q.id] === 'available' : true; }
   get fighting() { return this.active?.type === 'combat' && this.fight.fighting; }
   get racing() { return this.active?.type === 'race' && this.race.racing; }
@@ -253,7 +252,6 @@ export class QuestSystem {
     if (!quiet) this.notice(q.name, 2.2);
     log(`[quests] following ${q.id}`);
     this.keep();
-    this.renderList();
     this.onChange();
   }
 
@@ -275,7 +273,6 @@ export class QuestSystem {
     this.mapSystem.questMark = null;
     this.closeDialog();
     this.keep();
-    this.renderList();
     this.onChange();
   }
 
@@ -331,15 +328,18 @@ export class QuestSystem {
     if (!q) return;
     this.status[q.id] = 'won';
     // (a race's medal kept before the panel is drawn again and the save made, in clear)
-    if (result?.medal) this.medals[q.id] = result;
+    // (the best one: a race can be run again)
+    if (result?.medal && !(this.medals[q.id]?.time <= result.time)) this.medals[q.id] = result;
     log(`[quests] won ${q.id}`);
     this.clear();
+    report(q.thing, { celebrated: true });
     this.celebrate(q, null, result?.medal ? `${result.name} · ${raceTime(result.time)}` : null);
   }
   lost(words) {
     const q = this.active;
     if (!q) return;
-    this.status[q.id] = 'lost';
+    // (won once, it stays won, however a later go at it ends)
+    if (this.status[q.id] !== 'won') this.status[q.id] = 'lost';
     log(`[quests] lost ${q.id}: ${words}`);
     this.notice(`${words} · Quest failed`, 2.6);
     this.clear();
@@ -382,6 +382,7 @@ export class QuestSystem {
     log(`[quests] won ${q.id}`);
     const drink = this.drink;
     this.clear();
+    report(q.thing, { celebrated: true });
     // (the fact card once the celebration's done)
     this.celebrate(q, () => this.openDialog([
       typeLabel(q.type),
@@ -392,83 +393,17 @@ export class QuestSystem {
     ]));
   }
 
-  // a quest won (docs/quests/README.md): QUEST COMPLETE in the middle of the screen over its name and type, confetti
-  // in maize, blue and the type's colour, a rising chime; about three seconds, then `then`
+  // a quest won (docs/quests/README.md): QUEST COMPLETE in the middle of the screen over its name and type, with
+  // confetti and a chime (celebrate.js), then `then`
   celebrate(q, then = null, extra = null) {
     this.celebration?.end();
-    const color = QUEST_TYPES[q.type].color;
-    const box = el('div', 'quest-celebrate');
-    box.style.setProperty('--quest-color', color);
-    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const canvas = still ? null : el('canvas', 'quest-confetti');
-    const card = el('div', 'quest-celebrate-card');
-    card.append(el('div', 'quest-celebrate-title', 'Quest complete'), el('div', 'quest-celebrate-name', q.name), typeLabel(q.type));
+    const more = [typeLabel(q.type)];
     // (a race's medal and time, in the medal's own colour)
-    if (extra) { const m = el('div', `quest-celebrate-medal medal-${this.medals[q.id]?.medal ?? ''}`, extra); card.appendChild(m); }
-    if (canvas) box.appendChild(canvas);
-    box.appendChild(card);
-    document.body.appendChild(box);
-    this.chime();
-    // the confetti: thrown up and out from just over the banner, falling and fluttering
-    const W = window.innerWidth, H = window.innerHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-    const colors = ['#ffcb05', '#00274c', '#ffffff', color, color];
-    const bits = canvas ? Array.from({ length: 140 }, (_, i) => {
-      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4, v = 380 + Math.random() * 620;
-      return { x: W / 2 + (Math.random() - 0.5) * 120, y: H * 0.44, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6.3,
-        vr: (Math.random() - 0.5) * 14, w: 6 + Math.random() * 7, h: 4 + Math.random() * 5, c: colors[i % colors.length], flip: Math.random() * 6.3 };
-    }) : [];
-    let ctx = null;
-    if (canvas) { canvas.width = W * dpr; canvas.height = H * dpr; ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr); }
-    const t0 = performance.now(), LIFE = 3.2;
-    let last = t0, raf = 0, done = false;
-    const end = () => {
-      if (done) return;
-      done = true;
-      cancelAnimationFrame(raf);
-      box.remove();
-      if (this.celebration === handle) this.celebration = null;
-      then?.();
-    };
-    const frame = (now) => {
-      const t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      if (t > LIFE) { end(); return; }
-      if (ctx) {
-        ctx.clearRect(0, 0, W, H);
-        for (const b of bits) {
-          b.vy += 900 * dt; b.vx *= 1 - 1.2 * dt; b.vy *= 1 - 0.9 * dt;
-          b.x += b.vx * dt; b.y += b.vy * dt; b.r += b.vr * dt; b.flip += dt * 9;
-          ctx.save();
-          ctx.globalAlpha = Math.min(1, (LIFE - t) / 0.8);
-          ctx.translate(b.x, b.y); ctx.rotate(b.r); ctx.scale(1, Math.cos(b.flip));
-          ctx.fillStyle = b.c;
-          ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
-          ctx.restore();
-        }
-      }
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-    const handle = { end };
+    if (extra) more.push(el('div', `quest-celebrate-medal medal-${this.medals[q.id]?.medal ?? ''}`, extra));
+    const handle = celebrate({ title: 'Quest complete', name: q.name, more, color: QUEST_TYPES[q.type].color,
+      then: () => { if (this.celebration === handle) this.celebration = null; then?.(); } });
     this.celebration = handle;
-  }
-
-  // a short rising chime, C E G C, through the city's own sound (silent with it off)
-  chime() {
-    const a = this.audio?.(), ctx = a?.context;
-    if (!ctx || !a.enabled || ctx.state !== 'running' || !a.mix) return;
-    const t = ctx.currentTime;
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain(), at = t + i * 0.11;
-      o.type = 'triangle';
-      o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.exponentialRampToValueAtTime(i === 3 ? 0.45 : 0.32, at + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + (i === 3 ? 1.1 : 0.5));
-      o.connect(g).connect(a.mix);
-      o.start(at);
-      o.stop(at + 1.2);
-    });
+    chime(this.audio?.());
   }
 
   openDialog(children) {
@@ -600,38 +535,13 @@ export class QuestSystem {
     this.card.replaceChildren(...parts);
   }
 
-  // the Quests panel: each quest, its type under its name, its place and how it stands; a pick follows it
-  // a mission's line in the quest journal (side-quests.js, where the missions are listed in student-features): its
-  // type, where it is and how it stands, and whether it can be started now
+  // a mission as the bucket list shows it (game-panel.js): its type, where it is and how it stands, and whether it can
+  // be started now
   describe(q) {
     const st = this.active?.id === q.id ? 'active' : this.status[q.id];
     const medal = st === 'won' && this.medals[q.id] ? ` · ${this.medals[q.id].name} ${raceTime(this.medals[q.id].time)}` : '';
     return { status: st, type: QUEST_TYPES[q.type], startable: this.canStart(q),
       text: `${q.place} · ${STATUS_WORDS[st]}${medal}${st === 'lost' && q.retry !== false ? ' · try again' : ''}` };
-  }
-
-  renderList() {
-    if (!this.list) return;
-    const rows = this.quests.map((q) => {
-      const st = this.active?.id === q.id ? 'active' : this.status[q.id];
-      const b = el('button', `pop-item tp-btn quest-item${st === 'active' ? ' active' : ''}`);
-      b.type = 'button';
-      b.disabled = !this.canStart(q) && st !== 'active';
-      b.append(el('span', 'pop-name', q.name), typeLabel(q.type), el('span', 'pop-sub', `${q.place} · ${STATUS_WORDS[st]}${st === 'won' && this.medals[q.id] ? ` · ${this.medals[q.id].name} ${raceTime(this.medals[q.id].time)}` : ''}${st === 'lost' && q.retry !== false ? ' · try again' : ''}`));
-      b.addEventListener('click', () => {
-        if (st === 'active') this.stop(); else this.start(q.id);
-        document.getElementById('missions-popover')?.hidePopover?.();
-      });
-      return b;
-    });
-    if (this.active) {
-      const stop = el('button', 'pop-item tp-btn', '');
-      stop.type = 'button';
-      stop.append(el('span', 'pop-name', 'Stop following'), el('span', 'pop-sub', this.active.name));
-      stop.addEventListener('click', () => { this.stop(); document.getElementById('missions-popover')?.hidePopover?.(); });
-      rows.push(stop);
-    }
-    this.list.replaceChildren(...rows);
   }
 
   dispose() {

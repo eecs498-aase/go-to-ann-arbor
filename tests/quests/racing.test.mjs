@@ -181,7 +181,7 @@ test('the gates come up one after another and the HUD keeps the time, the gate a
   assert.equal(document.querySelector('.race-warn').hidden, true);
 });
 
-test('across the line inside a medal time: won with that medal, celebrated, saved, the car and police given back, and done for good', () => {
+test('across the line inside a medal time: won with that medal, celebrated, saved, the car and police given back, and to be run again', () => {
   const { w, r, q } = racing();
   driveAll(w, r, 40); // (about 85 s at 40 m/s: gold)
   assert.equal(r.state, 'over');
@@ -199,12 +199,9 @@ test('across the line inside a medal time: won with that medal, celebrated, save
   assert.deepEqual(w.calls.giveCar, [{ kind: 'sports', hex: 0xffcb05, style: 0 }], 'their own car back');
   assert.equal(document.querySelector('.race-hud').hidden, true);
   assert.equal(w.map.questLine, null);
-  // done for good: greyed in the panel with its medal, and it won't start again
-  const row = document.querySelectorAll('.quest-item').find((b) => /North Campus race/.test(text(b)));
-  assert.equal(row.disabled, true);
-  assert.match(text(row), /Won · Gold \d:\d\d\.\d/);
-  w.qs.start(ID);
-  assert.equal(w.qs.active, null);
+  // its medal said with it, and it can be run again
+  assert.match(w.qs.describe(q).text, /Won · Gold \d:\d\d\.\d/);
+  assert.equal(w.qs.describe(q).startable, true);
   // the gates go a few seconds after
   w.step(1, 5);
   assert.equal(r.state, null);
@@ -217,13 +214,13 @@ test('across the line inside a medal time: won with that medal, celebrated, save
   assert.equal(s.w.qs.medals[ID].medal, 'silver');
 });
 
-test('lost by straying off the route, getting out, running out of time or stopping mid-race; one go, and the police come back', () => {
+test('lost by straying off the route, getting out, running out of time or stopping mid-race; it can be tried again, and the police come back', () => {
   const lostWith = (w, words) => {
     assert.equal(w.qs.status[ID], 'lost');
     assert.deepEqual(w.calls.police.at(-1), false, 'police back');
     w.step(1);
     assert.ok(w.log().some((l) => l.includes(words) && /Quest failed/.test(l)), w.log().join(' | '));
-    assert.equal(w.qs.canStart(w.quest(ID)), false, 'no retries');
+    assert.equal(w.qs.canStart(w.quest(ID)), true, 'another go');
   };
   // a moment off the line is let go; more than 2 s more than 40 m off loses it
   {
