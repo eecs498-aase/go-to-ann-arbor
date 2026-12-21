@@ -1,5 +1,6 @@
 import { ART_PLACES, MURALS } from './art-places.js';
 import { makePostcardPng } from './mural-postcard.js';
+import { report } from './game-events.js';
 
 const viewingRadius = 12;
 const stops = [
@@ -156,6 +157,7 @@ export function createMuralQuest({ controller, map, previews }) {
       return;
     }
     stopIndex += 1;
+    if (stopIndex === stops.length) report('murals');
     clearQuestWaypoint();
     render();
     (stopIndex === stops.length ? postcard : clue).focus();

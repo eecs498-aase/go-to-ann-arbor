@@ -1,4 +1,5 @@
 import { shopFrontAt, SHOP } from './shop-types.js';
+import { report } from './game-events.js';
 
 // Lamp: working, Sims style (DESIGN.md). At a named business's front with the gun away, E: where the player isn't
 // hired yet, the "Help wanted" card for the job its kind gives (job-application.js), decided on their résumé
@@ -37,6 +38,7 @@ function createJobs({ cm, traffic, gun, money, resume, application, workShift, n
           const bonus = Math.round(earned * BONUS);
           money.pay(bonus, `shift bonus at ${job.name}`);
           resume.workedShift(job.title);
+          report('shift', { job: job.title });
           notice(`Shift done at ${job.name}: ${money.usd(earned + bonus)} (with a ${money.usd(bonus)} bonus)`, 3.5);
         } else if (resume.leaveEarly(job.sign)) {
           notice(`You left early and ${job.name} fired you. Earned ${money.usd(earned)}`, 4);

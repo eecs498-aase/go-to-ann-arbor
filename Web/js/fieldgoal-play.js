@@ -11,6 +11,7 @@ import * as THREE from 'three/webgpu';
 import { hot, log, random, rumble, sound, save, load } from '../lamp-game.js';
 import { STADIUM, FIELD_Y, bowlSurface } from './stadium-shape.js';
 import { groundHeight, stadiumGround } from './terrain.js';
+import { report } from './game-events.js';
 
 const YD = 0.9144;
 // The field as landmarks.js lays it: on its middle, turned so its length (local z) runs along the pitch, local -z to
@@ -326,6 +327,7 @@ export class FieldGoalPlay {
       const best = load('fieldGoalBest') || 0;
       o.streak++;
       if (o.yards > best) save('fieldGoalBest', o.yards);
+      report('fieldgoal', { yards: o.yards });
       this.notice(`It's good!${best && o.yards > best ? ' · a new best' : ''}`, 2.4);
       // the roar louder the longer the make
       if (this.soundOn()) sound.play(this.sounds.roar, { volume: 0.35 + 0.55 * (o.yards - FIRST) / (LAST - FIRST) });

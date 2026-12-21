@@ -1,3 +1,5 @@
+import { report } from './game-events.js';
+
 const key = 'annArborCampusSkills.v1';
 const rewards = new Map([
   ['fitness-1', 'fitness'], ['fitness-2', 'fitness'],
@@ -30,6 +32,7 @@ export function createProgress(storage) {
       if (!rewards.has(id) || done.has(id)) return false;
       done.add(id);
       save();
+      report('skill', { skill: id });
       return true;
     },
     buy(id) {

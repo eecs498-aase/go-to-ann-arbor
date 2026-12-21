@@ -4,6 +4,7 @@ import { groundHeight } from './terrain.js';
 import { basketballCourts, containsCourt, COURT_LIFT } from './basketball-courts.js';
 import { BALL_RADIUS, launchVelocity, stepBall } from './basketball-physics.js';
 import { basketballPose, MOVE_DURATION, moveEnvelope } from './basketball-poses.js';
+import { report } from './game-events.js';
 
 const KEYS = { Space: 'shoot', KeyQ: 'crossover', KeyE: 'spin', ShiftLeft: 'stepback', ShiftRight: 'stepback', Tab: 'target', KeyR: 'recall' };
 const possession = s => s && (s.phase === 'holding' || s.phase === 'charging');
@@ -188,7 +189,7 @@ export class BasketballPlay {
   resolve(made) {
     const s = this.on; if (!s.ball || s.shotResolved) return;
     s.shotResolved = true; s.resolved++;
-    if (made) { s.makes++; s.streak++; this.message.textContent = 'Made it!'; this.cue('score', 0.5); rumble(0, 0.2, 0.3, 0.12); s.net = 0.45; }
+    if (made) { s.makes++; s.streak++; this.message.textContent = 'Made it!'; this.cue('score', 0.5); rumble(0, 0.2, 0.3, 0.12); s.net = 0.45; if (s.streak % 3 === 0) report('hoops', { streak: s.streak }); }
     else { s.streak = 0; this.message.textContent = 'Grab the rebound or recall the ball'; }
     this.refreshStats();
   }

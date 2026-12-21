@@ -1,5 +1,6 @@
 // Session-only delivery rounds with phone offers. Dependencies are supplied by main.js so the rules can run without the renderer.
 import { deliveryBuildingDistance } from './food-delivery-buildings.js';
+import { report } from './game-events.js';
 export const DELIVERY_RULES = Object.freeze({ seconds: 120, pickupRadius: 15, dropOffRadius: 5,
   minDistance: 250, maxDistance: 900, restaurantRadius: 600, arrivalSeconds: 45, acceptanceSeconds: 15, historyLimit: 8, startingRating: 3, maxRating: 5, minimumRating: 2, deliveryRating: 0.25, failureRating: 0.5, hudInterval: 0.1,
   // what a delivery pays into the wallet (money.js, student-features), plus a tip of a dollar a rating star
@@ -235,6 +236,7 @@ export class FoodDelivery {
       const speedTip = Math.max(0, Math.floor((action.orders[0].remaining || 0) / 20));
       const earned = DELIVERY_RULES.pay + Math.round(this.rating) + speedTip;
       this.pay(earned, 'A2 Eats delivery');
+      report('eats', { rating: this.rating });
       this.notice(`Delivered! +$${earned}${speedTip ? ` (a $${speedTip} tip for speed)` : ''} · Rating +0.25 · ${this.rating.toFixed(2)}/5`, 3);
     }
     this._trimHistory(); this._nextStop(); this._changed(); return true;

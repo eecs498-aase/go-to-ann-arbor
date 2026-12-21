@@ -1,5 +1,6 @@
 import { DIAG_M_CENTER, DIAG_M_RADIUS } from './diag-m.js';
 import { groundHeight } from './terrain.js';
+import { report } from './game-events.js';
 
 const OBJECTIVE_RADIUS = 8;
 const GROUND_TOLERANCE = 0.45; // Allows the game's 0.22 m sidewalks and ordinary ground transitions.
@@ -70,7 +71,7 @@ export function createBlockMQuest(panel) {
         state = 'active';
       } else {
         solved++;
-        if (solved === OBJECTIVES.length) state = 'complete';
+        if (solved === OBJECTIVES.length) { state = 'complete'; report('blockm'); }
       }
       render();
     },

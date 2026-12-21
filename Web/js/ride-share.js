@@ -17,6 +17,7 @@ import { LANDMARKS } from './city-config.js';
 import { findRoute } from './city-map.js';
 import { speedLimitAt } from './speed-limits.js';
 import { PersonCrowd, PersonRig } from './pedestrians.js';
+import { report } from './game-events.js';
 
 const PICKUP_NEAR = 160, PICKUP_FAR = 520;     // m from the car a request comes from
 const TRIP_NEAR = 700, TRIP_FAR = 3200;        // m from the pickup to the drop-off
@@ -414,6 +415,7 @@ class RideShare {
     st.rides += 1; st.starsSum += stars; st.earned += fare + tip; st.best = Math.max(st.best, fare + tip);
     try { save('rideStats', st); } catch { /* storage full or off */ }
     if (fare + tip > 0) this.pay(fare + tip, `A2 Rides: ${r.name} to ${r.place}`);
+    if (how === 'done') report('rides', { stars });
     if (how === 'left') this.notice(`${r.name} gave up and walked. ${starsText(stars)}`, 3.5);
     else {
       this.play('cash');

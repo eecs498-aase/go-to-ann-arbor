@@ -18,6 +18,7 @@ import { groundHeight, waterLevel, riverDepth } from './terrain.js';
 import { BALL_R, FLIGHT_START_LIFT, GOLF_TURF_LIFT, SHOT_STEP, SURFACE, launchSpeed, rollResistance, slope, stepBall } from './golf-physics.js';
 
 import { prepareGolfPhysics, releaseRapierShot, stepRapierBall } from './golf-rapier.js';
+import { report } from './game-events.js';
 
 // the courses' grass is drawn over the ground a little above its height (golf.js lays it on the city's lawn): the ball,
 // the markers and the aim sit on top of it
@@ -2071,6 +2072,7 @@ export class GolfPlay {
     const n = this.holeNumber();
     this.completeHole(n, h.par);
     this.notice(words, 2.8);
+    report('golf', { strokes: o.strokes, par: h.par });
     if (this.soundOn()) sound.play(this.sounds.cup, { volume: 0.8 });
     rumble(0, 0.2, 0.35, 0.15);
     log(`[golf] holed out on ${n} in ${o.strokes} (par ${h.par})`);

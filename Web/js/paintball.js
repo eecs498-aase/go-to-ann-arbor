@@ -3,6 +3,7 @@ import { attribute, texture, uv, vec2, float, floor, mod } from 'three/tsl';
 import { groundHeight, waterLevel, riverDepth } from './terrain.js';
 import { polygonContains } from './building-collision.js';
 import { TIER, XBOX, TOUCH_DEVICE } from './device-tier.js';
+import { report } from './game-events.js';
 
 // Lamp: the paintball marker (docs/features/paintball.md). The player on foot carries one: Tab draws it and slings it on their back
 // again, Q held aims it over the shoulder, a click fires one ball, Z reloads. Each ball is a real projectile, flying at
@@ -970,6 +971,7 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
       }
       traffic.pedestrians?.paintHit?.(p, dx * 3, b.vy / L * 3, dz * 3);
       struck(p, x, z);
+      report('paint');
       log(`[paintball] hit a walker ${Math.round(Math.hypot(x - pl.x, z - pl.z))} m off`);
     } else if (h.kind === 'rider') {
       const v = h.ref;

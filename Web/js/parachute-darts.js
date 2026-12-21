@@ -3,6 +3,7 @@ import { load, save } from '../lamp-game.js';
 import { groundHeight } from './terrain.js';
 import { PIONEER_TRACK_CENTER } from './football-fields.js';
 import { LIFT } from './ground-lifts.js';
+import { report } from './game-events.js';
 
 const [cx, cz] = PIONEER_TRACK_CENTER;
 const rings = [
@@ -80,6 +81,7 @@ export class ParachuteDarts {
     } else {
       this.status.textContent = ring ? ring.label + ' ' + distance.toFixed(1) + ' m from center.'
         : 'Missed by ' + (distance - rings[rings.length - 1].radius).toFixed(1) + ' m.';
+      if (ring) report('darts', { distance });
       if (this.best === null || distance < this.best) {
         this.best = distance;
         save(bestKey, distance);

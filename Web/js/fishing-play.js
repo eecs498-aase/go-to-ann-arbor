@@ -19,6 +19,7 @@ import { sunTimes } from './lighting.js';
 import { gameMoment } from './game-clock.js';
 import { toWorld } from './live-feeds.js';
 import { SPECIES, BAITS, SPOTS, waterTempC } from './fishing-data.js';
+import { report } from './game-events.js';
 
 const G = 9.81;
 const ROD = 2.13;                 // 7 ft
@@ -993,6 +994,7 @@ export class FishingPlay {
     const o = this.on, f = o.fish, sp = f.sp;
     o.phase = 'landed'; o.t = 0; o.wait = 12;
     o.caught++;
+    report('fish', { fish: sp.id });
     const inch = f.cm / IN;
     const best = this.best[sp.id];
     const pb = !best || f.grams > best.g;

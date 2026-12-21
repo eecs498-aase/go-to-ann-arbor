@@ -10,6 +10,7 @@ import * as THREE from 'three/webgpu';
 import { hot, log, random, rumble } from '../lamp-game.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
+import { report } from './game-events.js';
 
 // Ray Fisher's diamond, as in data/ball-diamonds.json: home plate (out in front of the grandstand's inside corner, the
 // stands behind the backstop), the way to second base, and the outfield fence's distance from home
@@ -196,7 +197,7 @@ export class BaseballPlay {
       const [a, s] = local(b.x, b.z), r = Math.hypot(a, s), ang = Math.atan2(s, a);
       if (Math.abs(ang) <= Math.PI / 4 && r0 < FIELD.depth && r >= FIELD.depth) {
         if (b.y - turf(b.x, b.z) > FENCE) {
-          if (!o.settled) { o.settled = true; this.play(4, `Home run to ${toField(ang)}!`); }
+          if (!o.settled) { o.settled = true; this.play(4, `Home run to ${toField(ang)}!`); report('homer'); }
         } else {
           // into the fence: back off it with a little of its speed
           const ux = (b.x - FIELD.x) / r, uz = (b.z - FIELD.z) / r, vr = b.vx * ux + b.vz * uz;

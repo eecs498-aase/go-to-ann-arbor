@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 import { hot, save, load } from '../lamp-game.js';
 import { TELEPORT_LOCATIONS } from './city-config.js';
 import { QuestBook, ITEMS } from './side-quests-core.js';
+import { report } from './game-events.js';
 
 // The places the quests name: each a few metres on from its teleport arrival (city-config.js), which stands on open,
 // reachable ground facing the place, so a beacon or a thing to pick up is in view on arriving, not underfoot
@@ -206,6 +207,7 @@ export class SideQuests {
         if (e.reward.cash) this.pay(e.reward.cash, `quest: ${e.quest.title}`);
         say(`Quest complete: ${e.quest.title}${e.reward.cash ? ` · +$${e.reward.cash}` : ''}${got.length ? ` · ${got.join(', ')}` : ''}`, 4);
         this.chime(this.cm.getActiveEntity()?.position);
+        report('errands', { quest: e.quest.id });
       }
     }
     save(SAVE_KEY, this.book);

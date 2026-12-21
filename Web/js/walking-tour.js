@@ -6,6 +6,7 @@
 // Everything that touches the rest of the game comes in through the constructor's tools, as GolfPlay's do, so the
 // tour's rules all sit here. Progress is saved by stop id, so editing the stop list can't shift a saved tour.
 import { hot } from '../lamp-game.js';
+import { report } from './game-events.js';
 
 const ARRIVE_M = 12; // a stop counts once the player is this close to its point
 const RESUME_M = 25; // a paused tour carries on once the player is back on foot this close to where it paused
@@ -166,6 +167,7 @@ export class CampusTour {
     if (this.next === this.stops.length - 1) {
       this.lastCard = true;
       this.done = true;
+      report('tour');
       this.next = 0;
     } else {
       this.lastCard = false;

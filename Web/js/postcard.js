@@ -1,4 +1,5 @@
 import { load, save } from '../lamp-game.js';
+import { report } from './game-events.js';
 
 // Camera pose of the Graffiti Alley reference, photographed in first person.
 const reference = {
@@ -103,6 +104,7 @@ export class PostcardChallenge {
       return;
     }
     this.collected = this.photo.src;
+    report('postcard');
     this.feedback.textContent = save(collectionKey, this.collected)
       ? 'Postcard matched! Your photo is saved in this browser.'
       : 'Postcard matched! Your photo is available for this session.';
