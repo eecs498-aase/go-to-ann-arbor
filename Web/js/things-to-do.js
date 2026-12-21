@@ -191,7 +191,7 @@ export function createThingsToDo(g) {
       out.push({ id: 'race', kicker: `Checkpoint ${Math.min(race.next + 1, race.route.gates.length)} of ${race.route.gates.length}`, title: race.route.name, step: '',
         where: gate ? { x: gate.x, z: gate.z, label: 'The next ring' } : null, stop: () => race.stop('Race over') });
     }
-    if (g.nightRun.active) out.push({ id: 'nightrun', kicker: 'Race', title: 'Kerrytown Night Run', step: 'Through the gates to the finish', where: null, stop: () => g.nightRun.quit('Night Run over') });
+    if (g.nightRun.active) out.push({ id: 'nightrun', kicker: 'Race', title: 'Kerrytown Night Run', step: 'Through the gates to the finish', where: null, own: true, stop: () => g.nightRun.quit('Night Run over') });
     // (a game with nothing to say of itself here still says it's what's on, and how to leave it)
     for (const s of sessions) if (s.game && s.active() && !out.some((r) => r.id === s.id)) out.push({ id: s.id, kicker: 'Playing', title: s.game, step: '', where: null, stop: s.stop });
     return out;

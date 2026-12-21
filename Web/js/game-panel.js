@@ -306,7 +306,8 @@ export class GamePanel {
     }
     const use = this.quests.usable();
     if (use && html) html += `<div class="sq-buttons"><span class="sq-use"><kbd>\\</kbd> ${ITEMS[use].icon} ${esc(ITEMS[use].name)}</span></div>`;
-    this.elHud.hidden = !html;
+    // (`own`: it has that corner of the screen for a board of its own, as the Night Run's order of the field)
+    this.elHud.hidden = !html || !!mine?.own;
     // (built again only when what it says changes: a button pressed as it's redrawn would be lost. The distance and the
     // arrow are set in place, so the arrow turns smoothly)
     if (html !== this.cardHtml) {
