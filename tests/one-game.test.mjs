@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OneThing } from '../Web/js/one-thing.js';
 import { gatherPins, pinAt, pinWords } from '../Web/js/map-things.js';
-import { clearSaves, isProgress } from '../Web/js/saves.js';
+import { clearSaves, doneBefore, isProgress } from '../Web/js/saves.js';
+import { BucketList, THING } from '../Web/js/bucket-list.js';
 
 const session = (id, over = {}) => { const s = { id, name: id, on: false, active: () => s.on, stop: () => { s.on = false; }, ...over }; return s; };
 
@@ -52,4 +53,17 @@ test('a new game clears what was played and leaves the computer and the neighbou
   assert.equal(clearSaves(store), 5);
   assert.deepEqual(Object.keys(store).sort(), ['annArborQuality', 'lamp.save.sound-captions', 'nyc-sound', 'some-other-site']);
   assert.equal(isProgress('lamp.save.player'), true);
+});
+
+test('a save from before the list is credited with what it did, and not paid for it again', () => {
+  const none = doneBefore(() => null);
+  assert.ok(Object.keys(none).every((id) => THING.has(id)), 'every one is on the list');
+  assert.ok(Object.values(none).every((n) => n === 0), 'and an empty save has done nothing');
+  const old = { quests: { status: { 'comet-coffee': 'won', 'diag-fight': 'lost' } }, sideQuests: { completed: ['a', 'b'] }, tour: { done: true }, 'parachute-darts-best': 3.2,
+    storeOwned: ['hat:cap', 'car:gt3rs'], witch: { readings: 4 } };
+  const paid = [], b = new BucketList({ pay: (n) => paid.push(n) });
+  b.credit(doneBefore((k) => old[k] ?? null));
+  assert.deepEqual(Object.keys(b.done).sort(), ['coffee', 'darts', 'gear', 'tarot', 'tour']);
+  assert.equal(b.part.errands, 2);
+  assert.deepEqual(paid, []);
 });

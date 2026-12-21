@@ -97,7 +97,7 @@ import { OneThing } from './one-thing.js';
 import { FireCall } from './fire-call.js';
 import { showWelcome } from './welcome.js';
 import { chime } from './celebrate.js';
-import { clearSaves } from './saves.js';
+import { clearSaves, doneBefore } from './saves.js';
 import { report, onReport } from './game-events.js';
 import { BaseballPlay } from './baseball-play.js';
 import { FieldGoalPlay } from './fieldgoal-play.js';
@@ -1657,6 +1657,7 @@ async function initApp() {
   // Whatever earns in the game pays through it, so the year, the card drawn and what's on in town count for all of it
   const bucket = new BucketList({ saved: load('bucketList'), keep: (state) => save('bucketList', state),
     pay: (n, why) => money?.pay(n, why), extra: (kind) => (kind === 'work' ? townPays() : []) });
+  if (!load('bucketList')) bucket.credit(doneBefore(load));
   // Work pays more when fewer people want to be out: in the rain and the snow, and late at night
   const townPays = () => {
     const now = lightingSystem.activePresetId, w = now === 'now' ? lightingSystem.weather : null, h = townTime(now).hour;

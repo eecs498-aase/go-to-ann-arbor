@@ -198,6 +198,16 @@ export class BucketList {
     return { thing: t, first: false, part: need, count: need, cash: w.cash, why: w.why };
   }
 
+  // Things done before there was a list, stamped but not paid again: { id: times }
+  credit(done) {
+    for (const [id, n] of Object.entries(done)) {
+      const t = THING.get(id);
+      if (!t || this.has(id) || !whole(n)) continue;
+      if (n >= (t.count || 1)) { this.done[id] = 1; delete this.part[id]; } else this.part[id] = n;
+    }
+    this.save();
+  }
+
   // What to do next, best first: the orientation in its order until it's done; then what's near, not yet done, of a kind
   // the player has done least of, that can be done at this hour. `where(id)` gives { x, z } or null, `from` the player
   next({ from = null, where = () => null, night = false, howMany = 3 } = {}) {
