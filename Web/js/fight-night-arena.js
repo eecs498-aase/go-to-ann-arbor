@@ -237,7 +237,7 @@ function buildFightNightArena(group) {
   };
   // the spots onto the canvas
   beam(spots.map(([x, y, z]) => coneBetween([x, y - 0.4, z], [x * 0.12, DECK, z * 0.12], 1.9)),
-    beamMaterial(0xfff1d6, 0.22), 'FightNightSpotBeams');
+    beamMaterial(0xfff1d6, 0.06), 'FightNightSpotBeams');
   // two follow spots on the arch, down the ramp
   beam([-1, 1].map((s) => coneBetween([s * ARCH_X, ARCH_TOP + 0.2, ARCH_Z + 1], [0, RAMP_TOP, -28 + s * 8], 2.6)),
     beamMaterial(0xffffff, 0.16), 'FightNightRampBeams');
@@ -248,8 +248,8 @@ function buildFightNightArena(group) {
     washes.maize.push(coneBetween([x, TRUSS_Y + 0.2, z], [sx * 46, 10, z * 2.4], 7));
     washes.blue.push(coneBetween([x, TRUSS_Y + 0.2, z], [sx * 44, 6, z * 4.8 + (i % 2 ? 6 : -6)], 7));
   });
-  beam(washes.maize, beamMaterial(MAIZE, 0.18, { rate: 1.3, phase: 0 }), 'FightNightWashMaize');
-  beam(washes.blue, beamMaterial(0x2a6bff, 0.24, { rate: 1.3, phase: Math.PI }), 'FightNightWashBlue');
+  beam(washes.maize, beamMaterial(MAIZE, 0.12, { rate: 1.3, phase: 0 }), 'FightNightWashMaize');
+  beam(washes.blue, beamMaterial(0x2a6bff, 0.16, { rate: 1.3, phase: Math.PI }), 'FightNightWashBlue');
 
   // a pool of colored light on the turf round the ring, turning slowly between blue and maize
   {
