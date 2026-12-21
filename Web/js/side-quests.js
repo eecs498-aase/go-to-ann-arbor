@@ -139,7 +139,7 @@ export class SideQuests {
     // (a beam with the camera all but inside it is a sheet of colour across half the view: gone until the camera's
     // a few metres off. The Diag has a giver among the witch, the shrine and the block M: student-features)
     const cam = this.camera?.position;
-    for (const m of this.markers.values()) if (m.beam) m.beam.visible = !cam || Math.hypot(cam.x - m.x, cam.z - m.z) > 6;
+    for (const m of this.markers.values()) if (m.beam) m.beam.visible = m.spin ? (m.spin.visible = !cam || Math.hypot(cam.x - m.x, cam.z - m.z) > 6) : !cam || Math.hypot(cam.x - m.x, cam.z - m.z) > 6;
     if (this.boostLeft > 0 && (this.boostLeft -= dt) <= 0) { this.cm.walkBoost = 1; this.say('The coffee wore off', 1.6); }
     // the ground streams in after the markers are made: set them on it again now and then
     if ((this.groundIn -= dt) <= 0) {

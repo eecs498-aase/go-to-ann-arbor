@@ -73,7 +73,9 @@ export class GamePanel {
     this.draw();
     this.onPage?.(page);
   }
-  close() { if (this.el.hidden) return; this.el.hidden = true; this.page = null; this.onPage?.(null); }
+  // the list with only these on it (a pin on the map), till another part of it is picked
+  showThese(ids) { this.kind = ids; this.show('todo'); this.pages.todo.scrollTop = 0; }
+  close() { if (this.el.hidden) return; if (Array.isArray(this.kind)) this.kind = 'all'; this.el.hidden = true; this.page = null; this.onPage?.(null); }
   toggle(page) { if (this.open && this.page === page) this.close(); else this.show(page); }
 
   draw() {
@@ -103,9 +105,10 @@ export class GamePanel {
     else if (act === 'select') { this.selected = id; this.quests.selected = id; this.drawBag(); }
   }
   // the GPS to one of the list's places, and the card on it
-  routeTo(id) {
+  routeTo(id, why = null) {
     const at = this.where(id), t = THING.get(id);
     if (!at) return;
+    if (why) this.note(why, t.name);
     this.route({ x: at.x, z: at.z, name: t.name });
     this.wanted = id;
     this.trackedRow = `next:${id}`;
@@ -123,6 +126,11 @@ export class GamePanel {
   // The bucket list: the year and how far to the next, what's paying more, what's on, what's next, and all of it
   drawTodo() {
     const b = this.bucket, next = b.nextYear, from = this.here();
+    if (Array.isArray(this.kind)) {
+      this.put('todo', `<div class="sq-section">Right there</div>${this.kind.map((id) => this.thingRow(THING.get(id), from)).join('')}` +
+        '<button type="button" class="sq-btn gp-all" data-act="kind" data-id="all">The whole list</button>');
+      return;
+    }
     const share = next ? (b.stamps - b.year.at) / (next.at - b.year.at) : 1;
     let html = `<div class="gp-year"><div class="gp-year-line"><strong>${esc(b.year.name)}</strong><span>${b.stamps} of ${b.total} done</span></div>` +
       `<div class="gp-bar"><i style="width:${Math.round(share * 100)}%"></i></div>` +
@@ -244,6 +252,10 @@ export class GamePanel {
   }
   // the row followed: the one picked, else the errand last taken, else the first
   followed(rows) {
+    // (something just started is what's being done now, whatever the card was on)
+    const fresh = this.knownRows && rows.filter((r) => !this.knownRows.has(r.id)).at(-1);
+    this.knownRows = new Set(rows.map((r) => r.id));
+    if (fresh) { this.trackedRow = fresh.id; this.wanted = null; }
     const next = this.trackedRow?.startsWith('next:') || !rows.length ? this.nextRow() : null;
     if (next) return next;
     return rows.find((r) => r.id === this.trackedRow) || rows.find((r) => r.errand && r.errand === this.quests.book.tracked) || rows[0] || null;
@@ -269,15 +281,14 @@ export class GamePanel {
   }
 
   drawCard() {
-    const offer = this.quests.offers.find((o) => !o.locked) || this.quests.offers[0];
+    const offer = this.quests.offers.find((o) => !o.locked);
     const rows = this.rows();
     const mine = this.current = this.followed(rows);
     const t = this.target();
     let html = '';
     if (offer) {
       html = `<div class="sq-kicker">Somebody needs a hand</div><div class="sq-title">${esc(offer.quest.title)}</div>` +
-        (offer.locked ? `<div class="sq-step sq-locked">${esc(offer.locked)}</div>`
-          : `<button class="sq-btn sq-primary" data-act="accept" data-id="${offer.quest.id}"><kbd>J</kbd> Help out</button>`);
+        `<button class="sq-btn sq-primary" data-act="accept" data-id="${offer.quest.id}"><kbd>J</kbd> Help out</button>`;
     }
     if (mine) {
       const others = rows.filter((r) => r !== mine).length;
@@ -320,6 +331,8 @@ export class GamePanel {
     if (r.year) this.toldQueue.push({ year: r.year });
     if (this.open) this.draw();
   }
+  // something else worth a line there: a card's luck, one thing making way for another
+  note(title, line = '', secs = 3) { this.toldQueue.push({ title, line, secs }); }
   stepTold(dt) {
     if (this.toldLeft > 0) {
       if ((this.toldLeft -= dt) <= 0) this.elTold?.classList.remove('show');
@@ -336,13 +349,20 @@ export class GamePanel {
       this.chime();
       return;
     }
-    const { r, quiet } = next, t = r.thing;
     if (!this.elTold) {
       this.elTold = document.createElement('div');
       this.elTold.className = 'panel gp-told';
       this.elTold.setAttribute('role', 'status');
       document.body.appendChild(this.elTold);
     }
+    if (next.title) {
+      this.elTold.classList.remove('first');
+      this.elTold.innerHTML = `<div><div class="sq-title">${esc(next.title)}</div>${next.line ? `<div class="sq-step">${esc(next.line)}</div>` : ''}</div>`;
+      this.elTold.classList.add('show');
+      this.toldLeft = next.secs;
+      return;
+    }
+    const { r, quiet } = next, t = r.thing;
     this.elTold.style.setProperty('--kind', KINDS[t.kind].color);
     this.elTold.classList.toggle('first', r.first);
     const line = r.first ? `${this.bucket.stamps} of ${this.bucket.total} on the bucket list` : r.part < r.count ? `${r.part} of ${r.count}` : 'Again';

@@ -76,7 +76,7 @@ export function createThingsToDo(g) {
     talk: walkTo('talk', 'Walk up to somebody and wait: they will speak up'),
     squirrel: () => g.beSquirrel(),
     eagle: () => g.travelBy('eagle'),
-    ufo: () => g.ufo.summon(),
+    ufo: () => { if (g.foot()) g.ufo.summon(); },
     gear: dress, pet: dress, powers: dress,
     streetrace: () => g.raceHere(),
     nightrun: () => document.getElementById('nightrun-pick').showPopover(),

@@ -90,7 +90,7 @@ import { FishingPlay } from './fishing-play.js';
 import { StreetTalk } from './street-talk.js';
 import { createUfo } from './ufo.js';
 import { SideQuests } from './side-quests.js';
-import { BucketList, fortuneWords } from './bucket-list.js';
+import { BucketList, THINGS, fortuneWords } from './bucket-list.js';
 import { GamePanel } from './game-panel.js';
 import { createThingsToDo } from './things-to-do.js';
 import { OneThing } from './one-thing.js';
@@ -2275,13 +2275,11 @@ async function initApp() {
   const controlHints = {
     person: [{ keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], does: 'Move' }, { keys: ['ShiftLeft'], does: 'Sprint' },
       { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Jump', booberSkip: true },
-      { keys: ['Mouse'], pad: [STICK.RIGHT], does: 'Look' }, { keys: ['Comma'], does: 'Character' }, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
-      { keys: ['KeyI'], pad: [BUTTON.DOWN], does: 'Inventory' },
-      { keys: ['KeyE'], does: 'Work' },
-      { keys: ['KeyO'], does: 'Fight' }, { keys: ['LMB'], does: 'Punch' }, { keys: ['RMB'], does: 'Kick' }, { keys: ['KeyB'], does: 'Block', unarmed: true },
+      { keys: ['Mouse'], pad: [STICK.RIGHT], does: 'Look', more: true }, { keys: ['Comma'], does: 'Character', more: true }, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music', more: true },
+      { keys: ['KeyO'], does: 'Fight', more: true }, { keys: ['LMB'], does: 'Punch', more: true }, { keys: ['RMB'], does: 'Kick', more: true }, { keys: ['KeyB'], does: 'Block', unarmed: true, more: true },
       // Diag Squirrel's acorns (acorn-play.js hintFor): shown only when there's one to eat, bury or dig up
       { keys: ['KeyY'], does: 'Eat acorn', acorn: 'eat' }, { keys: ['KeyU'], does: 'Bury acorn', acorn: 'bury' },
-      { keys: ['Tab'], does: 'Paintball', paintball: true }],
+      { keys: ['Tab'], does: 'Paintball', paintball: true, more: true }],
     // Lamp: the paintball marker in hand (paintball.js)
     paintball: [{ keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], does: 'Move' }, { keys: ['KeyQ'], does: 'Aim' },
       { keys: ['Click'], does: 'Shoot' }, { keys: ['KeyZ'], does: 'Reload' }, { keys: ['Tab'], does: 'Holster' }],
@@ -2289,9 +2287,9 @@ async function initApp() {
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
       { keys: ['KeyZ'], pad: [TRIGGER.LT], does: 'Water', water: true },
       { keys: ['KeyG'], pad: [BUTTON.UP], does: 'Launch boat', boat: true },
-      { keys: ['KeyB'], pad: [BUTTON.B], does: 'Horn' }, { keys: ['KeyL'], pad: [BUTTON.UP], does: 'Siren', siren: true },
-      { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Radio' }, { keys: ['KeyU'], pad: [BUTTON.DOWN], does: 'Rides' }, { pad: [STICK.RIGHT], does: 'Orbit' },
-      { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }],
+      { keys: ['KeyB'], pad: [BUTTON.B], does: 'Horn', more: true }, { keys: ['KeyL'], pad: [BUTTON.UP], does: 'Siren', siren: true },
+      { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Radio', more: true }, { keys: ['KeyU'], pad: [BUTTON.DOWN], does: 'A2 Rides', more: true }, { pad: [STICK.RIGHT], does: 'Orbit' },
+      { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back', more: true }],
     cyclist: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Pedal' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Brake' },
       { keys: ['KeyB'], pad: [BUTTON.B], does: 'Bell' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
@@ -2328,6 +2326,8 @@ async function initApp() {
     { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }];
   // On the racetrack: the car's, and back onto the track
   controlHints.track = [...controlHints.car.filter((h) => !h.boat && !h.siren), { keys: ['KeyT'], does: 'Back on track' }];
+  // (`more`: shown only once the ? key has asked for all of them; on a pad they all are)
+  let allHints = false;
   // Getting in and out, in every mode
   for (const [mode, hints] of Object.entries(controlHints)) {
     const onFoot = mode === 'person' || mode === 'paintball' || mode.startsWith('squirrel'); // (a squirrel's F: Climb or Jump off, getInNow)
@@ -2758,7 +2758,9 @@ async function initApp() {
     touchControls.setAcorns(acorns.active ? acorns.hintFor('eat') : '', acorns.active ? acorns.hintFor('bury') : '');
     if (mode === 'person' && paintball?.drawn) mode = 'paintball';
     const pad = on.kind === 'controller';
-    const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys)
+    const all = controlHints[mode] || [];
+    const items = [...all, ...(!pad && all.some((h) => h.more) ? [{ keys: ['?'], does: allHints ? 'Fewer keys' : 'All keys' }] : [])].filter((hint) => (pad ? hint.pad : hint.keys)
+      && !(hint.more && !pad && !allHints)
       && !(hint.booberSkip && passenger && !skippingBoober)
       && !(hint.getIn && (!getInWords || ['Boober is pulling over', 'Approach the Boober'].includes(getInWords)))
       && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords) && !(hint.water && !firetruckCan())
@@ -4324,7 +4326,10 @@ async function initApp() {
       const anchor = barBtn ? bar : document.getElementById(pop.dataset.anchor) || invoker;
       const align = barBtn || document.getElementById(pop.dataset.align) || invoker;
       if (barBtn) barBtn.classList.add('is-open');
-      if (!anchor || !align) return;
+      // (one opened from the bucket list has no button of its own: in the middle, under the toolbar)
+      const middle = !align && anchor;
+      pop.classList.toggle('pop-middle', !!middle);
+      if (!anchor || (!align && !middle)) return;
       const r = anchor.getBoundingClientRect();
       const spaceAbove = Math.max(0, r.top - 20);
       const spaceBelow = Math.max(0, window.innerHeight - r.bottom - 20);
@@ -4334,6 +4339,9 @@ async function initApp() {
       if (barBtn && barBtn.id === 'cb-mode') {
         pop.style.right = 'auto';
         pop.style.left = `${Math.max(8, r.left)}px`;
+      } else if (middle) {
+        pop.style.left = '50%';
+        pop.style.right = 'auto';
       } else {
         pop.style.left = 'auto';
         pop.style.right = `${Math.max(8, window.innerWidth - (barBtn ? r.right : align.getBoundingClientRect().right))}px`;
@@ -5607,6 +5615,10 @@ async function initApp() {
     },
     cash: () => money.wallet, night: isNight, town: townPays, chime: () => chime(audioSystem), notice: (t, secs) => showNotice(t, secs) });
   sideQuests.target = () => panel.target();
+  // the list's things that have a place, for the full map's pins; a pin pressed opens the list on what's there
+  mapSystem.things = () => THINGS.map((t) => ({ t, at: t.id === 'firecall' ? null : things.where(t.id) })).filter((o) => o.at)
+    .map(({ t, at }) => ({ id: t.id, x: at.x, z: at.z, kind: t.kind, name: t.name, done: bucket.has(t.id) }));
+  mapSystem.onThings = (list) => { mapSystem.toggleFullMap(false); panel.showThese(list.map((t) => t.id)); };
   sideQuests.onChange = () => { panel.drawCard(); if (panel.open) panel.draw(); };
   document.getElementById('btn-todo').addEventListener('click', () => panel.toggle('todo'));
   document.getElementById('btn-you').addEventListener('click', () => panel.toggle('style'));
@@ -5618,9 +5630,7 @@ async function initApp() {
       const f = bucket.setFortune(result.card, companion.pet?.species === 'cat' ? 30 : 15);
       if (f) panel.note(fortuneWords(f), `For the next ${companion.pet?.species === 'cat' ? '30 minutes: the cat likes her' : '15 minutes'}`, 6);
     }
-    const was = bucket.stamps;
     panel.tell(bucket.finish(id, result), { quiet: !!result.celebrated });
-    if (bucket.stamps !== was) mapSystem.thingsChanged?.();
   });
   // A first visit: a card that says what this is, and the way to the first thing on the list
   function welcome() {
@@ -5724,6 +5734,10 @@ async function initApp() {
         else if (onFoot && (shrineTrial.active || canUseShrine())) { if (!shrineTrial.cycleWeapon()) enterShrineTrial(); }
         else if (controllerManager.activeMode === 'car' && !racetrack.active && rideShare) rideShare.press(e.shiftKey);
         else panel.toggle('style');
+        break;
+      case 'Slash':
+        allHints = !allHints;
+        renderControlHints(controllerManager.activeMode);
         break;
       case 'Digit7':
         selectCamera('chase', true);
@@ -6077,7 +6091,7 @@ async function initApp() {
     warmFrom.x = x; warmFrom.z = z;
     const queued = warmQueue.length;
     scene.traverse((o) => {
-      if (warmChecked.has(o) || !(o.isMesh || o.isLine || o.isPoints) || !o.geometry?.attributes.position || o.userData.shadowProxy || !o.layers.test(cameraSystem.camera.layers)) return;
+      if (warmChecked.has(o) || !(o.isMesh || o.isLine || o.isPoints) || !o.material || !o.geometry?.attributes.position || o.userData.shadowProxy || !o.layers.test(cameraSystem.camera.layers)) return;
       const key = o.userData.warmKey ??= warmKey(o);
       if (warmSeen.has(key)) { warmChecked.add(o); return; }
       if (warmDistance(o, x, z) > TIER.warmReach) return;
@@ -6499,8 +6513,10 @@ async function initApp() {
     ph.camera = cameraSystem.camera; // (its searchlight's glare, blinding looking up the beam)
     controllerManager.policeHeli = ph;
   }
-  function updateMouseLookHint() {
-    const showMouseLookHint = document.body.dataset.input === 'keyboard' && cameraSystem.canAimOnFoot()
+  let mouseHintLeft = 8; // (seconds it's shown for, in all: once read, it's known)
+  function updateMouseLookHint(dt = 0) {
+    if (!mouseLookHint.hidden) mouseHintLeft -= dt;
+    const showMouseLookHint = mouseHintLeft > 0 && document.body.dataset.input === 'keyboard' && cameraSystem.canAimOnFoot()
       && !cameraSystem.mouseLookActive && !combatPlayer.fallen;
     if (mouseLookHint.hidden === showMouseLookHint) mouseLookHint.hidden = !showMouseLookHint;
   }
@@ -6720,7 +6736,7 @@ async function initApp() {
     setPetTravel(companion.update(dt, elapsed));
     cameraSystem.update(dt, elapsed);
     golf.updateGrass();
-    updateMouseLookHint();
+    updateMouseLookHint(dt);
     paintball.update(dt);
     {
       // a second controller: offered split screen once, and View on either controller turns it on and off

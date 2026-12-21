@@ -1302,6 +1302,8 @@ body.hud-minimized .icon-show {
 #mural-quest-download { background: var(--taxi); color: var(--taxi-ink); }
 #mural-quest-download:disabled { opacity: 0.65; cursor: wait; }
 
+/* (one opened from the bucket list, with no button of its own to hang from: main.js) */
+.popover.pop-middle { translate: -50% 0; }
 .popover:not(:popover-open) {
   opacity: 0;
   transform: translateY(-4px) scale(0.98);
@@ -2289,6 +2291,7 @@ body.touch-enabled .map-layers button { min-height: 44px; }
   clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%);
 }
 
+.things-swatch { width: 11px; height: 11px; border-radius: 50%; background: conic-gradient(#4cd18a 0 25%, #ff9d3a 0 50%, #ffcb05 0 75%, #5cb8ff 0); }
 .landmark-swatch {
   width: 9px;
   height: 9px;
@@ -3282,6 +3285,7 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 .gp-thing.done .gp-bits span:first-child { color: var(--text-2); }
 .gp-shop .pop-title { padding: 14px 10px 6px; }
 .gp-shop .pop-title:first-child { padding-top: 0; }
+.gp-all { margin: 16px 10px; }
 .gp-note { padding: 14px 10px 0; color: var(--text-2); line-height: 1.45; }
 
 /* something done: a stamp under the toolbar, there and gone, with what it paid */
