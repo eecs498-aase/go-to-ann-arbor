@@ -5602,7 +5602,7 @@ async function initApp() {
     murals: muralQuest, blockM: blockMQuest, postcard, playBells, beSquirrel, acorns, ufo, raceHere, nightRun, goToTrack, leaveTrack, racetrack,
     foodDelivery, phone: togglePhone, fireCall, fightNight, toTheRing, nightCreatures, patrol: nightPatrol, creatures: nightAnimals, shrineAt,
     paintball, build, toggleBuild, basketball, toCourt: toBasketballCourt, baseball, fieldGoal, cricket, golf, toGolf: toGolfCourse, fishing, toFishing: toFishingSpot,
-    darts, campus: campusUI, skillStops, gameDay, banks: bankBranches,
+    witch, darts, campus: campusUI, skillStops, gameDay, banks: bankBranches,
     boobers: () => trafficSystem.cars.filter((v) => v.booberId && v.edge)
   });
   const facing = new THREE.Vector3();
@@ -6599,7 +6599,7 @@ async function initApp() {
     sideQuests.update(dt, now);
     oneThing.update(dt);
     oneWalk.update(dt);
-    panel.update(dt);
+    panel.update();
     mendCar(dt);
     if (controllerManager.isFlyingHelicopter() && trafficSystem.wantedStars >= 4) jetsAfterMe = true;
     // (a mission's own card only while its fight or race is on: the one card follows it otherwise)

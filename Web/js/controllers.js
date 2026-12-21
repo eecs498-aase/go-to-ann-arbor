@@ -693,7 +693,9 @@ class ThirdPersonControllerManager {
       power: ['KeyZ'],
       boost: ['ShiftLeft', 'ShiftRight']
     };
-    const actionsByCode = new Map(Object.entries(bindings).flatMap(([action, codes]) => codes.map((code) => [code, action])));
+    // (a key can be more than one action's: Z is the fire truck's water in it and a character's power on foot)
+    const actionsByCode = new Map();
+    for (const [action, codes] of Object.entries(bindings)) for (const code of codes) actionsByCode.set(code, [...(actionsByCode.get(code) || []), action]);
     this._pressedCodes = new Set();
     this._keyboardKeys = {};
     this._touchKeys = {};
@@ -712,17 +714,19 @@ class ThirdPersonControllerManager {
       }
       // and a shortcut (Cmd, Ctrl or Alt with a key) presses nothing
       if (isDown && (e.metaKey || e.ctrlKey || e.altKey)) return;
-      const action = actionsByCode.get(e.code);
+      const actions = actionsByCode.get(e.code);
       // nor while the full map is open over the city (main.js sets keysSuspended): the arrows and Space are the map's
       // then, and a key held from before mustn't drive on blind under it as it repeats
-      if (!action || (isDown && (isTypingInField(e) || this.keysSuspended))) return;
+      if (!actions || (isDown && (isTypingInField(e) || this.keysSuspended))) return;
       // A nearby interaction can claim E before it becomes the person's jump / a vehicle's ascent.
       if (isDown && e.code === 'KeyE' && this.interactOnE?.(e)) return;
       if (isDown) this._pressedCodes.add(e.code);
       else this._pressedCodes.delete(e.code);
       // Releasing one binding must not cancel another key held for the same action.
-      this._keyboardKeys[action] = bindings[action].some((code) => this._pressedCodes.has(code));
-      this._blendInput(action);
+      for (const action of actions) {
+        this._keyboardKeys[action] = bindings[action].some((code) => this._pressedCodes.has(code));
+        this._blendInput(action);
+      }
     };
 
     if (enabled) {

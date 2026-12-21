@@ -2668,7 +2668,7 @@ body.touch-enabled .pop-item { min-height: 44px; }
    half a second or more: nothing flashes. */
 .ufo-caption {
   --ufo-ink: #c9ffd6;
-  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 14vh); transform: translateX(-50%);
+  position: fixed; left: 50%; top: calc(var(--under-bar) + 74px); transform: translateX(-50%);
   max-width: min(90vw, 620px); padding: 12px 22px; border-radius: 12px;
   background: rgba(6, 14, 10, 0.78); border: 1px solid rgba(120, 255, 160, 0.25); color: var(--ufo-ink);
   font: 500 18px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.01em; text-align: center;
@@ -3292,6 +3292,8 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
 .gp-told { position: fixed; left: 50%; top: var(--under-bar); z-index: 46; display: flex; align-items: center; gap: 12px; max-width: min(92vw, 440px); padding: 11px 16px 11px 12px;
   color: var(--text); background: var(--grain), var(--glass-strong); pointer-events: none; opacity: 0; transform: translate(-50%, -14px); transition: opacity 0.25s, transform 0.35s var(--ease-out); }
 .gp-told.show { opacity: 1; transform: translate(-50%, 0); }
+/* (under what's being played, when that has the top of the screen: a ride, a race's clock) */
+body:has(.ride-panel.show, .street-race-hud:not([hidden]), #hud-lap:not([hidden]), .work-hud, .nightrun-hud.show) .gp-told { top: calc(var(--under-bar) + 112px); }
 .gp-told .gp-stamp { color: var(--kind); }
 .gp-told.first .gp-stamp { width: 34px; height: 34px; font-size: 18px; color: #10131a; }
 .gp-told.first.show .gp-stamp { animation: gp-stamped 0.45s var(--ease-out) 0.12s both; }
@@ -4124,7 +4126,7 @@ body[data-input="controller"] .golf-fast-hint { display: none; }
 /* The one card (game-panel.js) follows what's under way. The cards and lines these each had of their own are hidden: the
    Clue Hunt's progress, the walking tour's next stop, the Block M ticket, a mission's card (but for its fight or race),
    the Game Day card (but when asked for, from the list) */
-#hud-landmark-walk, #hud-tour-line, #block-m-quest { display: none !important; }
+#hud-landmark-walk, #hud-tour-line, #block-m-quest, .witch-quest { display: none !important; }
 body:not(.show-gameday) #game-day-hud { display: none !important; }
 body:not(.mission-playing) #hud-quest { display: none !important; }
 

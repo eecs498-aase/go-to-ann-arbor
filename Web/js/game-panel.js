@@ -36,7 +36,7 @@ export class GamePanel {
     this.current = null; // that row, as last drawn
     this.drawnAt = 0;
     this.toldQueue = [];
-    this.toldLeft = 0;
+    this.toldUntil = 0;
     this.selected = null; // what's picked in the bag
     this.html = {};
     this.listening = new AbortController();
@@ -253,12 +253,14 @@ export class GamePanel {
   // the row followed: the one picked, else the errand last taken, else the first
   followed(rows) {
     // (something just started is what's being done now, whatever the card was on)
-    const fresh = this.knownRows && rows.filter((r) => !this.knownRows.has(r.id)).at(-1);
+    const fresh = this.knownRows && rows.filter((r) => !r.quiet && !this.knownRows.has(r.id)).at(-1);
     this.knownRows = new Set(rows.map((r) => r.id));
     if (fresh) { this.trackedRow = fresh.id; this.wanted = null; }
-    const next = this.trackedRow?.startsWith('next:') || !rows.length ? this.nextRow() : null;
+    const picked = rows.find((r) => r.id === this.trackedRow), loud = rows.filter((r) => !r.quiet);
+    if (picked) return picked;
+    const next = this.trackedRow?.startsWith('next:') || !loud.length ? this.nextRow() : null;
     if (next) return next;
-    return rows.find((r) => r.id === this.trackedRow) || rows.find((r) => r.errand && r.errand === this.quests.book.tracked) || rows[0] || null;
+    return loud.find((r) => r.errand && r.errand === this.quests.book.tracked) || loud[0] || rows[0] || null;
   }
   // where the followed row wants the player: { x, z, label, dist } or null (side-quests.js draws its beam there)
   target() {
@@ -327,17 +329,17 @@ export class GamePanel {
     if (!r) return;
     if (r.first) { this.wanted = null; if (this.trackedRow === `next:${r.thing.id}`) this.trackedRow = null; }
     // (a counted one on its way is said small; one that pays its own way and is done already says nothing here)
-    if (r.first || r.cash || r.part < r.count) this.toldQueue.push({ r, quiet });
+    if (r.first || r.cash || r.part < r.count) this.toldQueue.push({ r, quiet, stamps: this.bucket.stamps });
     if (r.year) this.toldQueue.push({ year: r.year });
     if (this.open) this.draw();
   }
   // something else worth a line there: a card's luck, one thing making way for another
   note(title, line = '', secs = 3) { this.toldQueue.push({ title, line, secs }); }
-  stepTold(dt) {
-    if (this.toldLeft > 0) {
-      if ((this.toldLeft -= dt) <= 0) this.elTold?.classList.remove('show');
-      return;
-    }
+  stepTold() {
+    // (by the clock, not the game's own time, which runs slow when the frames do: it's there to be read)
+    const now = performance.now();
+    if (now < this.toldUntil) return;
+    if (this.toldUntil) { this.toldUntil = 0; this.elTold?.classList.remove('show'); }
     if (this.party) return;
     const next = this.toldQueue.shift();
     if (!next) return;
@@ -359,26 +361,26 @@ export class GamePanel {
       this.elTold.classList.remove('first');
       this.elTold.innerHTML = `<div><div class="sq-title">${esc(next.title)}</div>${next.line ? `<div class="sq-step">${esc(next.line)}</div>` : ''}</div>`;
       this.elTold.classList.add('show');
-      this.toldLeft = next.secs;
+      this.toldUntil = now + next.secs * 1000;
       return;
     }
-    const { r, quiet } = next, t = r.thing;
+    const { r, quiet, stamps } = next, t = r.thing;
     this.elTold.style.setProperty('--kind', KINDS[t.kind].color);
     this.elTold.classList.toggle('first', r.first);
-    const line = r.first ? `${this.bucket.stamps} of ${this.bucket.total} on the bucket list` : r.part < r.count ? `${r.part} of ${r.count}` : 'Again';
+    const line = r.first ? `${stamps} of ${this.bucket.total} on the bucket list` : r.part < r.count ? `${r.part} of ${r.count}` : 'Again';
     this.elTold.innerHTML = `<span class="gp-stamp">${r.first ? '✓' : r.part < r.count ? r.part : '↻'}</span><div><div class="sq-title">${esc(t.name)}</div>` +
       `<div class="sq-step">${esc([line, ...r.why].join(', '))}</div></div>${r.cash ? `<strong>+${usd(r.cash)}</strong>` : ''}`;
     // (from the start of its animation, also when one follows on another)
     this.elTold.classList.remove('show');
     void this.elTold.offsetWidth;
     this.elTold.classList.add('show');
-    this.toldLeft = r.first ? STAMP_SECS : NOTE_SECS;
+    this.toldUntil = now + (r.first ? STAMP_SECS : NOTE_SECS) * 1000;
     if (r.first && !quiet) this.chime();
   }
 
   // each frame
-  update(dt) {
-    this.stepTold(dt);
+  update() {
+    this.stepTold();
     const clock = performance.now();
     if (clock - this.drawnAt < 250) return;
     this.drawnAt = clock;

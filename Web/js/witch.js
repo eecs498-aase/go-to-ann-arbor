@@ -1109,6 +1109,15 @@ class Witch {
     return q.stage === 'bonus' ? placeAt(q.bonus.place) : placeAt(q.place);
   }
 
+  // the errand for the game's one card and list (things-to-do.js), which show it in place of its own line
+  get errand() {
+    const q = this.state.quest, place = this.questPlace();
+    if (!place) return null;
+    const at = place.view || place;
+    return { title: q.stage === 'bonus' ? TAROT_BY_ID.get(q.bonus.card).name : ORACLE_BY_ID.get(q.oracle).name, place: place.name, x: at.x, z: at.z };
+  }
+  dropErrand() { if (this.state.quest) this.state.quest.done = true; this.persist(); this.drawQuest(true); }
+
   drawQuest(force = false) {
     const q = this.state.quest, place = this.questPlace();
     if (!place) { this.questEl.hidden = true; this.lastQuestText = ''; return; }

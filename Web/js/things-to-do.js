@@ -150,6 +150,12 @@ export function createThingsToDo(g) {
       out.push({ id: 'tour', kicker: `Stop ${g.tour.next + 1} of ${g.tour.stops.length}`, title: 'The campus tour',
         step: `Walk to ${stop.title}`, where: { x: stop.x, z: stop.z, label: stop.title }, stop: () => g.tour.stop() });
     }
+    const oracle = g.witch.errand;
+    if (oracle) {
+      // (it waits: taken up from the list, it doesn't push what's being done off the card)
+      out.push({ id: 'oracle', quiet: true, kicker: 'The oracle sends you', title: oracle.title, step: `Go to ${oracle.place} and the reading comes true`,
+        where: { x: oracle.x, z: oracle.z, label: oracle.place }, stop: () => g.witch.dropErrand() });
+    }
     const pack = g.backpack;
     if (pack.stage === 'searching' || pack.stage === 'carrying') {
       const to = pack.destination, looking = pack.stage === 'searching';
