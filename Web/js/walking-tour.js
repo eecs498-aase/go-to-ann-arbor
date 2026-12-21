@@ -47,7 +47,6 @@ export class CampusTour {
       e.preventDefault();
       if (e.type !== 'keydown' || e.repeat) return;
       if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') this.continue();
-      else if (e.code === 'Escape') this.dismiss();
     };
   }
 
@@ -155,9 +154,9 @@ export class CampusTour {
     this.persist();
   }
 
-  openCard(step, title, text, buttonText = 'Continue', secondText = null) {
+  openCard(step, title, text, buttonText = 'Continue') {
     this.cardAt = performance.now();
-    this.ui.showCard(step, title, text, buttonText, secondText);
+    this.ui.showCard(step, title, text, buttonText);
     if (!this.frozen) {
       this.frozen = true;
       window.addEventListener('keydown', this.onKey, true);
