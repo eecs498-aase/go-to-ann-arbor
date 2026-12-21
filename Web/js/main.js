@@ -5935,11 +5935,11 @@ async function initApp() {
       job.push(o);
     });
 
-    // On an Xbox, or without shadows (a phone), and with no warm-up frame there, only what's within
-    // LATER_BEYOND of where the player starts is compiled behind the loading screen; the rest compiles while they play,
-    // a few at a time, well before they get there. ANGLE on the Xbox makes each shader slowly, and most are far off.
+    // Only what's within LATER_BEYOND of where the player starts is compiled behind the loading screen; the rest compiles
+    // while they play, a few at a time, well before they get there (warmAhead, nearest first, and compileLater once the
+    // city's on screen). Most shaders are of things far off, and each is made slowly, the most of all on the Xbox.
     const later = [];
-    if (!QUALITY.shadows || XBOX) {
+    {
       const { x, z } = groundStreamCenter();
       const near = (o) => {
         if (!o.geometry) return true;
@@ -5993,9 +5993,10 @@ async function initApp() {
     renderer.setMRT(null);
     renderer.setRenderTarget(null);
     for (const o of culled) o.frustumCulled = true;
-    if (later.length) compileLater(later);
+    for (const job of later) { laterJobs.push(job); for (const o of job) laterObjects.add(o); }
   }
   const LATER_BEYOND = 450, compileSphere = new THREE.Sphere();
+  const laterJobs = [], laterObjects = new Set(); // (what's left for later, out of the warm-up frame too)
   // The shaders left for later, one at a time between frames: each takes the scene pass's target and every object
   // drawn unculled only while it's taken (compileAsync reads them at once, then waits for the GPU's compile)
   // (`detached`: objects made only to compile, in no scene: the cars a player might take, controllers.js)
@@ -6019,7 +6020,8 @@ async function initApp() {
         const key = object.userData.warmKey ??= warmKey(object);
         if (seen.has(key)) continue;
         seen.add(key);
-        if (!detached && !unshadowed) warmSeen.add(key);
+        // (one made ahead of the player already needs no more)
+        if (!detached && !unshadowed) { if (warmSeen.has(key)) continue; warmSeen.add(key); }
       }
       await nextTask();
       if (!object.parent && !detached) continue;
@@ -7016,7 +7018,7 @@ async function initApp() {
       const pipelines = new Set();
       scene.traverseVisible((o) => {
         const pipeline = o.userData.sharesPipelineWith || o;
-        if (pipelines.has(pipeline)) return;
+        if (pipelines.has(pipeline) || laterObjects.has(o)) return;
         pipelines.add(pipeline);
         if (o.frustumCulled) {
           culled.push(o);
@@ -7133,7 +7135,8 @@ async function initApp() {
         // (three.js keeps one compile's state at a time: a third at once was seen to find it taken, night-run.js)
         // and then the night animals, their paintballs and splats (night-animals.js), before the first night
         Promise.allSettled([carsReady, animalsReady]).then(() => compileLater([nightRun.toPrepare()], { detached: true, what: 'the Night Run gates and ghost' }))
-          .then(() => compileLater([nightAnimals.toPrepare()], { detached: true, what: 'night animals' })).catch(() => {});
+          .then(() => compileLater([nightAnimals.toPrepare()], { detached: true, what: 'night animals' })).catch(() => {})
+          .then(() => { laterObjects.clear(); if (laterJobs.length) return compileLater(laterJobs.splice(0)); }).catch(() => {});
         audioSystem.ready = true;
         // Lamp: the Mac app lets the page play sound unasked, so the city is heard as it appears, not at the first key
         audioSystem.unlock();
