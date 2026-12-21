@@ -1069,9 +1069,12 @@ Ann Arbor Municipal Airport (airport.js, airport-data.js from Assets/Tools/build
   48 frames a second out by the river. The same cost. The 21:9, 4:3 and 9:16 shapes were laid out from the style
   rules: Lamp's shaped preview shows only the open window for a game, so they haven't been seen on screen.
 
-## Feature guide
+## The bucket list
 
-On the first visit, a bubble points to Clue Hunt, Landmark Walk, Postcard Challenge, and Parachute Darts in turn. Choose **Next** to continue, **Skip tour** to explore, or select an activity to play immediately. The game remembers dismissal on this device. **Feature guide** beside Parachute Darts reopens the tour.
+One list of everything to do (J), with the students' features on it, one wallet, a rank from Freshman to Legend, and one
+card at the left that follows what is on or says what is next. How it works and how to add to it:
+docs/features/bucket-list.md. It took the place of the Activities menu, the quest journal, the garage and character menus
+and the toolbar tour.
 
 ## Parachute Darts
 

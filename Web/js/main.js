@@ -5347,7 +5347,7 @@ async function initApp() {
     },
     map: mapSystem,
     notice: (t, secs) => showNotice(t, secs),
-    pay: earnAtWork,
+    pay: earnAtWork, refused: () => ((trafficSystem.wantedStars ?? 0) >= 2 ? 'Not with the police outside. Lose them and come back' : ''),
     onChange: () => {
       foodDeliveryHighlight.update(foodDelivery.targetStatus());
       getInWords = getInNow();

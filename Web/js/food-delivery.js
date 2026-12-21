@@ -82,8 +82,8 @@ export class DeliveryAddressIndex {
 }
 
 export class FoodDelivery {
-  constructor({ restaurants, loadAddresses, position, canInteract, map, deliveryArea = () => null, confirmTeleport = () => true, notice = () => {}, onChange = () => {}, random = Math.random, pay = () => {} }) {
-    Object.assign(this, { restaurants, loadAddresses, position, canInteract, map, deliveryArea, notice, onChange, random, pay });
+  constructor({ restaurants, loadAddresses, position, canInteract, map, deliveryArea = () => null, confirmTeleport = () => true, notice = () => {}, onChange = () => {}, random = Math.random, pay = () => {}, refused = () => '' }) {
+    Object.assign(this, { restaurants, loadAddresses, position, canInteract, map, deliveryArea, notice, onChange, random, pay, refused });
     this._confirmTeleport = confirmTeleport;
     this.state = 'idle'; this.round = 0; this.delivered = 0; this.failed = 0; this.declined = 0; this.total = 0;
     this.rating = DELIVERY_RULES.startingRating; this.roundRemaining = 0; this.quota = 2; this.failureReason = '';
@@ -225,6 +225,9 @@ export class FoodDelivery {
   interact() {
     const action = this._interaction();
     if (!action) return false;
+    // (`refused`: why the restaurant won't hand it over just now, or '')
+    const no = action.pickup && this.refused();
+    if (no) { this.notice(no, 3); return true; }
     if (action.pickup) {
       for (const order of action.orders) { order.stage = 'to-drop-off'; order.remaining = DELIVERY_RULES.seconds; }
       this.notice(`Picked up ${action.orders.length} ${action.orders.length === 1 ? 'order' : 'orders'}. Delivery timers start at 2:00.`, 3);

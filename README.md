@@ -8,18 +8,18 @@
 
 <p align="center"><a href="https://eecs498-aase.github.io/go-to-ann-arbor/"><img src=".github/play-in-browser.svg" width="220" height="48" alt="Play in your browser"></a>&nbsp;&nbsp;<a href="https://lamp.dev/?repo=https://github.com/mrubens/go-to-ann-arbor&amp;from=readme"><img src=".github/open-in-lamp.svg" width="164" height="48" alt="Open in Lamp"></a></p>
 
-## What the class added
+## What there is to do
 
-Students in EECS 498 AASE each added a feature to the game in Hackathon 3. This version combines them, and where several students built the same idea it keeps one.
+Students in EECS 498 AASE each added a feature to the game in Hackathon 3. This version puts them together as one game.
 
-- Activities, in the toolbar, starts most of them: the walking tour, Clue Hunt, Item Hunt, Mural Detective and the Postcard Challenge; the Kerrytown Night Run, a street race through traffic and the Circuit de Monaco; A2 Rides, driving riders across town; and Fight Night at the Big House, night creatures, a tarot reading, Echo the Carillon, Michigan Game Day, Build Mode, Campus Skills and Parachute Darts.
-- Quests (J) is the journal for the missions and the side quests, which maize beacons mark around town. The Active panel under the place's name lists what you have going.
-- Inventory (I) holds what you carry, and the phone (P) runs A2 Eats deliveries.
-- Character (U) picks who you play (some have powers), your clothes, and a pet that follows you. The Garage sells cars, and everything you earn goes into one wallet.
-- More, on the mode bar, has a scooter, the fire truck, the Diag squirrel and a bald eagle.
-- Around town you can talk to people, fight (O), carry a paintball marker (Tab), rob a bank, ride the Boober, get abducted by the UFO, shoot hoops, play baseball, field goals and cricket, and have your cards read by the three witches (F at their tables). Police jets chase a wanted helicopter, and crashes dent cars, break walls and set off explosions.
+- To do (J) is the Ann Arbor bucket list: 47 things, one or more for each student's feature, with their name on it. Go takes you straight to one and Route shows you the way. Each pays, and the more you have done, the more everything pays, from Freshman to Legend.
+- The card at the top left follows one thing at a time and says what to do next when nothing is on. Starting something ends what you were on before.
+- The map (M) has a pin for everything on the list that has a place. A pin opens the list on what is there.
+- You (U) has your clothes, your pet, who you play and your garage. The garage sells cars and parts, and a gas station mends a dented one.
+- The features work on each other. A witch's card makes one kind of thing pay double for a while. Riders get out when the police are after you. Snow and late nights pay more. The fire truck gets called to burning cars, and its water puts out any it reaches. Your dog finds things to do, your cat makes the cards last, and your ferret finds money.
+- Start over, in the menu with three dots, goes back to Main Street or starts a new game.
 
-The design notes for each feature are in [docs/features](docs/features).
+Who made what, and how the list works, is in [docs/features/bucket-list.md](docs/features/bucket-list.md). The design notes for each feature are beside it.
 
 ## Open it in Lamp
 
