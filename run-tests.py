@@ -347,6 +347,8 @@ PLAY_SCRIPT = """(async () => {
   const press = (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true }));
   const panel = () => document.querySelector('.witch-panel:not([hidden])');
   const out = {};
+  // (a first visit's card, and the game held still behind it: welcome.js)
+  document.querySelector('[data-welcome="free"]').click(); await wait(300);
   document.getElementById('tp-witch-diag').click(); await wait(1500);
   press('KeyF'); await wait(400);
   out.chooser = !!panel()?.querySelector('[data-spread]');
@@ -365,7 +367,8 @@ PLAY_SCRIPT = """(async () => {
   }
   press('KeyF'); await wait(1500);
   document.getElementById('tp-airport')?.click(); await wait(2000);
-  press('KeyK'); await wait(400);
+  press('KeyI'); await wait(400);
+  document.querySelector('#game-panel [data-act="cards"]')?.click(); await wait(400);
   out.pocket = panel()?.querySelector('h2')?.textContent === 'Your pocket deck';
   press('Escape');
   return JSON.stringify(out);
@@ -428,11 +431,11 @@ def boot_test(dt, seconds=150):
             if drawn and time.time() - t0 > drawn + 5:
                 break
         # then play it as a player would: Teleport to the witch, F (choose), F (shuffle), a reading; Teleport to the
-        # Michigan car, F, and its song on the radio; K far from any witch, your pocket deck
+        # Michigan car, F, and its song on the radio; far from any witch, the pocket deck in your bag
         played = {}
         if drawn is not None:
             played = json.loads(dt.evaluate(PLAY_SCRIPT) or "{}")
-        on_page = dt.evaluate("JSON.stringify(['btn-pocket', 'btn-vibe', 'tp-witch-diag', 'tp-witch-kerrytown', 'tp-witch-georgetown', 'tp-michigancar']"
+        on_page = dt.evaluate("JSON.stringify(['btn-todo', 'btn-you', 'btn-vibe', 'tp-witch-diag', 'tp-witch-kerrytown', 'tp-witch-georgetown', 'tp-michigancar']"
                               ".filter((id) => !document.getElementById(id)))") or "[]"
         missing = json.loads(on_page)
         parked = any("[michigan car] parked" in l for l in logs)
@@ -440,13 +443,13 @@ def boot_test(dt, seconds=150):
             print(f"  {GREEN + '✓' if good else RED + '✗'}{END} {text}")
         line(built is not None, f"the city was built{f' in {built:.0f} s' if built else ''}")
         line(drawn is not None, "the game is drawing frames" if drawn else "no frames drawn")
-        line(not missing, "the witches' Teleports, the music button and the cards button are on the page" if not missing else f"missing: {', '.join(missing)}")
+        line(not missing, "the witches' Teleports, the music button, To do and You are on the page" if not missing else f"missing: {', '.join(missing)}")
         line(parked, "the Michigan car parked by the Big House")
         if drawn is not None:
             line(played.get("chooser"), "Teleport → The Witch of the Diag, F: she asks what kind of reading")
             line(played.get("cards") == 3 and played.get("title") == "The Witch of the Diag", f"F again: she lays {played.get('cards')} cards ({played.get('title')})")
             line(played.get("radio") == "Hail to the Victors", f"Teleport → The Michigan Car, F: the radio plays {played.get('radio')!r}")
-            line(played.get("pocket"), "K, far from the witches: your pocket deck asks what kind of reading")
+            line(played.get("pocket"), "I, far from the witches: the pocket deck in your bag asks what kind of reading")
         line(not errors, "no errors thrown" if not errors else f"{len(errors)} error(s):")
         for e in errors[:8]:
             print(f"      {RED}{e}{END}")
