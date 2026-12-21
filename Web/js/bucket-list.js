@@ -18,11 +18,11 @@
 //   night  it only happens at night
 
 export const KINDS = {
-  explore: { name: 'Explore', color: '#4cd18a' },
-  race: { name: 'Races', color: '#ff9d3a' },
-  work: { name: 'Work', color: '#ffcb05' },
-  play: { name: 'Games', color: '#5cb8ff' },
-  trouble: { name: 'Trouble', color: '#ff6b6b' }
+  explore: { name: 'Explore', pays: 'exploring pays', color: '#4cd18a' },
+  race: { name: 'Races', pays: 'races pay', color: '#ff9d3a' },
+  work: { name: 'Work', pays: 'work pays', color: '#ffcb05' },
+  play: { name: 'Games', pays: 'games pay', color: '#5cb8ff' },
+  trouble: { name: 'Trouble', pays: 'trouble pays', color: '#ff6b6b' }
 };
 
 export const THINGS = [
@@ -105,8 +105,7 @@ export function fortuneOf(card, now, minutes = FORTUNE_MINUTES) {
   return { card: card.name, kind, times: card.major ? 1.5 : 2, until: now + minutes * 60e3 };
 }
 export function fortuneWords(f) {
-  if (!f) return '';
-  return f.kind === 'all' ? `${f.card}: everything pays ${f.times}×` : `${f.card}: ${KINDS[f.kind].name.toLowerCase()} pays ${f.times}×`.replace('races pays', 'races pay').replace('games pays', 'games pay').replace('explore pays', 'exploring pays');
+  return f ? `${f.card}: ${f.kind === 'all' ? 'everything pays' : KINDS[f.kind].pays} ${f.times}×` : '';
 }
 
 const whole = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
