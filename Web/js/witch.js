@@ -685,7 +685,7 @@ class Witch {
     return this.reading?.table === t ? 'Look at your reading' : 'Have your cards read';
   }
 
-  // K, or the top bar's cards button: a reading anywhere in town, from your pocket deck (by a witch's table, hers)
+  // The pocket deck in the Bag: a reading anywhere in town (by a witch's table, hers)
   pullCards() {
     if (this.dealing) return false;
     if (this.choosing) { this.confirmChoice(); return true; }

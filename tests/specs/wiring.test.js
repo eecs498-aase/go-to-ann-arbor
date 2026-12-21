@@ -18,7 +18,7 @@ suite('Wiring into the game', () => {
     assert(f > 0 && car > 0 && f < car, 'witch.pressF() comes first in getInOrOut');
   });
   test('the police’s stars reach the witch and the music (traffic.js)', async () => {
-    assert((await text('js/traffic.js')).includes('wantedStars: () => wanted.stars'));
+    assert((await text('js/traffic.js')).includes('get wantedStars() { return wanted.stars; }'));
   });
   test('Teleport lists The Michigan Car and all three witches', async () => {
     const html = await text('index.html');
