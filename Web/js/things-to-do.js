@@ -192,6 +192,8 @@ export function createThingsToDo(g) {
         where: gate ? { x: gate.x, z: gate.z, label: 'The next ring' } : null, stop: () => race.stop('Race over') });
     }
     if (g.nightRun.active) out.push({ id: 'nightrun', kicker: 'Race', title: 'Kerrytown Night Run', step: 'Through the gates to the finish', where: null, stop: () => g.nightRun.quit('Night Run over') });
+    // (a game with nothing to say of itself here still says it's what's on, and how to leave it)
+    for (const s of sessions) if (s.game && s.active() && !out.some((r) => r.id === s.id)) out.push({ id: s.id, kicker: 'Playing', title: s.game, step: '', where: null, stop: s.stop });
     return out;
   }
 
@@ -203,21 +205,21 @@ export function createThingsToDo(g) {
     { id: 'firecall', name: 'The fire call', active: () => g.fireCall.active, stop: () => g.fireCall.stop() },
     { id: 'race', name: 'The street race', active: () => !!g.streetRace?.active, stop: () => g.streetRace.stop() },
     { id: 'nightrun', name: 'The Night Run', active: () => g.nightRun.active, stop: () => g.nightRun.quit() },
-    { id: 'monaco', name: 'Monaco', active: () => g.racetrack.active, stop: () => g.leaveTrack('car') },
+    { id: 'monaco', name: 'Monaco', game: 'Circuit de Monaco', active: () => g.racetrack.active, stop: () => g.leaveTrack('car') },
     { id: 'mission', name: 'What you were on', active: () => !!(g.missions?.racing || g.missions?.fighting), stop: () => g.missions.stop() },
     { id: 'hunt', name: 'The Item Hunt', active: () => !!g.hunt?.active, stop: () => g.hunt.stop() },
-    { id: 'fight', name: 'The bout', active: () => g.fightNight.active, stop: () => g.fightNight.quit() },
+    { id: 'fight', name: 'The bout', game: 'Fight Night', active: () => g.fightNight.active, stop: () => g.fightNight.quit() },
     { id: 'creatures', name: 'The night patrol', active: () => g.patrol.on, stop: () => g.nightCreatures(false) },
-    { id: 'shrine', name: 'The shrine trial', active: () => g.shrineTrial.active, stop: () => g.shrineTrial.reset() },
-    { id: 'build', name: 'Build Mode', active: () => g.build.active, stop: () => g.build.quit() },
-    { id: 'darts', name: 'Parachute Darts', active: () => g.darts.playing, stop: () => g.darts.close() },
-    { id: 'hoops', name: 'Your shootaround', active: () => g.basketball.active, stop: () => g.basketball.quit() },
-    { id: 'homer', name: 'The ball game', active: () => g.baseball.active, stop: () => g.baseball.quit() },
-    { id: 'fieldgoal', name: 'Kicking', active: () => g.fieldGoal.active, stop: () => g.fieldGoal.quit() },
-    { id: 'cricket', name: 'The cricket', active: () => g.cricket.active, stop: () => g.cricket.quit() },
-    { id: 'golf', name: 'Your round of golf', active: () => g.golf.active, stop: () => g.golf.quit() },
-    { id: 'fishing', name: 'Fishing', active: () => g.fishing.active, stop: () => g.fishing.quit() },
-    { id: 'squirrel', name: 'Being a squirrel', active: () => g.acorns.active, stop: () => g.acorns.quit() }
+    { id: 'shrine', name: 'The shrine trial', game: 'The Diag Shrine', active: () => g.shrineTrial.active, stop: () => g.shrineTrial.reset() },
+    { id: 'build', name: 'Build Mode', game: 'Build Mode', active: () => g.build.active, stop: () => g.build.quit() },
+    { id: 'darts', name: 'Parachute Darts', game: 'Parachute Darts', active: () => g.darts.playing, stop: () => g.darts.close() },
+    { id: 'hoops', name: 'Your shootaround', game: 'Basketball', active: () => g.basketball.active, stop: () => g.basketball.quit() },
+    { id: 'homer', name: 'The ball game', game: 'Baseball', active: () => g.baseball.active, stop: () => g.baseball.quit() },
+    { id: 'fieldgoal', name: 'Kicking', game: 'Field goals', active: () => g.fieldGoal.active, stop: () => g.fieldGoal.quit() },
+    { id: 'cricket', name: 'The cricket', game: 'Cricket', active: () => g.cricket.active, stop: () => g.cricket.quit() },
+    { id: 'golf', name: 'Your round of golf', game: 'Golf', active: () => g.golf.active, stop: () => g.golf.quit() },
+    { id: 'fishing', name: 'Fishing', game: 'Fishing', active: () => g.fishing.active, stop: () => g.fishing.quit() },
+    { id: 'squirrel', name: 'Being a squirrel', game: 'A Diag squirrel', active: () => g.acorns.active, stop: () => g.acorns.quit() }
   ];
   // the two that walk you somewhere on the map's one route
   const walks = [

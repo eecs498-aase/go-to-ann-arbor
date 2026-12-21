@@ -3080,7 +3080,8 @@ body.touch-enabled .nightrun-banner b { font-size: 34px; }
   display: none; color: #fff; font: 700 21px/1.2 system-ui, sans-serif; text-align: center; white-space: nowrap;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.75), 0 0 18px rgba(0, 0, 0, 0.5);
 }
-.animals-line.show { display: block; }
+/* (the card says all of it: game-panel.js) */
+.animals-line.show { display: none; }
 body.touch-enabled .animals-line { font-size: 15px; }
 .animals-aim {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; pointer-events: none; display: none;
@@ -3293,7 +3294,7 @@ body.hud-minimized .hud-bottom-left:has(#wanted-stars.show) > :not(#wanted-stars
   color: var(--text); background: var(--grain), var(--glass-strong); pointer-events: none; opacity: 0; transform: translate(-50%, -14px); transition: opacity 0.25s, transform 0.35s var(--ease-out); }
 .gp-told.show { opacity: 1; transform: translate(-50%, 0); }
 /* (under what's being played, when that has the top of the screen: a ride, a race's clock) */
-body:has(.ride-panel.show, .street-race-hud:not([hidden]), #hud-lap:not([hidden]), .work-hud, .nightrun-hud.show) .gp-told { top: calc(var(--under-bar) + 112px); }
+body:has(.ride-panel.show, .street-race-hud:not([hidden]), #hud-lap:not([hidden]), .work-hud, .nightrun-hud.show, .fn-hud.show, .baseball-line.show) .gp-told { top: calc(var(--under-bar) + 112px); }
 .gp-told .gp-stamp { color: var(--kind); }
 .gp-told.first .gp-stamp { width: 34px; height: 34px; font-size: 18px; color: #10131a; }
 .gp-told.first.show .gp-stamp { animation: gp-stamped 0.45s var(--ease-out) 0.12s both; }
