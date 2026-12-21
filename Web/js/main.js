@@ -5966,6 +5966,8 @@ async function initApp() {
         const key = object.userData.warmKey ??= warmKey(object);
         if (compiledKeys.has(key)) return;
         compiledKeys.add(key);
+        // (its shadow's shader comes with the warm-up frame, so there's nothing left of it to make ahead of the player)
+        if (QUALITY.shadows && !XBOX) warmSeen.add(key);
       }
       // Each compile starts in a task of its own: compileAsync() keeps one precompilation state on the renderer,
       // which must not be mid-step for two of them in the same microtask checkpoint
@@ -6061,8 +6063,20 @@ async function initApp() {
   const compileWhole = (object, target, camera = cameraSystem.camera) => {
     const empty = [];
     object.traverse((o) => { if (o.count === 0 && (o.isInstancedMesh || o.multiRange?.instanced)) { empty.push(o); o.count = 1; } });
-    try { return renderer.compileAsync(object, camera, target); } finally { for (const o of empty) o.count = 0; }
+    // (compileAsync looks through the whole scene for its lights at each object: told them instead, it's the same few)
+    if (target === scene) { const lights = sceneLights(); target.traverseVisible = (fn) => lights.forEach(fn); }
+    try { return renderer.compileAsync(object, camera, target); } finally { for (const o of empty) o.count = 0; if (target === scene) delete target.traverseVisible; }
   };
+  // the scene's lights shown now, looked for again once a second
+  let lightsSeen = [], lightsAt = -Infinity;
+  function sceneLights() {
+    if (performance.now() - lightsAt > 1000) {
+      lightsSeen = [];
+      scene.traverseVisible((o) => { if (o.isLight) lightsSeen.push(o); });
+      lightsAt = performance.now();
+    }
+    return lightsSeen;
+  }
   // and its shader in the sun's shadow map (each material's own there, its shape and any movement of its vertices;
   // the warm-up frame makes those of what's in the scene at the start), as shadow-cadence.js last drew it
   const compileShadow = (object) => {

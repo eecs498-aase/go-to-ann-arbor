@@ -16,26 +16,23 @@ import { TIER } from './device-tier.js';
 // footbridges with railings, all with open water under them to paddle through.
 
 // Every triangle split at its longest edge until `tooBig(a, b, c)` says it's small enough; positions only
+// (`tooBig` takes the corners as numbers, x and z each: a list a corner, made and dropped at every cut, was half the
+// river's time)
 function subdivide(geometry, tooBig) {
   const src = (geometry.index ? geometry.toNonIndexed() : geometry).attributes.position.array;
   const out = [];
-  const split = (a, b, c, depth) => {
-    if (depth > 22 || !tooBig(a, b, c)) { out.push(...a, ...b, ...c); return; }
-    const d2 = (p, q) => (p[0] - q[0]) ** 2 + (p[2] - q[2]) ** 2;
-    const ab = d2(a, b), bc = d2(b, c), ca = d2(c, a), m = Math.max(ab, bc, ca);
-    const mid = (p, q) => [(p[0] + q[0]) / 2, 0, (p[2] + q[2]) / 2];
-    if (m === ab) { const k = mid(a, b); split(a, k, c, depth + 1); split(k, b, c, depth + 1); }
-    else if (m === bc) { const k = mid(b, c); split(a, b, k, depth + 1); split(a, k, c, depth + 1); }
-    else { const k = mid(c, a); split(a, b, k, depth + 1); split(k, b, c, depth + 1); }
+  const split = (ax, az, bx, bz, cx, cz, depth) => {
+    if (depth > 22 || !tooBig(ax, az, bx, bz, cx, cz)) { out.push(ax, 0, az, bx, 0, bz, cx, 0, cz); return; }
+    const ab = (ax - bx) ** 2 + (az - bz) ** 2, bc = (bx - cx) ** 2 + (bz - cz) ** 2, ca = (cx - ax) ** 2 + (cz - az) ** 2, m = Math.max(ab, bc, ca);
+    if (m === ab) { const kx = (ax + bx) / 2, kz = (az + bz) / 2; split(ax, az, kx, kz, cx, cz, depth + 1); split(kx, kz, bx, bz, cx, cz, depth + 1); }
+    else if (m === bc) { const kx = (bx + cx) / 2, kz = (bz + cz) / 2; split(ax, az, bx, bz, kx, kz, depth + 1); split(ax, az, kx, kz, cx, cz, depth + 1); }
+    else { const kx = (cx + ax) / 2, kz = (cz + az) / 2; split(ax, az, bx, bz, kx, kz, depth + 1); split(kx, kz, bx, bz, cx, cz, depth + 1); }
   };
-  for (let i = 0; i < src.length; i += 9) {
-    split([src[i], 0, src[i + 2]], [src[i + 3], 0, src[i + 5]], [src[i + 6], 0, src[i + 8]], 0);
-  }
+  for (let i = 0; i < src.length; i += 9) split(src[i], src[i + 2], src[i + 3], src[i + 5], src[i + 6], src[i + 8], 0);
   return out;
 }
 
-const longest = (a, b, c) => Math.max((a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2, (b[0] - c[0]) ** 2 + (b[2] - c[2]) ** 2,
-  (c[0] - a[0]) ** 2 + (c[2] - a[2]) ** 2);
+const longest = (ax, az, bx, bz, cx, cz) => Math.max((ax - bx) ** 2 + (az - bz) ** 2, (bx - cx) ** 2 + (bz - cz) ** 2, (cx - ax) ** 2 + (cz - az) ** 2);
 
 function meshOf(pos, material, name, colors = null, wet = null, smooth = false) {
   let g = new THREE.BufferGeometry();
@@ -94,32 +91,30 @@ function buildRiver(group, geos, waterMat) {
   const lawn = new THREE.Color(0x4b6630), grass = new THREE.Color(0x3d5426);
   const mud = new THREE.Color(0x5a4c35);
   const silt = new THREE.Color(0x3a2e20), c = new THREE.Color();
-  const sloped = (p) => { const d = riverDepth(p[0], p[2]); return d > 0.001 && d < 0.999; };
+  const sloped = (x, z) => { const d = riverDepth(x, z); return d > 0.001 && d < 0.999; };
   // around the Argo Cascades (cascades.js), where the channel's levels step down beside land the map calls water
-  const byCascades = (a, b, k) => Math.max(a[0], b[0], k[0]) > 140 && Math.min(a[0], b[0], k[0]) < 660
-    && Math.max(a[2], b[2], k[2]) > -1300 && Math.min(a[2], b[2], k[2]) < -1030;
+  const byCascades = (ax, az, bx, bz, cx, cz) => Math.max(ax, bx, cx) > 140 && Math.min(ax, bx, cx) < 660
+    && Math.max(az, bz, cz) > -1300 && Math.min(az, bz, cz) < -1030;
   const dry = (x, z) => { const lv = waterLevel(x, z); return lv === null || riverbedHeight(x, z) > lv + 0.1; };
+  const high = (x, z) => { const g = riverbedHeight(x, z), l = waterLevel(x, z); return l === null || g > l + 0.6; };
   const waterPos = [], waterProfile = [];
   const profiles = waterBodies();
   for (const [index, geo] of geos.entries()) {
     const body = profiles[index];
     const profile = waterGraphicsMode === 'all' || (waterGraphicsMode === 'golf' && body?.golf) ? body : null;
-    const bank = subdivide(geo, (a, b, k) => {
-      const l = longest(a, b, k);
+    const bank = subdivide(geo, (ax, az, bx, bz, cx, cz) => {
+      const l = longest(ax, az, bx, bz, cx, cz);
       if (l > 1600) return true;
-      if (l > 9 && byCascades(a, b, k)) return true; // following the ground there, every 3 m
+      if (l > 9 && byCascades(ax, az, bx, bz, cx, cz)) return true; // following the ground there, every 3 m
       if (l <= 144) return false;
-      const m = [(a[0] + b[0] + k[0]) / 3, 0, (a[2] + b[2] + k[2]) / 3];
-      return sloped(a) || sloped(b) || sloped(k) || sloped(m);
+      return sloped(ax, az) || sloped(bx, bz) || sloped(cx, cz) || sloped((ax + bx + cx) / 3, (az + bz + cz) / 3);
     });
     for (let i = 0; i < bank.length; i += 3) {
       const x = bank[i], z = bank[i + 2], y = riverbedHeight(x, z), lv = waterLevel(x, z) ?? y;
       // none on the land beside the cascades, which the ground there draws itself
       if (i % 9 === 0) {
-        const a = [x, 0, z], b = [bank[i + 3], 0, bank[i + 5]], k = [bank[i + 6], 0, bank[i + 8]], high = (p) => {
-          const g = riverbedHeight(p[0], p[2]), l = waterLevel(p[0], p[2]); return l === null || g > l + 0.6;
-        };
-        if (byCascades(a, b, k) && high(a) && high(b) && high(k)) { i += 6; continue; }
+        const bx = bank[i + 3], bz = bank[i + 5], kx = bank[i + 6], kz = bank[i + 8];
+        if (byCascades(x, z, bx, bz, kx, kz) && high(x, z) && high(bx, bz) && high(kx, kz)) { i += 6; continue; }
       }
       bankPos.push(x, y, z);
       const above = y - lv;
@@ -133,22 +128,23 @@ function buildRiver(group, geos, waterMat) {
     }
     // The water: flat at the river's level, cut every 20 m so it follows the level down the river
     // and every 60 cm over the Argo Cascades' drops, so each step shows (cascades.js)
-    const water = subdivide(geo, (a, b, k) => {
-      const l = longest(a, b, k);
+    const water = subdivide(geo, (ax, az, bx, bz, cx, cz) => {
+      const l = longest(ax, az, bx, bz, cx, cz);
       if (l > 400) return true;
       if (l <= 0.36) return false;
-      if (profile && l > 9 && (sloped(a) || sloped(b) || sloped(k))) return true;
+      if (profile && l > 9 && (sloped(ax, az) || sloped(bx, bz) || sloped(cx, cz))) return true;
       const reach = Math.sqrt(l);
       // and every 3 m down the rest of the channel, so its pools lie at their own levels
       // (any piece reaching over it, not only those with a corner in it, so none lies across a step)
-      if (l > 9 && byCascades(a, b, k)) return true;
-      return [a, b, k, [(a[0] + b[0] + k[0]) / 3, 0, (a[2] + b[2] + k[2]) / 3]].some((p) => nearDrop(p[0], p[2], reach));
+      if (l > 9 && byCascades(ax, az, bx, bz, cx, cz)) return true;
+      return nearDrop(ax, az, reach) || nearDrop(bx, bz, reach) || nearDrop(cx, cz, reach) || nearDrop((ax + bx + cx) / 3, (az + bz + cz) / 3, reach);
     });
     for (let i = 0; i < water.length; i += 9) {
-      const a = [water[i], 0, water[i + 2]], b = [water[i + 3], 0, water[i + 5]], k = [water[i + 6], 0, water[i + 8]];
+      const ax = water[i], az = water[i + 2], bx = water[i + 3], bz = water[i + 5], kx = water[i + 6], kz = water[i + 8];
       // none over the land beside the cascades, where the water would show through the ground
-      if (byCascades(a, b, k) && dry(a[0], a[2]) && dry(b[0], b[2]) && dry(k[0], k[2])) continue;
-      for (const [x, , z] of [a, b, k]) {
+      if (byCascades(ax, az, bx, bz, kx, kz) && dry(ax, az) && dry(bx, bz) && dry(kx, kz)) continue;
+      for (let j = i; j < i + 9; j += 3) {
+        const x = water[j], z = water[j + 2];
         const bed = riverbedHeight(x, z);
         const level = waterLevel(x, z) ?? bed + 0.05;
         waterPos.push(x, level, z);

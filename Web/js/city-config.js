@@ -349,13 +349,26 @@ function pointInPoly(poly, x, z) {
   }
   return inside;
 }
+// A block's corners as plain numbers, x then z, made the first time they're asked for: the city asks which block a point
+// is on a few million times as it's built, and reading them one object a corner was most of that
+const cornersOf = (b) => b.corners ??= Float64Array.from(b.poly.flatMap((p) => [p.x, p.z]));
+function pointInBlock(b, x, z) {
+  const c = cornersOf(b), n = c.length;
+  let inside = false, jx = c[n - 2], jz = c[n - 1];
+  for (let i = 0; i < n; i += 2) {
+    const ix = c[i], iz = c[i + 1];
+    if ((iz > z) !== (jz > z) && x < ((jx - ix) * (z - iz)) / (jz - iz) + ix) inside = !inside;
+    jx = ix; jz = iz;
+  }
+  return inside;
+}
 /** The block (curb island) under (x, z), or null on the roadway / in the water */
 function blockAt(x, z) {
   const list = BLOCK_GRID.get(Math.floor(x / BLOCK_CELL) * 100000 + Math.floor(z / BLOCK_CELL));
   if (!list) return null;
   for (const b of list) {
     if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
-    if (b.rect || pointInPoly(b.poly, x, z)) return b;
+    if (b.rect || pointInBlock(b, x, z)) return b;
   }
   return null;
 }
@@ -737,6 +750,7 @@ export {
   avenueX,
   districtAt,
   blockAt,
+  cornersOf,
   nearestRoads,
   getBlockBounds,
   getLocationLabel,
