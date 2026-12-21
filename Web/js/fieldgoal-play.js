@@ -143,6 +143,7 @@ export class FieldGoalPlay {
   get active() { return !!this.on; }
 
   // on foot at the start spot outside the wall, or at the hold spot inside it
+  get from() { return START; }
   spotNear(x, z) {
     const hz = holdZ(this.on ? this.on.yards : FIRST);
     return Math.hypot(START.x - x, START.z - z) < 4 || Math.hypot(toX(0, hz) - x, toZ(0, hz) - z) < 4;

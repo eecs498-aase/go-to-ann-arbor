@@ -20,7 +20,7 @@ const SPEED = 90; // m/s at the muzzle
 const GRAVITY = 9.8 * 0.25; // a minimal drop
 const RANGE = 120, LIFE = 2; // m, s: gone past either
 const COOLDOWN = 0.16; // s between shots: about six a second
-const HOPPER = 20; // balls a load, the spares unlimited
+const LOAD = 20; // balls a load, the spares unlimited (twice as many with the big hopper from the garage: store.js)
 const RELOAD = 1.5; // s
 const SPREAD_AIM = 0.4 * Math.PI / 180, SPREAD_HIP = 1.5 * Math.PI / 180;
 const MAX_BALLS = 30;
@@ -100,6 +100,7 @@ function buildMarker() {
 }
 
 function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMapOpen = () => false, log = () => {}, onHintsChange = () => {} }) {
+  const hopperSize = () => LOAD * (cm.upgrades?.hopper || 1);
   // (made again with a change of the code: the last one's let go of)
   for (const old of scene.children.filter((c) => c.name?.startsWith('Paintball'))) { scene.remove(old); old.traverse?.((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); }
   const enabled = !TOUCH_DEVICE;
@@ -184,7 +185,7 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
     drawn: false, // in hand (else slung on the back)
     qHeld: false, aiming: false, blend: 0, // Q held; aiming now (Q held where it's allowed); the camera's ease into it
     yaw: 0, pitch: 0, // the aim
-    hopper: HOPPER, reloadUntil: 0, nextShot: 0, recoil: 0, bloom: 0,
+    hopper: hopperSize(), reloadUntil: 0, nextShot: 0, recoil: 0, bloom: 0,
     pending: null, // a hip shot waiting while the player turns to face it
     turnUntil: 0, turnTo: null,
     locked: false, // pointer lock while aiming (else pointer moves read without it)
@@ -232,7 +233,7 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   }
   function reload() {
-    if (!S.drawn || S.reloadUntil > S.clock || S.hopper >= HOPPER) return;
+    if (!S.drawn || S.reloadUntil > S.clock || S.hopper >= hopperSize()) return;
     S.reloadUntil = S.clock + RELOAD;
     sound('rattle');
     log('[paintball] reloading');
@@ -1120,7 +1121,7 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
 
   // After the camera: the shots, the balls, the paint, the crosshair
   function update(dt) {
-    if (S.reloadUntil && S.clock >= S.reloadUntil) { S.reloadUntil = 0; S.hopper = HOPPER; }
+    if (S.reloadUntil && S.clock >= S.reloadUntil) { S.reloadUntil = 0; S.hopper = hopperSize(); }
     if (S.pending && S.clock >= S.pending.at) {
       const face = S.turnTo == null || Math.abs(angleTo(person().heading, S.turnTo)) < 0.2 || S.clock - S.pending.at > 0.15;
       if (face) { S.pending = null; if (S.drawn && allowed()) shoot(); S.turnUntil = S.clock + 0.35; }
@@ -1142,13 +1143,13 @@ function createPaintball({ scene, cm, cameraSystem, traffic, audio, canvas, isMa
   function gauge() {
     if (!S.drawn || cm.activeMode !== 'person') return null;
     const reloading = S.reloadUntil > S.clock;
-    return { text: reloading ? 'Reloading' : `${S.hopper} / ∞`, fill: reloading ? (1 - (S.reloadUntil - S.clock) / RELOAD) : S.hopper / HOPPER };
+    return { text: reloading ? 'Reloading' : `${S.hopper} / ∞`, fill: reloading ? (1 - (S.reloadUntil - S.clock) / RELOAD) : S.hopper / hopperSize() };
   }
 
   // everything put back: the game reset (main.js resetGame)
   function reset() {
     draw(false);
-    S.hopper = HOPPER; S.reloadUntil = 0; S.pending = null; S.turnTo = null;
+    S.hopper = hopperSize(); S.reloadUntil = 0; S.pending = null; S.turnTo = null;
     for (const b of flying) b.live = false;
     for (const d of droplets) d.live = false;
     while (splats.length) removeSplat(splats[splats.length - 1]);

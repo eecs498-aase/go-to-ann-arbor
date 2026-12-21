@@ -43,7 +43,6 @@ const messages = {
 };
 
 export function createMuralQuest({ controller, map, previews }) {
-  const button = document.getElementById('btn-mural-quest');
   const notebook = document.getElementById('mural-quest');
   const progress = document.getElementById('mural-quest-progress');
   const clue = document.getElementById('mural-quest-clue');
@@ -140,9 +139,6 @@ export function createMuralQuest({ controller, map, previews }) {
   });
   // Keep keyboard activation inside the notebook from also steering the player.
   notebook.addEventListener('keydown', (event) => event.stopPropagation());
-  button.addEventListener('keydown', (event) => {
-    if (event.code === 'Space') event.stopPropagation();
-  });
 
   answers.addEventListener('click', (event) => {
     const choice = event.target.closest('button[data-answer]');

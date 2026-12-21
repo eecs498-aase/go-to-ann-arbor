@@ -40,8 +40,7 @@ export class ParachuteDarts {
     this.status = document.getElementById('darts-status');
     this.bestLabel = document.getElementById('darts-best');
     this.retry = document.getElementById('darts-retry');
-    const play = document.getElementById('play-darts');
-    play.onclick = this.retry.onclick = () => this.start();
+    this.retry.onclick = () => this.start();
     document.getElementById('darts-exit').onclick = () => this.close();
     const saved = load(bestKey);
     this.best = Number.isFinite(saved) && saved >= 0 ? saved : null;
@@ -95,6 +94,8 @@ export class ParachuteDarts {
     this.bestLabel.hidden = this.best === null;
     if (this.best !== null) this.bestLabel.textContent = 'Closest landing · ' + this.best.toFixed(1) + ' m from center';
   }
+
+  get playing() { return !this.panel.hidden; }
 
   update() {
     if (this.panel.hidden) return;

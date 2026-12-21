@@ -55,7 +55,6 @@ export function createItemHunt({ scene, roads, groundHeight, map, cm, spawn }) {
   function phaseTo(next) {
     phase = next;
     const busy = phase === 'pick' || phase === 'run';
-    el('btn-hunt').disabled = busy;
     el('btn-teleport').disabled = busy;
     hint.hidden = !busy;
     hint.textContent = phase === 'pick' ? 'Choose your start anywhere on the map. Items spawn inside the gold circle.' : 'Item Hunt · Teleport disabled';

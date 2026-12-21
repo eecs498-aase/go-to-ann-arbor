@@ -32,6 +32,7 @@ import { gameTime } from './game-clock.js';
 import { BELL_TOWER } from './burton-bells.js';
 import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID, SPREADS, SPREAD_BY_ID, GUIDANCE_DECKS, GUIDANCE_BY_ID, dayNumber } from './tarot-deck.js';
 import { drawTarot, drawOracle, drawLoteria, drawGuidance, cardBack, cardBackURL } from './card-art.js';
+import { report } from './game-events.js';
 
 // her table, a few steps east of the block M, and the M itself (diag-m.js)
 const TABLE = { x: 846.5, z: 296 };
@@ -892,6 +893,8 @@ class Witch {
     this.reading.at = at;
     this.state.quest = { at, oracle, place: ORACLE_BY_ID.get(oracle).place, cards: cards.map((c) => c.id), peeks: [], bonus, stage: 'oracle', done: false };
     this.state.readings = (this.state.readings || 0) + 1;
+    // (the last card, the future's, is the luck they carry: bucket-list.js fortuneOf)
+    report('tarot', { card: { name: future.name, suit: future.suit, major: !!future.major } });
     if (wolverine) { this.state.wolverine = true; this.state.tarot = [...new Set([...this.state.tarot, WOLVERINE.id])]; }
     if (loteria) this.state.loteria = [...new Set([...this.state.loteria, loteria])];
     // (a guidance card is kept at once: advice doesn't wait on an errand; a Lotería one counts as the abuela's too)

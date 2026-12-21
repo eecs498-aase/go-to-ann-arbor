@@ -52,36 +52,35 @@ function photograph(source, camera, split) {
 
 export class PostcardChallenge {
   constructor(visitAlley) {
-    const panel = document.getElementById('postcard-panel');
-    const open = document.getElementById('open-postcard');
+    this.panel = document.getElementById('postcard-panel');
     this.feedback = document.getElementById('postcard-feedback');
     this.attempt = document.getElementById('postcard-attempt');
     this.photo = document.getElementById('postcard-photo');
     this.caption = document.getElementById('postcard-caption');
     this.pending = false;
     this.collected = load(collectionKey);
-    open.onclick = () => {
-      panel.hidden = false;
-      open.setAttribute('aria-expanded', 'true');
-      this.attempt.hidden = !this.collected;
-      if (this.collected) {
-        this.photo.src = this.collected;
-        this.caption.textContent = 'Your postcard';
-      }
-      this.feedback.textContent = this.collected ? 'Graffiti Alley collected. You can take another shot.' : 'Match the reference on foot. Visit alley starts you at the entrance in first person.';
-      document.getElementById('postcard-visit').focus();
-    };
-    document.getElementById('close-postcard').onclick = () => {
-      this.pending = false;
-      panel.hidden = true;
-      open.setAttribute('aria-expanded', 'false');
-      open.focus();
-    };
+    document.getElementById('close-postcard').onclick = () => this.close();
     document.getElementById('postcard-visit').onclick = () => {
       visitAlley();
       this.feedback.textContent = 'Frame the painted can on the left and the dark doorway at the back.';
     };
     document.getElementById('postcard-shutter').onclick = () => { this.pending = true; };
+  }
+
+  open() {
+    this.panel.hidden = false;
+    this.attempt.hidden = !this.collected;
+    if (this.collected) {
+      this.photo.src = this.collected;
+      this.caption.textContent = 'Your postcard';
+    }
+    this.feedback.textContent = this.collected ? 'Graffiti Alley collected. You can take another shot.' : 'Match the reference on foot. Visit alley starts you at the entrance in first person.';
+    document.getElementById('postcard-visit').focus();
+  }
+
+  close() {
+    this.pending = false;
+    this.panel.hidden = true;
   }
 
   capture(source, camera, split, onFoot) {

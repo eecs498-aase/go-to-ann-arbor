@@ -720,6 +720,25 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     rolling.add(c);
     return true;
   }
+  // One set alight, to go up in `secs` (fire-call.js); the ones alight and not yet gone up; and water on one for `dt`
+  // seconds: true once that puts it out, scorched and a wreck but whole
+  function ignite(c, secs) {
+    const d = c.dmg ??= createDamage(c.mass);
+    if (d.blown) return false;
+    d.hp = 0; d.fuse = secs; d.fire = 0.6;
+    burning.add(c);
+    display(c);
+    return true;
+  }
+  const alight = () => [...burning].filter((c) => !c.gone && c.dmg && !c.dmg.blown && c.dmg.fuse >= 0);
+  function douse(c, dt) {
+    const d = c.dmg;
+    if (!d || d.blown || d.fuse < 0) return false;
+    d.fire -= dt * 0.6; // (faster than it grows: car-damage.js tickDamage)
+    if (d.fire > 0.05) return false;
+    d.fire = 0; d.fuse = -1; d.hp = 0.25;
+    return true;
+  }
   // The parked cars within `r` of (x, z)
   function around(x, z, r, out = []) {
     out.length = 0;
@@ -1134,7 +1153,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   console.info(`[parked] ${spots.length} parked cars, ${spots.filter((s) => s.street).length} on the streets`);
   return { group, colliders, update, step, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history, keepClear,
     // what crashes do to them (car-damage.js): hurt one, throw one in a blast, the ones near a point, and each frame's fire
-    hurt: hurtParked, launch, around, stepDamage, char,
+    hurt: hurtParked, launch, around, stepDamage, char, ignite, alight, douse,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set near(fn) { near = fn; } };
 }
 

@@ -85,7 +85,7 @@
     })();
   </script>
   <script type="module" src="./js/main.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=20261219" />
+  <link rel="stylesheet" href="./css/style.css?v=20261221" />
 </head>
 <body>
   <!-- Icon sprite (24 × 24 stroke icons, drawn in currentColor) -->
@@ -326,18 +326,6 @@
     </div>
   </div>
 
-  <div id="feature-guide" class="panel" role="dialog" aria-labelledby="guide-title" aria-describedby="guide-description" hidden>
-    <div aria-live="polite" aria-atomic="true">
-      <span id="guide-step"></span>
-      <h2 id="guide-title"></h2>
-      <p id="guide-description"></p>
-    </div>
-    <div class="guide-actions">
-      <button id="guide-skip" class="tool-btn" type="button">Skip tour</button>
-      <button id="guide-next" class="tool-btn" type="button">Next</button>
-    </div>
-  </div>
-
   <!-- Top-Right Toolbar: Time of Day, Season, Teleport, Map & Clean View -->
   <div class="hud hud-top-right">
     <div class="toolbar-stack">
@@ -351,26 +339,13 @@
       <button id="btn-season" class="tool-btn icon-only" type="button" popovertarget="season-popover" title="Sky: the time of day and the season" aria-label="Sky">
         <svg class="icon" aria-hidden="true"><use href="#i-golden"/></svg>
       </button>
-      <button id="btn-activities" class="tool-btn" type="button" popovertarget="activities-popover" title="Activities: tours, hunts, races and games">
-        <svg class="icon" aria-hidden="true"><use href="#i-activities"/></svg><span class="tool-label">Activities</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      <button id="btn-todo" class="tool-btn" type="button" title="To do: the Ann Arbor bucket list [J]" aria-keyshortcuts="J">
+        <svg class="icon" aria-hidden="true"><use href="#i-notebook"/></svg><span class="tool-label">To do</span><kbd data-key="KeyJ">J</kbd>
       </button>
-      <button id="btn-quests" class="tool-btn" type="button" title="Quests and missions [J]" aria-keyshortcuts="J">
-        <svg class="icon" aria-hidden="true"><use href="#i-notebook"/></svg><span class="tool-label">Quests</span><kbd data-key="KeyJ">J</kbd>
-      </button>
-      <button id="btn-diag-inventory" class="tool-btn" type="button" title="Inventory [I]" aria-keyshortcuts="I">
-        <svg class="icon" aria-hidden="true"><use href="#i-bag"/></svg><span class="tool-label">Inventory</span><kbd data-key="KeyI">I</kbd>
+      <button id="btn-you" class="tool-btn" type="button" title="You: your clothes, your pet, your garage and your bag [U]" aria-keyshortcuts="U">
+        <svg class="icon" aria-hidden="true"><use href="#i-wardrobe"/></svg><span class="tool-label">You</span><kbd data-key="KeyU">U</kbd>
       </button>
       <span class="toolbar-divider" aria-hidden="true"></span>
-      <!-- (student-features: you, your phone, your car and where to go, as icons, so the toolbar stays one row) -->
-      <button id="btn-character" class="tool-btn icon-only" type="button" popovertarget="wardrobe-popover" title="Character: who you play, your look and your clothes [U]" aria-label="Character">
-        <svg class="icon" aria-hidden="true"><use href="#i-wardrobe"/></svg>
-      </button>
-      <button type="button" id="delivery-toggle" class="tool-btn icon-only" aria-controls="food-delivery" aria-expanded="false" title="A2 Eats: delivery orders on your phone [P]" aria-label="A2 Eats phone">
-        <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>
-      </button>
-      <button id="btn-garage" class="tool-btn icon-only" type="button" popovertarget="garage-popover" title="Garage: pick a car" aria-label="Garage">
-        <svg class="icon" aria-hidden="true"><use href="#i-car"/></svg>
-      </button>
       <button id="btn-teleport" class="tool-btn icon-only" type="button" popovertarget="teleport-popover" title="Teleport somewhere in town" aria-label="Teleport">
         <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>
       </button>
@@ -427,47 +402,84 @@
     <p id="mural-quest-download-status" role="status" hidden></p>
   </section>
 
-  <!-- Garage: the car to drive, swapped in where the player is (main.js pickCar) -->
-  <div id="garage-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Pick a car">
-    <div class="pop-title">Garage</div>
-    <button class="pop-item tp-btn" data-garage="aventador" type="button"><span class="pop-name">Lamborghini Aventador</span><span class="pop-sub">V12 · 217 mph</span></button>
-    <button class="pop-item tp-btn" data-garage="gt3rs" type="button"><span class="pop-name">Porsche 911 GT3 RS</span><span class="pop-sub">Flat-six · big wing</span></button>
-    <button class="pop-item tp-btn" data-garage="r8spyder" type="button"><span class="pop-name">Audi R8 Spyder</span><span class="pop-sub">V10 · roof off</span></button>
-    <button class="pop-item tp-btn" data-garage="own" type="button"><span class="pop-name">Your Go Blue car</span><span class="pop-sub">The maize sports car you start in</span></button>
+  <!-- The one panel for everything that's yours (game-panel.js): the bucket list, your bag, your garage and your style -->
+  <section id="game-panel" class="panel sq-panel" aria-label="To do and yours" hidden>
+    <div class="sq-head">
+      <div class="sq-tabs" role="tablist">
+        <button class="sq-tab" data-tab="todo" type="button" role="tab"><kbd>J</kbd> To do</button>
+        <button class="sq-tab" data-tab="bag" type="button" role="tab"><kbd>I</kbd> Bag</button>
+        <button class="sq-tab" data-tab="garage" type="button" role="tab">Garage</button>
+        <button class="sq-tab" data-tab="style" type="button" role="tab"><kbd>U</kbd> Style</button>
+      </div>
+      <span class="gp-cash" aria-label="Your cash"></span>
+      <button class="sq-close" data-act="close" type="button" aria-label="Close">×</button>
+    </div>
+    <div class="sq-list" data-page="todo" hidden></div>
+    <div class="sq-list" data-page="bag" hidden></div>
+    <div class="sq-list gp-shop" data-page="garage" hidden>
+      <div class="pop-title">Cars</div>
+      <button class="pop-item tp-btn" data-garage="own" type="button"><span class="pop-name">Your Go Blue car</span><span class="pop-sub">The maize sports car you start in</span></button>
+      <button class="pop-item tp-btn" data-garage="r8spyder" type="button"><span class="pop-name">Audi R8 Spyder</span><span class="pop-sub">V10 · roof off</span></button>
+      <button class="pop-item tp-btn" data-garage="gt3rs" type="button"><span class="pop-name">Porsche 911 GT3 RS</span><span class="pop-sub">Flat-six · big wing</span></button>
+      <button class="pop-item tp-btn" data-garage="aventador" type="button"><span class="pop-name">Lamborghini Aventador</span><span class="pop-sub">V12 · 217 mph</span></button>
+      <div class="pop-title">Fitted to any of them</div>
+      <button class="pop-item tp-btn" data-part="nitrous" type="button"><span class="pop-name">Big nitrous bottle</span><span class="pop-sub">Lasts twice as long on Shift</span></button>
+      <button class="pop-item tp-btn" data-part="armor" type="button"><span class="pop-name">Reinforced bumpers</span><span class="pop-sub">Crashes hurt your car 40% less</span></button>
+      <button class="pop-item tp-btn" data-part="hopper" type="button"><span class="pop-name">Big paint hopper</span><span class="pop-sub">40 paintballs a load, not 20</span></button>
+      <p class="gp-note">A wreck is towed and mended for $50: press 2. A gas station mends smaller damage for less.</p>
+    </div>
+    <div class="sq-list gp-shop" data-page="style" hidden>
+      <div class="pop-title">Play as</div>
+      <div role="group" aria-label="Characters">
+        <button class="pop-item tp-btn" data-character="human" type="button" aria-pressed="false"><span class="pop-name">Human</span><span class="pop-sub">No powers</span></button>
+        <button class="pop-item tp-btn" data-character="angel" type="button" aria-pressed="false"><span class="pop-name">Angel</span><span class="pop-sub">Flies: hold Space to rise</span></button>
+        <button class="pop-item tp-btn" data-character="devil" type="button" aria-pressed="false"><span class="pop-name">Devil</span><span class="pop-sub">Breathes fire (Z), runs fast</span></button>
+        <button class="pop-item tp-btn" data-character="frog" type="button" aria-pressed="false"><span class="pop-name">Frog</span><span class="pop-sub">Tongue onto a roof (Z)</span></button>
+      </div>
+      <button id="btn-edit-look" class="pop-item" type="button" aria-haspopup="dialog"><span class="pop-name">Edit face, hair and build…</span></button>
+      <div class="pop-title">Outfit</div>
+      <div role="group" aria-label="Outfits">
+        <button class="pop-item active" data-outfit="everyday" type="button" aria-pressed="true"><span class="pop-name">Everyday clothes</span></button>
+        <button class="pop-item" data-outfit="blockM" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-blue" aria-hidden="true">M</span><span class="pop-name">Block M shirt</span></button>
+        <button class="pop-item" data-outfit="sweatshirt" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-maize" aria-hidden="true">M</span><span class="pop-name">Maize sweatshirt</span></button>
+        <button class="pop-item" data-outfit="jersey" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-blue" aria-hidden="true">1</span><span class="pop-name">Michigan football jersey</span></button>
+      </div>
+      <div class="pop-title">Hats</div>
+      <div role="group" aria-label="Hats">
+        <button class="pop-item active" data-hat="none" type="button" aria-pressed="true"><span class="pop-name">No hat</span></button>
+        <button class="pop-item" data-hat="cap" type="button" aria-pressed="false"><span class="pop-name">Block M cap</span></button>
+        <button class="pop-item" data-hat="beanie" type="button" aria-pressed="false"><span class="pop-name">Maize and blue beanie</span></button>
+      </div>
+      <!-- A pet that follows you on foot and rides along in a car (pet-picker.js, pet-companion.js: student-features) -->
+      <div class="pop-title">Pet</div>
+      <div id="pets-popover" role="group" aria-label="Pet">
+        <div class="pet-status" data-pet-status role="status">No pet</div>
+        <button class="pop-item" data-pet="dog" type="button" aria-pressed="false"><span class="pop-name">Dog</span><span class="pop-sub">Finds the nearest thing you have not done</span></button>
+        <button class="pop-item" data-pet="cat" type="button" aria-pressed="false"><span class="pop-name">Cat</span><span class="pop-sub">A witch’s luck lasts twice as long</span></button>
+        <button class="pop-item" data-pet="ferret" type="button" aria-pressed="false"><span class="pop-name">Ferret</span><span class="pop-sub">Turns up a few dollars as you walk</span></button>
+        <button class="pop-item" data-unequip-pet type="button"><span class="pop-name">No pet</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- The Night Run's three events (night-run.js), from the bucket list's Go -->
+  <div id="nightrun-pick" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Kerrytown Night Run">
+    <div class="pop-title">Kerrytown Night Run</div>
+    <button id="tp-nightrun" class="pop-item tp-btn" data-teleport="nightrun" type="button"><span class="pop-name">Race</span><span class="pop-sub">You and five rivals, 2.1 km from the Market to the rails</span></button>
+    <button id="tp-nightrun-attack" class="pop-item tp-btn" data-teleport="nightrun-attack" type="button"><span class="pop-name">Time attack</span><span class="pop-sub">The same course against your ghost, 8 gates</span></button>
+    <button id="tp-nightrun-sprint" class="pop-item tp-btn" data-teleport="nightrun-sprint" type="button"><span class="pop-name">Sprint</span><span class="pop-sub">Round the market block, 565 m and 4 gates</span></button>
   </div>
 
-  <!-- Character (student-features): who you play (characters.js, comma cycles them), your look (character-editor.js)
-       and your clothes (the wardrobe, michigan-gear.js), in one menu on U -->
-  <div id="wardrobe-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Character">
-    <div class="pop-title">Play as</div>
-    <div role="group" aria-label="Characters">
-      <button class="pop-item tp-btn" data-character="human" type="button" aria-pressed="false"><span class="pop-name">Human</span><span class="pop-sub">No powers</span></button>
-      <button class="pop-item tp-btn" data-character="angel" type="button" aria-pressed="false"><span class="pop-name">Angel</span><span class="pop-sub">Flies: hold Space to rise</span></button>
-      <button class="pop-item tp-btn" data-character="devil" type="button" aria-pressed="false"><span class="pop-name">Devil</span><span class="pop-sub">Breathes fire (Z), runs fast</span></button>
-      <button class="pop-item tp-btn" data-character="frog" type="button" aria-pressed="false"><span class="pop-name">Frog</span><span class="pop-sub">Tongue onto a roof (Z)</span></button>
-    </div>
-    <button id="btn-edit-look" class="pop-item" type="button" aria-haspopup="dialog"><span class="pop-name">Edit face, hair and build…</span></button>
-    <div class="pop-title">Outfit</div>
-    <div role="group" aria-label="Outfits">
-      <button class="pop-item active" data-outfit="everyday" type="button" aria-pressed="true"><span class="pop-name">Everyday clothes</span></button>
-      <button class="pop-item" data-outfit="blockM" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-blue" aria-hidden="true">M</span><span class="pop-name">Block M shirt</span></button>
-      <button class="pop-item" data-outfit="sweatshirt" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-maize" aria-hidden="true">M</span><span class="pop-name">Maize sweatshirt</span></button>
-      <button class="pop-item" data-outfit="jersey" type="button" aria-pressed="false"><span class="wardrobe-swatch wardrobe-blue" aria-hidden="true">1</span><span class="pop-name">Michigan football jersey</span></button>
-    </div>
-    <div class="pop-title">Hats</div>
-    <div role="group" aria-label="Hats">
-      <button class="pop-item active" data-hat="none" type="button" aria-pressed="true"><span class="pop-name">No hat</span></button>
-      <button class="pop-item" data-hat="cap" type="button" aria-pressed="false"><span class="pop-name">Block M cap</span></button>
-      <button class="pop-item" data-hat="beanie" type="button" aria-pressed="false"><span class="pop-name">Maize and blue beanie</span></button>
-    </div>
-    <!-- A pet that follows you on foot and rides along in a car (pet-picker.js, pet-companion.js: student-features) -->
-    <div class="pop-title">Pet</div>
-    <div id="pets-popover" role="group" aria-label="Pet">
-      <div class="pet-status" data-pet-status role="status">No pet equipped</div>
-      <button class="pop-item" data-pet="dog" type="button" aria-pressed="false"><span class="pop-name">Dog</span><span class="pop-sub" aria-hidden="true" hidden>With you</span></button>
-      <button class="pop-item" data-pet="cat" type="button" aria-pressed="false"><span class="pop-name">Cat</span><span class="pop-sub" aria-hidden="true" hidden>With you</span></button>
-      <button class="pop-item" data-pet="ferret" type="button" aria-pressed="false"><span class="pop-name">Ferret</span><span class="pop-sub" aria-hidden="true" hidden>With you</span></button>
-      <button class="pop-item" data-unequip-pet type="button"><span class="pop-name">No pet</span></button>
+  <!-- A first visit's card (welcome.js) -->
+  <div id="welcome" class="tour-backdrop" hidden>
+    <div class="tour-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <h2 id="welcome-title">Welcome to Ann Arbor</h2>
+      <p class="tour-card-text">You have a maize sports car, an empty wallet and a list of <span data-total></span> things to do here. Do them in any order. Each one pays, and the more you have done, the more everything pays.</p>
+      <p class="tour-card-text">Start with the Diag, half a mile up the road.</p>
+      <div class="tour-card-buttons">
+        <button data-welcome="free" class="tour-quiet" type="button">Just drive around</button>
+        <button data-welcome="lead" class="tour-go" type="button">Show me the way</button>
+      </div>
     </div>
   </div>
 
@@ -478,7 +490,7 @@
         <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg><span class="pop-name">Quality</span>
       </button>
     <button id="btn-vibe" class="pop-item" type="button" title="Your vibe: a genre for the car radio and earbuds (vibe.js)"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span class="pop-name">Music vibe…</span></button>
-    <button id="btn-reset" class="pop-item" type="button" popovertarget="reset-popover" title="Reset game"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg><span class="pop-name">Reset game…</span></button>
+    <button id="btn-reset" class="pop-item" type="button" popovertarget="reset-popover" title="Reset game"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg><span class="pop-name">Start over…</span></button>
   </div>
   <!-- More ways to get around (student-features): the mode bar keeps Walk to Paddle -->
   <div id="mode-more-popover" class="popover" popover data-side="above" data-anchor="mode-more" aria-label="More ways to get around">
@@ -520,7 +532,8 @@
   </aside>
   <div id="reset-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Reset game">
     <div class="pop-title">Start over?</div>
-    <button id="reset-confirm" class="pop-item" type="button"><span class="pop-name">Reset game</span><span class="pop-sub">Your car, bike, kayak and helicopter go back to the start</span></button>
+    <button id="reset-confirm" class="pop-item tp-btn" type="button"><span class="pop-name">Back to Main Street</span><span class="pop-sub">Your car, bike, kayak and helicopter go back to the start. You keep what you have done</span></button>
+    <button id="reset-all" class="pop-item tp-btn" type="button"><span class="pop-name">New game</span><span class="pop-sub">Freshman again: the list, your cash and everything you own are gone</span></button>
   </div>
 
   <!-- Quality: the city this computer is given (device-tier.js), chosen here over the automatic choice; on a reload -->
@@ -545,36 +558,6 @@
   <div id="quest-dialog" class="panel quest-dialog" role="dialog" aria-label="Quest" hidden></div>
 
   <!-- Teleport Destinations (native popover: light-dismiss & Esc) -->
-  <!-- Activities (student-features): every tour, hunt and race in one list, each started from here. The buttons keep
-       the ids their own modules bind (walking-tour via main.js, landmark-walk, item-hunt, mural-quest, postcard,
-       parachute-darts, feature-guide); quests and missions are the journal's (J) -->
-  <div id="activities-popover" class="popover activities-popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Activities">
-    <div class="pop-title">Explore</div>
-    <button id="btn-walk-tour" class="pop-item tp-btn" type="button" title="Walking tour"><span class="pop-name"><span class="act-label">Walking tour</span><span class="tour-done" aria-hidden="true" hidden> ✓</span></span><span class="pop-sub">Eight campus stops, on foot, with the story behind each</span></button>
-    <button id="start-clue-hunt" class="pop-item tp-btn" type="button"><span class="pop-name">Start clue hunt</span><span class="pop-sub">Three landmarks, a clue at each to find on foot</span></button>
-    <button id="btn-hunt" class="pop-item tp-btn" type="button" popovertarget="hunt-setup"><span class="pop-name">Item Hunt</span><span class="pop-sub">Five items by distance and height, against the clock</span></button>
-    <button id="btn-mural-quest" class="pop-item tp-btn" type="button" popovertarget="mural-quest"><span class="pop-name">Mural Detective</span><span class="pop-sub">Find the murals and answer their questions</span></button>
-    <button id="open-postcard" class="pop-item tp-btn" type="button" aria-expanded="false" aria-controls="postcard-panel"><span class="pop-name">Postcard Challenge</span><span class="pop-sub">Match a photo of Graffiti Alley</span></button>
-    <div class="pop-title">Races</div>
-    <button id="tp-nightrun" class="pop-item tp-btn" data-teleport="nightrun" type="button"><span class="pop-name">Kerrytown Night Run · Race</span><span class="pop-sub">You and five rivals · 2.1 km · Market to the Rails</span></button>
-    <button id="tp-nightrun-attack" class="pop-item tp-btn" data-teleport="nightrun-attack" type="button"><span class="pop-name">Kerrytown Night Run · Time Attack</span><span class="pop-sub">You and your ghost · 2.1 km · 8 gates</span></button>
-    <button id="tp-nightrun-sprint" class="pop-item tp-btn" data-teleport="nightrun-sprint" type="button"><span class="pop-name">Kerrytown Sprint · Time Attack</span><span class="pop-sub">The market block · 565 m · 4 gates</span></button>
-    <button class="pop-item tp-btn" data-activity="track" type="button"><span class="pop-name">Street race</span><span class="pop-sub">From here through traffic to a landmark, or to your map pin · Y</span></button>
-    <button class="pop-item tp-btn" data-activity="monaco" type="button"><span class="pop-name">Circuit de Monaco</span><span class="pop-sub">The real lap, laid out past the countryside</span></button>
-    <div class="pop-title">Jobs</div>
-    <button class="pop-item tp-btn" data-activity="rides" type="button"><span class="pop-name">A2 Rides</span><span class="pop-sub">Drive riders across town in any car, for fares and tips · U in a car</span></button>
-    <div class="pop-title">Games</div>
-    <button class="pop-item tp-btn" data-activity="fightnight" type="button"><span class="pop-name">Fight Night at the Big House</span><span class="pop-sub">Box in the ring at midfield, three levels and a fight card · F by the ring</span></button>
-    <button class="pop-item tp-btn" data-activity="night" type="button"><span class="pop-name">Night creatures</span><span class="pop-sub">Raccoons, coyotes and a bear come out at night: your paintball marker chases them off · pick again to stop</span></button>
-    <button class="pop-item tp-btn" data-activity="tarot" type="button"><span class="pop-name">Pull tarot cards</span><span class="pop-sub">A reading anywhere in town · the three witches read at their tables (F)</span></button>
-    <button class="pop-item tp-btn" data-activity="carillon" type="button"><span class="pop-name">Echo the Carillon</span><span class="pop-sub">Burton Tower's bells play a tune for you to play back</span></button>
-    <button class="pop-item tp-btn" data-activity="gameday" type="button"><span class="pop-name">Michigan Game Day</span><span class="pop-sub">The game's score and three tailgates to visit · show or hide its card</span></button>
-    <button class="pop-item tp-btn" data-activity="build" type="button"><span class="pop-name">Build Mode</span><span class="pop-sub">Harvest the city, build walls and ramps, open chests for paintball guns · Y leaves</span></button>
-    <button id="btn-campus" class="pop-item tp-btn" type="button"><span class="pop-name">Campus Skills</span><span class="pop-sub">Workouts at the IMSB, a shuttle run at East Hall, Rick's at night: perks to earn</span></button>
-    <button id="play-darts" class="pop-item tp-btn" type="button"><span class="pop-name">Parachute Darts</span><span class="pop-sub">Drop over Pioneer High and land on the target</span></button>
-    <div class="pop-title">New here?</div>
-    <button id="open-feature-guide" class="pop-item tp-btn" type="button" aria-controls="feature-guide"><span class="pop-name">Show me around</span><span class="pop-sub">Where the quests, activities and the phone are</span></button>
-  </div>
   <div id="teleport-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Teleport the active player">
     <button id="tp-diag-guide" class="pop-item tp-btn" data-teleport="diag-guide" type="button"><span class="pop-name">Diag Guide &amp; Postcard</span><span class="pop-sub">On foot · Central Campus</span></button>
     <div class="pop-title">Downtown</div>
@@ -872,7 +855,6 @@
       </button>
       <div class="map-quest-actions">
         <button id="map-landmark-walk" class="panel tool-btn" type="button" hidden>Route to next stop</button>
-        <button id="map-clue-hunt" class="panel tool-btn" type="button">Start clue hunt</button>
       </div>
     </div>
 

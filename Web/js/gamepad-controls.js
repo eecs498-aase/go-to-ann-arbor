@@ -46,11 +46,12 @@ function standard(pad) {
 
 // The toolbar (time of day, Teleport, the map, record, sound, reset, clean view) and its lists, which a controller reaches
 // by View: what's in it that can be pressed now, and whether the focus is in it
-const MENU = '#hud-toolbar, .popover:popover-open';
+const LISTS = '.popover:popover-open, #game-panel:not([hidden])'; // (the panel, game-panel.js, is worked as a list is)
+const MENU = `#hud-toolbar, ${LISTS}`;
 const shown = (el) => (typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : el.offsetParent !== null)
   && !el.disabled;
 const pressables = (root) => root ? [...root.querySelectorAll('button')].filter(shown) : [];
-const openList = () => document.querySelector('.popover:popover-open');
+const openList = () => document.querySelector(LISTS);
 const inMenu = (el) => Boolean(el && el !== document.body && el.closest?.(MENU));
 
 class GamepadControls {
@@ -142,8 +143,8 @@ class GamepadControls {
     }
     if (edge(1)) {
       if (list) {
-        if (typeof list.hidePopover === 'function') list.hidePopover();
-        const opener = document.querySelector(`[popovertarget="${list.id}"]`);
+        if (list.popover) list.hidePopover(); else list.querySelector('[data-act="close"]')?.click();
+        const opener = document.querySelector(list.popover ? `[popovertarget="${list.id}"]` : '#btn-todo');
         if (opener && shown(opener)) this.focusItem(opener);
         else this.leaveMenu();
       } else this.leaveMenu();

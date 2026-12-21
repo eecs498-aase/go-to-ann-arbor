@@ -138,6 +138,7 @@ export class CricketPlay {
   get active() { return !!this.on; }
 
   // on foot at the batting end's popping crease
+  get crease() { const [x, z] = at(POPPING, 0); return { x, z }; }
   spotNear(x, z) { const [cx, cz] = at(POPPING, 0); return Math.hypot(x - cx, z - cz) < 4; }
 
   start() {

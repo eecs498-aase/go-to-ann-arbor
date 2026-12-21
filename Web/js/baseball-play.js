@@ -87,6 +87,7 @@ export class BaseballPlay {
   get active() { return !!this.on; }
 
   // on foot at Ray Fisher's home plate
+  get home() { return { x: FIELD.x, z: FIELD.z }; }
   homeNear(x, z) { return Math.hypot(x - FIELD.x, z - FIELD.z) < 4; }
 
   start() {

@@ -25,7 +25,6 @@ import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS
 import { GEO } from './city-geodata.js';
 import { FoodDelivery, deliveryRestaurants, loadDeliveryAddresses, deliveryHud } from './food-delivery.js';
 import { FoodDeliveryHighlight } from './food-delivery-highlight.js';
-import { setupFeatureGuide } from './feature-guide.js';
 import { LandmarkWalk } from './landmark-walk.js';
 import { ParachuteDarts } from './parachute-darts.js';
 import { PostcardChallenge } from './postcard.js';
@@ -46,7 +45,7 @@ import { buildParkedCars } from './parked-cars.js';
 import { GARAGE_CARS } from './cars.js';
 import { createRacetrack, lapTime } from './racetrack.js';
 import { StreetRace } from './street-race.js';
-import { createStore } from './store.js';
+import { createStore, TOW, REPAIR } from './store.js';
 import { buildCityBlocks } from './buildings.js';
 import { setDistricts, setNeighborhoods } from './districts.js';
 import { setRoofShapes, setBuildingLooks } from './houses.js';
@@ -80,7 +79,7 @@ import { multiRange, setMultiRangeRenderer } from './multi-range.js';
 import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { createDiagFeature, TALK, PICK_UP } from './diag-postcard.js';
-import { BackpackQuest } from './backpack-quest.js';
+import { BackpackQuest, student as BACKPACK_STUDENT } from './backpack-quest.js';
 import { buildBackpackScene } from './backpack-scene.js';
 import { GolfPlay } from './golf-play.js';
 import { QuestSystem as MissionQuests } from './quest-missions.js';
@@ -91,6 +90,15 @@ import { FishingPlay } from './fishing-play.js';
 import { StreetTalk } from './street-talk.js';
 import { createUfo } from './ufo.js';
 import { SideQuests } from './side-quests.js';
+import { BucketList, fortuneWords } from './bucket-list.js';
+import { GamePanel } from './game-panel.js';
+import { createThingsToDo } from './things-to-do.js';
+import { OneThing } from './one-thing.js';
+import { FireCall } from './fire-call.js';
+import { showWelcome } from './welcome.js';
+import { chime } from './celebrate.js';
+import { clearSaves } from './saves.js';
+import { report, onReport } from './game-events.js';
 import { BaseballPlay } from './baseball-play.js';
 import { FieldGoalPlay } from './fieldgoal-play.js';
 import { CricketPlay } from './cricket-play.js';
@@ -1184,9 +1192,9 @@ async function initApp() {
   allColliders.forEach((c, i) => { c._at = i; });
   const characterStyle = new CharacterStyle(loadLook());
   const controllerManager = new ThirdPersonControllerManager(scene, allColliders, characterStyle);
-  // (opened from the Character menu's Edit item, U; the menu closes as the editor opens)
+  // (opened from the Style page's Edit item, U; the panel closes as the editor opens)
   const characterEditor = new CharacterEditor(renderer, characterStyle, document.getElementById('btn-edit-look'));
-  document.getElementById('btn-edit-look').addEventListener('click', () => document.getElementById('wardrobe-popover')?.hidePopover?.(), true);
+  document.getElementById('btn-edit-look').addEventListener('click', () => panel?.close(), true);
   colliderManagers.push(controllerManager);
   controllerManager.knockdowns = knockdowns;
   controllerManager.wireSparks = wireSparks;
@@ -1436,7 +1444,9 @@ async function initApp() {
       camera: cameraSystem.activePresetId, zoom: cameraSystem.zoomMultiplier, returnCamera: eagleReturnCamera };
   }
 
+  let startingOver = false; // (a new game: nothing more is kept from this one as the page goes)
   function savePlayerState() {
+    if (startingOver) return;
     if (racetrack.active) return; // (on the racetrack, the town's place is the one kept)
     if (combat?.knockedOut) return;
     try {
@@ -1516,6 +1526,7 @@ async function initApp() {
       showNotice('You picked up the backpack.', 4);
     } else if (quest.stage === 'complete') {
       showNotice('That’s my backpack! Thank you.', 5);
+      report('backpack');
     }
   }
   const mouseLookHint = document.getElementById('mouse-look-hint');
@@ -1525,6 +1536,8 @@ async function initApp() {
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // the Missions (quest-missions.js), listed in the quest journal: made once the maps are, below; until then there are none
   let missions = null;
+  // the one panel (game-panel.js), and what's on the list and where (things-to-do.js): made with the maps, below
+  let panel = null, things = null;
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
   const fishing = new FishingPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs), splash: waterSplash,
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
@@ -1640,15 +1653,26 @@ async function initApp() {
   const audioSystem = new CityAudioSystem({ controllerManager, trafficSystem, highwayTraffic, streetDetails }, {
     onStateChange: updateSoundButton, captions
   });
-  // side quests and the inventory: J the journal, I the inventory, \\ to use what's in it (side-quests.js)
-  // the game's one quest journal (J) and inventory (I): its own quests, and the Missions listed with them
+  // The Ann Arbor bucket list (bucket-list.js): everything there is to do, what each pays and the years it adds up to.
+  // Whatever earns in the game pays through it, so the year, the card drawn and what's on in town count for all of it
+  const bucket = new BucketList({ saved: load('bucketList'), keep: (state) => save('bucketList', state),
+    pay: (n, why) => money?.pay(n, why), extra: (kind) => (kind === 'work' ? townPays() : []) });
+  // Work pays more when fewer people want to be out: in the rain and the snow, and late at night
+  const townPays = () => {
+    const now = lightingSystem.activePresetId, w = now === 'now' ? lightingSystem.weather : null, h = townTime(now).hour;
+    const out = [];
+    if (w?.kind === 'snow') out.push({ why: 'Snow', times: 1.5 });
+    else if (w?.kind === 'rain' || w?.kind === 'storm') out.push({ why: 'Rain', times: 1.5 });
+    if (h >= 22 || h < 5) out.push({ why: 'Late night', times: 1.25 });
+    return out;
+  };
+  const earnAtWork = (n, why) => bucket.earn(n, 'work', why).cash;
+  // errands from the maize beacons around town, and what you carry (side-quests.js): \\ uses what's in the bag
   const sideQuests = new SideQuests({ scene, cm: controllerManager, camera: keptCamera, groundHeight, notice: (t, secs) => showNotice(t, secs),
     chime: (pos) => { if (pos) audioSystem.cue('buschime', pos, 0.8); },
-    // (the map's made further on: until then, its keys aren't ours either; nor J and I in a mission's fight)
+    // (the map's made further on: until then, its keys aren't ours either)
     blocked: (e) => { try { return isTypingInField(e) || mapSystem.isFullMapOpen || !!missions?.fighting || controllerManager.keysSuspended; } catch { return true; } },
-    pay: (n, why) => money?.pay(n, why), missions: () => missions,
-    route: (to) => { mapSystem.waypoint = { x: to.x, z: to.z, name: to.name }; } });
-  document.getElementById('btn-quests')?.addEventListener('click', () => sideQuests.toggleJournal());
+    pay: earnAtWork });
   // a cone, drum or barricade the player runs into: a knock, a bang (road-work.js)
   roadWork.onHit = (it, speed, who) => {
     audioSystem.cue(it.kind === 'cone' ? 'thud' : 'crash', { x: it.x, y: it.g, z: it.z }, Math.min(1, (it.kind === 'cone' ? 0.25 : 0.4) + speed * 0.02));
@@ -1732,12 +1756,15 @@ async function initApp() {
   // the police's lines (traffic.js): 'The police gave up', and the citation handed over at a stop, where the place label sits
   // (cited, any shift ends, and the fine comes out of the player's cash: money.js busted)
   let money = null, jobs = null;
+  // (whether the police's jets have been up after the player in this chase: police-jets.js)
+  let jetsAfterMe = false;
   trafficSystem.setNotice?.((text, secs, kind) => {
     if (kind === 'boober-fare') {
       showNotice(`BOOBER FARE · ANN ARBOR\nDestination: ${text}\nFare: ${BOOBER_FLAVOR_FARE} (no in-game charge)\nThanks for riding. Press F to get out.`, secs || 8, 'citation');
       return;
     }
     if (kind === 'citation') jobs?.quit();
+    if (text === 'The police lost you') { if (jetsAfterMe) report('jets'); jetsAfterMe = false; }
     const fine = kind === 'citation' ? money?.busted() : 0;
     showNotice(fine ? `${text}\nFine paid from your cash: $${fine.toLocaleString('en-US')}` : text, secs, kind);
   });
@@ -1913,7 +1940,7 @@ async function initApp() {
       const k = 1 - dme / 90;
       cm.jolt = Math.max(cm.jolt || 0, k);
       rumble(0, Math.min(1, k * 1.1), Math.min(1, k * 0.9), 0.3 + k * 0.5);
-      if (dme < 60) trafficSystem.offence?.('explosion');
+      if (dme < 60) { trafficSystem.offence?.('explosion'); report('wreck'); }
     }
   };
   // (`?debug-damage` in the page's address: a handle on all of it from the console, to try it without the drive)
@@ -2091,7 +2118,22 @@ async function initApp() {
   // 6. Wire UI Controls (Strictly using safe DOM APIs: textContent, classList, addEventListener)
   // Continue the traffic clock when Lamp reloads the code in place.
   let elapsed = trafficSystem.clock ?? 0;
-  const companion = new PetCompanion(controllerManager, (kind, locate) => audioSystem.petCall(kind, locate));
+  const companion = new PetCompanion(controllerManager, (kind, locate) => { audioSystem.petCall(kind, locate); petHelps(kind); });
+  // Each kind of pet helps in its own way as it calls: the dog has found the nearest thing you haven't done, and points
+  // you to it; the ferret has turned up a few dollars; the cat's help is with the cards (a witch's luck lasts twice as
+  // long with one along: onReport below)
+  function petHelps(kind) {
+    if (controllerManager.activeMode !== 'person' || !panel) return;
+    if (kind === 'bark') {
+      const p = controllerManager.entities.person.position, near = bucket.next({ from: p, where: things.where, night: isNight(), howMany: 60 })
+        .map((t) => ({ t, at: things.where(t.id) })).filter((o) => o.at && Math.hypot(o.at.x - p.x, o.at.z - p.z) < 250);
+      if (near.length) panel.routeTo(near[0].t.id, 'Your dog is onto something');
+    } else if (kind === 'dook') {
+      const found = 2 + Math.floor(Math.random() * 8), at = controllerManager.entities.person.position;
+      money?.receive(found, { x: at.x, y: at.y + 0.2, z: at.z }, 'the ferret found it', 1);
+      showNotice(`Your ferret found $${found}`, 2);
+    }
+  }
   const petPickerListeners = new AbortController();
   const setPetTravel = bindPetPicker(document.getElementById('pets-popover'), {
     load, save, signal: petPickerListeners.signal,
@@ -2528,6 +2570,7 @@ async function initApp() {
       const trip = trafficSystem.booberTripStatus(p.booberRide);
       if (trip?.phase === 'arrived' && booberRideState.phase === 'en-route') {
         booberRideState = arriveBoober(booberRideState, p, performance.now()).state;
+        report('boober');
       }
       return trafficSystem.booberPickupReady(p.booberRide) ? 'Get out of Boober' : 'Jump out of Boober';
     }
@@ -2596,6 +2639,7 @@ async function initApp() {
     try { save('mdenOuterwear', mdenOuterwearEquipped); } catch { /* The selected outfit remains for this session. */ }
     const notice = mdenOuterwearEquipped ? 'Michigan gear on' : 'Back to your normal outfit';
     showNotice(notice);
+    if (mdenOuterwearEquipped) report('gear');
     log(`[M-Den] ${mdenOuterwearEquipped ? 'striped sweatshirt equipped' : 'normal outfit restored'}`);
     if (mdenGearToggle) {
       mdenGearToggle.textContent = mdenOuterwearEquipped ? 'Return to normal outfit' : 'Wear Michigan gear';
@@ -2944,7 +2988,13 @@ async function initApp() {
       if (mode === 'person') { savePlayerState(); return; }
     }
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
-    // Car (2) is the player's own car, not whatever they drove last (the fire truck, a car taken off the street)
+    // Car (2) is the player's own car, not whatever they drove last (the fire truck, a car taken off the street); and a
+    // wrecked one is towed off and brought back good as new, for the price of the tow
+    if (mode === 'car' && isMyCar(cm.carLook) && isWrecked()) {
+      const paid = store.charge(TOW, 'the tow truck');
+      cm.repairCar();
+      showNotice(paid ? `Towed and mended: $${paid}` : 'Towed and mended, on the house', 3);
+    }
     if (mode === 'car' && !isMyCar(cm.carLook)) { backToMyCar(); return; }
     if (mode === 'person' && cm.activeMode === 'person' && cm.entities.person.booberRide) {
       exitBooberNow(cm.entities.person);
@@ -3003,6 +3053,7 @@ async function initApp() {
     const mine = myCarPick();
     return look?.kind === mine.kind && look.hex === mine.hex && (look.style ?? 0) === (mine.style ?? 0);
   }
+  const isWrecked = () => { const d = controllerManager.entities.car.dmg; return !!d && (d.blown || d.hp <= 0); };
   function backToMyCar() {
     const cm = controllerManager, car = cm.entities.car, mine = myCarPick();
     const driving = cm.activeMode === 'car', onFoot = cm.activeMode === 'person';
@@ -3184,7 +3235,8 @@ async function initApp() {
     const lap = racetrack.lap, best = racetrack.best(kind);
     if (ev?.type === 'start') showNotice('Go!', 1.2);
     if (ev?.type === 'lap') {
-      showNotice(`Lap ${lap.n}: ${lapTime(ev.time)}${ev.best ? ' · best!' : ''}`, 3);
+      showNotice(`Lap ${lap.n}: ${lapTime(ev.time)}${ev.best ? ', your best' : ''}`, 3);
+      report('monaco', { time: ev.time, best: ev.best });
       log(`[track] lap ${lap.n} ${lapTime(ev.time)}${ev.best ? ' (best)' : ''}`);
     }
     if ((ev?.type === 'lap' || ev?.type === 'sector') && ev.delta != null) {
@@ -3199,18 +3251,47 @@ async function initApp() {
     elLapLast.textContent = lapTime(lap.last);
     elLapBest.textContent = lapTime(best?.time);
   }
-  // the store (store.js): the Garage's cars and the Character menu's clothes cost cash from the wallet, once
+  // the store (store.js): the Garage's cars and parts and Style's clothes cost cash from the wallet, once
   const store = createStore({ money: () => money, notice: (t, secs) => showNotice(t, secs) });
-  const garageButtons = document.querySelectorAll('[data-garage]');
-  function labelGarage() { for (const btn of garageButtons) store.label(btn, 'car', btn.dataset.garage); }
+  controllerManager.upgrades = store.upgrades;
+  const garageButtons = document.querySelectorAll('[data-garage]'), partButtons = document.querySelectorAll('[data-part]');
+  function labelGarage() {
+    const mine = myCarPick().id;
+    for (const btn of garageButtons) {
+      store.label(btn, 'car', btn.dataset.garage);
+      btn.classList.toggle('active', btn.dataset.garage === mine);
+    }
+    for (const btn of partButtons) store.label(btn, 'part', btn.dataset.part);
+  }
   labelGarage();
   garageButtons.forEach((btn) => btn.addEventListener('click', () => {
     const pick = GARAGE_CARS.find((c) => c.id === btn.dataset.garage);
     if (pick && !store.buy('car', pick.id, pick.name)) return;
-    labelGarage();
     pickCar(btn.dataset.garage);
-    document.getElementById('garage-popover')?.hidePopover?.();
+    labelGarage();
+    panel.close();
   }));
+  partButtons.forEach((btn) => btn.addEventListener('click', () => {
+    if (!store.buy('part', btn.dataset.part, btn.querySelector('.pop-name').textContent)) return;
+    controllerManager.upgrades = store.upgrades;
+    labelGarage();
+    panel.draw();
+  }));
+  // A gas station mends a hurt car stopped under its canopy, by how hurt it is (its nitrous is filled there already)
+  let mending = 0;
+  function mendCar(dt) {
+    const cm = controllerManager, car = cm.entities.car, d = car.dmg;
+    const can = cm.activeMode === 'car' && d && !d.blown && d.fuse < 0 && (d.hp < 0.98 || d.dents.length) && !car.special && !car.machine && !car.train
+      && Math.abs(car.speed) < 0.6 && insideCanopy(gasCanopies, car.position.x, car.position.z);
+    if (!can) { mending = 0; return; }
+    if (!mending) showNotice('Hold still: they are looking at your car', 1.5);
+    if ((mending += dt) < 1.6) return;
+    mending = 0;
+    const paid = store.charge(Math.max(5, Math.round((1 - d.hp) * REPAIR)), 'a repair');
+    cm.repairCar();
+    audioSystem.cue('door', car.position, 0.8);
+    showNotice(paid ? `Good as new: $${paid}` : 'Good as new, on the house', 3);
+  }
 
   const blockMQuest = createBlockMQuest(document.getElementById('block-m-quest'));
 
@@ -3317,6 +3398,13 @@ async function initApp() {
   document.getElementById('reset-confirm')?.addEventListener('click', () => {
     closePopovers();
     resetGame();
+  });
+  // A new game: everything kept from every feature gone (each keeps its own under its own name, in Lamp's save or the
+  // browser's), and the page opened again on a first visit. The choices about this computer stay (QUALITY_KEEPS)
+  document.getElementById('reset-all')?.addEventListener('click', () => {
+    startingOver = true;
+    clearSaves();
+    location.reload();
   });
 
   const seasonBtn = document.getElementById('btn-season');
@@ -3775,7 +3863,8 @@ async function initApp() {
       if (action === PICK_UP) {
         updateDiagPrompt('');
         sideQuests.give('postcard');
-        showNotice('Postcard collected · in your inventory (I)');
+        showNotice('A postcard of the Diag. It is in your bag (I)', 2.5);
+        report('diag');
         return;
       }
     }
@@ -4172,7 +4261,7 @@ async function initApp() {
 
   // Popovers (native [popover]: light dismiss & Esc for free) open against the control that toggles them: data-anchor
   // names the element they sit above / below, data-align the one whose right edge they line up with
-  const wardrobeButtons = document.querySelectorAll('#wardrobe-popover [data-outfit], #wardrobe-popover [data-hat]');
+  const wardrobeButtons = document.querySelectorAll('#game-panel [data-outfit], #game-panel [data-hat]');
   function syncWardrobe() {
     const { outfit, hat } = controllerManager.wardrobe;
     for (const button of wardrobeButtons) {
@@ -4183,14 +4272,15 @@ async function initApp() {
     }
   }
   syncWardrobe();
-  // who the player plays (characters.js): picked here or cycled with the comma key
-  const characterButtons = document.querySelectorAll('#wardrobe-popover [data-character]');
+  // who the player plays (characters.js): picked on the Style page or cycled with the comma key
+  const characterButtons = document.querySelectorAll('#game-panel [data-character]');
   function syncCharacter() {
     const id = controllerManager.character?.current?.id;
     for (const button of characterButtons) {
       button.classList.toggle('active', button.dataset.character === id);
       button.setAttribute('aria-pressed', String(button.dataset.character === id));
     }
+    if (id && id !== 'human' && !bucket.has('powers') && panel) report('powers');
   }
   syncCharacter();
   for (const button of characterButtons) {
@@ -4208,6 +4298,8 @@ async function initApp() {
       controllerManager.setWardrobe({ outfit: button.dataset.outfit ?? outfit, hat: button.dataset.hat ?? hat });
       syncWardrobe();
       savePlayerState();
+      if (store.price(kind, id)) report('gear');
+      panel?.draw();
     });
   }
   const popovers = document.querySelectorAll('.popover[popover]');
@@ -4786,7 +4878,7 @@ async function initApp() {
     money = createMoney({ scene, cm, camera: () => cameraSystem.camera });
     const resume = createResume();
     const noGun = { out: false, holster() {} };
-    jobs = createJobs({ cm, traffic, gun: noGun, money, resume, notice,
+    jobs = createJobs({ cm, traffic, gun: noGun, money: { pay: earnAtWork, usd: money.usd }, resume, notice,
       application: createJobApplication({ cm }), workShift: createWorkShift({ cm, cameraSystem }) });  }
   nightRun.mapSystem = mapSystem;
 
@@ -4795,67 +4887,51 @@ async function initApp() {
     return controllerManager.activeMode === 'person' && !person.onBus && !person.chute;
   }
 
-  const featureGuide = setupFeatureGuide();
-  // the Activities list closes as one of its items is picked (each item's own module starts it; one that opens a
-  // card of its own, Item Hunt's or Mural Detective's, opens it on its own rather than nested in this list)
-  const activitiesPopover = document.getElementById('activities-popover');
-  activitiesPopover?.addEventListener('click', (e) => { if (e.target.closest('button')) activitiesPopover.hidePopover(); });
-  // (the races with no button of their own elsewhere: the street race and Monaco's racetrack)
-  activitiesPopover?.addEventListener('click', (e) => {
-    const what = e.target.closest('[data-activity]')?.dataset.activity;
-    if (what === 'track') { raceHere(); return; }
-    if (what === 'monaco') { goToTrack(); return; }
-    if (what === 'gameday') { document.body.classList.toggle('show-gameday'); return; }
-    if (what === 'build') { if (controllerManager.activeMode !== 'person') travelBy('person'); toggleBuild(); return; }
-    // (A2 Rides from a car: the one you're in, or yours; the bells from the foot of Burton Tower)
-    if (what === 'rides') {
-      if (controllerManager.activeMode !== 'car') travelBy('car');
-      setTimeout(() => { if (rideShare && !rideShare.online) rideShare.press(); }, 400);
-      return;
-    }
-    // (Fight Night: on foot beside the ring at the Big House, and at night, when the arena's open)
-    if (what === 'fightnight') {
-      if (controllerManager.activeMode !== 'person') travelBy('person');
-      const spot = fightNight.ringside();
-      if (!fightNight.offer()) selectTime('midnight', 2);
-      if (spot) {
-        // (the game's teleport for the camera and the rest, then stood on the floor by the ring itself: the
-        // teleport keeps people out of the stadium's bowl)
-        teleportTo(spot.x, spot.z, spot.heading);
-        const p = controllerManager.entities.person;
-        p.position.set(spot.x, spot.y, spot.z);
-        p.prevX = spot.x; p.prevZ = spot.z;
-        p.heading = spot.heading;
-        p.speed = p.verticalVel = 0;
-        p.mesh?.position.copy(p.position);
-        cameraSystem.resetForTeleport();
-        showNotice('Fight Night: F by the ring to fight', 4);
-      }
-      return;
-    }
-    if (what === 'tarot') { witch.pullCards(); return; }
-    // (the night animals out, at night, on foot with the marker drawn; picked again, they go back)
-    if (what === 'night') {
-      nightPatrol.on = !nightPatrol.on;
-      if (nightPatrol.on) {
-        if (controllerManager.activeMode !== 'person') travelBy('person');
-        if (lightingSystem.lookId !== 'midnight') selectTime('midnight', 2);
-        nightAnimals.restart();
-        setTimeout(() => { if (paintball.enabled && !paintball.drawn) paintball.draw(true); }, 600);
-        showNotice('Night creatures: Tab draws your marker, Q aims, click fires', 4);
-      } else showNotice('The night creatures go back to the woods', 2.5);
-      return;
-    }
-    if (what === 'carillon') {
-      if (controllerManager.activeMode !== 'person') travelBy('person');
-      const { x, z, heading } = TELEPORT_LOCATIONS.burton;
-      teleportTo(x, z, heading);
-      let tries = 0;
-      const open = () => { openCarillon(); if (!carillon.open && ++tries < 10) setTimeout(open, 500); };
-      setTimeout(open, 500);
-      return;
-    }
-  });
+  // on foot, whatever the player's in: false when they can't be (on a bus)
+  function toFoot() {
+    if (controllerManager.entities.person.onBus) { showNotice('Get off the bus first'); return false; }
+    if (controllerManager.activeMode !== 'person') travelBy('person');
+    return true;
+  }
+  // Fight Night: beside the ring at the Big House, and at night, when the arena's open
+  function toTheRing() {
+    if (!toFoot()) return;
+    const spot = fightNight.ringside();
+    if (!fightNight.offer()) selectTime('midnight', 2);
+    if (!spot) return;
+    // (the game's teleport for the camera and the rest, then stood on the floor by the ring itself: the teleport keeps
+    // people out of the stadium's bowl)
+    if (!teleportTo(spot.x, spot.z, spot.heading)) return;
+    const p = controllerManager.entities.person;
+    p.position.set(spot.x, spot.y, spot.z);
+    p.prevX = spot.x; p.prevZ = spot.z;
+    p.heading = spot.heading;
+    p.speed = p.verticalVel = 0;
+    p.mesh?.position.copy(p.position);
+    cameraSystem.resetForTeleport();
+    showNotice('F by the ring to fight', 4);
+  }
+  // The night creatures out, at night in the Arb's woods, on foot with the marker drawn; or back to the woods
+  function nightCreatures(on) {
+    if (on === nightPatrol.on) return;
+    if (!on) { nightPatrol.on = false; if (paintball.drawn) paintball.draw(false); showNotice('The night creatures go back to the woods', 2.5); return; }
+    const { x, z, heading } = TELEPORT_LOCATIONS.arb;
+    if (!toFoot() || !teleportTo(x, z, heading)) return;
+    nightPatrol.on = true;
+    if (lightingSystem.lookId !== 'midnight') selectTime('midnight', 2);
+    nightAnimals.restart();
+    setTimeout(() => { if (paintball.enabled && !paintball.drawn) paintball.draw(true); }, 600);
+    showNotice('They come out of the dark. Hold Q to aim, click to fire', 4);
+  }
+  function playBells() {
+    if (!toFoot()) return;
+    const { x, z, heading } = TELEPORT_LOCATIONS.burton;
+    if (!teleportTo(x, z, heading)) return;
+    let tries = 0;
+    const open = () => { openCarillon(); if (!carillon.open && ++tries < 10) setTimeout(open, 500); };
+    setTimeout(open, 500);
+  }
+  const isNight = () => { const h = townTime(lightingSystem.activePresetId).hour; return h >= 20 || h < 6; };
   const landmarkWalk = new LandmarkWalk(LANDMARKS, TELEPORT_LOCATIONS);
   const darts = new ParachuteDarts(scene, controllerManager, (x, z, altitude, heading) => {
     const cm = controllerManager;
@@ -4883,26 +4959,17 @@ async function initApp() {
   });
   const walkProgress = document.getElementById('hud-landmark-walk');
   const walkButton = document.getElementById('map-landmark-walk');
-  const startHuntButton = document.getElementById('start-clue-hunt');
-  const mapHuntButton = document.getElementById('map-clue-hunt');
   const clueActions = document.getElementById('clue-actions');
   function updateWalkHud() {
     const stop = landmarkWalk.target;
     walkProgress.hidden = !stop;
-    startHuntButton.disabled = mapHuntButton.hidden = !!stop;
     clueActions.hidden = !landmarkWalk.searching;
     const instruction = landmarkWalk.searching ? stop.clue : stop && `${stop.instruction} on foot`;
     walkProgress.textContent = stop
       ? `${landmarkWalk.completed}/${landmarkWalk.stops.length} · ${instruction}` : '';
     // (the Clue Hunt is this walk's one mode now: the Walking tour is the game's tour)
     walkButton.hidden = !stop;
-    mapHuntButton.hidden = !!stop;
     if (stop) walkButton.textContent = landmarkWalk.searching ? 'Show clue hint' : 'Route to next stop';
-    else {
-      const huntLabel = landmarkWalk.completed ? 'Replay clue hunt' : 'Start clue hunt';
-      startHuntButton.querySelector('.pop-name').textContent = huntLabel;
-      mapHuntButton.textContent = huntLabel;
-    }
   }
   updateWalkHud();
   let walkWaypoint = null;
@@ -4921,7 +4988,12 @@ async function initApp() {
       mapSystem.toggleFullMap(true);
     }
   }
-  startHuntButton.onclick = mapHuntButton.onclick = () => startLandmarkWalk('hunt');
+  function stopClueHunt() {
+    if (!landmarkWalk.active) return;
+    landmarkWalk.active = landmarkWalk.searching = false;
+    if (mapSystem.waypoint === walkWaypoint) mapSystem.waypoint = null;
+    updateWalkHud();
+  }
   function showClueHint() {
     const { answer, name } = landmarkWalk.target;
     walkWaypoint = { x: answer.x, z: answer.z, name: `Clue at ${name}`, clueHint: true };
@@ -5247,11 +5319,17 @@ async function initApp() {
 
   const foodDeliveryHighlight = new FoodDeliveryHighlight({ scene,
     colliders: [...cityBlocks.colliders, ...landmarkColliders], shopBays: shopBays(), groundHeight });
+  let teleportAskedAt = -Infinity;
   const foodDelivery = new FoodDelivery({
     restaurants: deliveryRestaurants(GEO.signs, (i) => SHOP_TYPES[signType(i)], signPlace, inTown),
     loadAddresses: () => loadDeliveryAddresses(asset, inTown),
     deliveryArea: (address) => foodDeliveryHighlight.deliveryArea(address),
-    confirmTeleport: (message) => window.confirm(message),
+    confirmTeleport: () => {
+      const now = performance.now(), sure = now - teleportAskedAt < 5000;
+      teleportAskedAt = sure ? -Infinity : now;
+      if (!sure) showNotice('That ends your delivery round. Do it again if you mean it', 4);
+      return sure;
+    },
     position: () => controllerManager.getActiveEntity().position,
     canInteract: () => {
       const p = controllerManager.entities.person;
@@ -5260,7 +5338,7 @@ async function initApp() {
     },
     map: mapSystem,
     notice: (t, secs) => showNotice(t, secs),
-    pay: (n, why) => money?.pay(n, why),
+    pay: earnAtWork,
     onChange: () => {
       foodDeliveryHighlight.update(foodDelivery.targetStatus());
       getInWords = getInNow();
@@ -5269,88 +5347,15 @@ async function initApp() {
     }
   });
   const foodDeliveryHud = deliveryHud(foodDelivery, document.getElementById('food-delivery'));
-  // The phone (P, or A2 Eats in the toolbar) holds A2 Eats, the one delivery job: open while a shift
-  // runs (after a reload too), put away otherwise until asked for
+  // The phone (P, or A2 Eats on the list) holds A2 Eats, the one delivery job: open while a shift runs (after a reload
+  // too), put away otherwise until asked for
   const phoneCard = document.getElementById('food-delivery');
-  const phoneChip = document.getElementById('delivery-toggle');
   let phoneOpen = false;
   function togglePhone(open = !phoneOpen) {
     phoneOpen = open;
     phoneCard.hidden = !open;
-    phoneChip?.setAttribute('aria-expanded', String(open));
   }
-  phoneChip?.addEventListener('click', () => togglePhone());
   togglePhone(foodDelivery.state !== 'idle');
-
-  // Every quest-like thing under way, for the one Active panel under the toolbar and the journal's Active list
-  // (side-quests.js externals): what it is, what to do now, and where, if knowing where doesn't give the puzzle away.
-  // Each of these had its own card or line on the screen; they're one list now (student-features)
-  function activeQuestRows() {
-    const rows = [];
-    const m = missions?.active;
-    if (m) {
-      const d = missions.describe(m);
-      rows.push({ id: 'mission', kicker: `Mission · ${d.type.label}`, title: m.name, step: missions.hintWords() || m.place,
-        where: m.target ? { x: m.target.x, z: m.target.z, label: m.name } : null });
-    }
-    const gd = gameDay.progress;
-    if (gd.visited > 0 && gd.visited < gd.total) {
-      rows.push({ id: 'gameday', kicker: `Game Day · ${gd.visited}/${gd.total} tailgates`, title: 'Michigan Game Day',
-        step: `Visit the tailgate at ${gd.next.name}`, where: { x: gd.next.x, z: gd.next.z, label: gd.next.name } });
-    }
-    const bm = blockMQuest.progress;
-    if (bm.state === 'active') {
-      // (a riddle for a place: no arrow to it)
-      rows.push({ id: 'blockm', kicker: `Curse of the Block M · ${bm.solved}/${bm.total}`, title: 'The Curse of the Block M', step: bm.riddle, where: null });
-    }
-    const mu = muralQuest.progress;
-    if (mu.stamps > 0 && mu.stamps < mu.total) {
-      rows.push({ id: 'murals', kicker: `Mural Detective · ${mu.stamps}/${mu.total} stamps`, title: 'Mural Detective', step: mu.clue, where: null });
-    }
-    if (landmarkWalk.active) {
-      const stop = landmarkWalk.target;
-      rows.push({ id: 'cluehunt', kicker: `Clue Hunt · ${landmarkWalk.completed}/${landmarkWalk.stops.length}`, title: 'Clue Hunt',
-        step: landmarkWalk.searching ? stop.clue : `${stop.instruction} on foot`,
-        where: landmarkWalk.searching ? null : { x: stop.x, z: stop.z, label: stop.name } });
-    }
-    if (tour?.running) {
-      const stop = tour.stops[tour.next];
-      rows.push({ id: 'tour', kicker: `Walking tour · stop ${tour.next + 1}/${tour.stops.length}`, title: 'Walking tour',
-        step: `Walk to ${stop.title}`, where: { x: stop.x, z: stop.z, label: stop.title } });
-    }
-    if (quest.stage === 'searching' || quest.stage === 'carrying') {
-      const to = quest.destination;
-      rows.push({ id: 'backpack', kicker: 'Errand', title: 'The lost backpack',
-        step: quest.stage === 'searching' ? 'Find the maize backpack by Burton Tower' : 'Bring it back to the student on the Diag',
-        where: to ? { x: to.x, z: to.z, label: quest.stage === 'searching' ? 'The backpack' : 'The student' } : null });
-    }
-    if (foodDelivery.state !== 'idle') {
-      const s = foodDelivery.status();
-      rows.push({ id: 'a2eats', kicker: `A2 Eats · ${s.delivered}/${s.quota} delivered`, title: 'A2 Eats shift',
-        step: s.stop ? `${s.carrying ? 'Deliver to' : 'Pick up at'} ${s.stop.name}` : `${s.offers} offers waiting · P for the phone`,
-        where: Number.isFinite(s.stop?.x) ? { x: s.stop.x, z: s.stop.z, label: s.stop.name } : null });
-    }
-    if (nightPatrol.on) {
-      rows.push({ id: 'night', kicker: 'Night creatures', title: `${nightAnimals.score} chased off · ${nightAnimals.hearts} hearts`,
-        step: nightAnimals.over ? 'Round over: Restart, or Activities to stop' : lightingSystem.lookId === 'midnight' ? 'Tab draws your marker, Q aims, click fires' : 'They come out at night',
-        where: null });
-    }
-    if (rideShare?.online) {
-      const r = rideShare.ride, st = rideShare.state;
-      rows.push({ id: 'rides', kicker: 'A2 Rides · online', title: r ? `${r.name} to ${r.place}` : 'Waiting for a request',
-        step: st === 'offer' ? 'A request: U takes it' : st === 'pickup' ? `Pick up ${r.name} at the curb` : st === 'riding' ? `Drop ${r.name} at ${r.place}` : 'Drive around: requests come in',
-        where: st === 'pickup' ? { x: r.from.x, z: r.from.z, label: r.name } : st === 'riding' ? { x: r.to.x, z: r.to.z, label: r.place } : null });
-    }
-    if (hunt?.active) rows.push({ id: 'itemhunt', kicker: 'Item Hunt', title: 'Item Hunt', step: 'Find the five items: the clues are on screen', where: null });
-    if (streetRace?.active) {
-      const g = streetRace.route.gates[streetRace.next];
-      rows.push({ id: 'race', kicker: 'Street race', title: streetRace.route.name, step: `Checkpoint ${Math.min(streetRace.next + 1, streetRace.route.gates.length)} of ${streetRace.route.gates.length}`,
-        where: g ? { x: g.x, z: g.z, label: 'The next ring' } : null });
-    }
-    if (nightRun.active) rows.push({ id: 'nightrun', kicker: 'Race', title: 'Kerrytown Night Run', step: 'Through the gates to the finish', where: null });
-    return rows;
-  }
-  sideQuests.externals = activeQuestRows;
 
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute('aria-label', '3D Interactive Go To Ann Arbor Viewport');
@@ -5397,14 +5402,13 @@ async function initApp() {
     return skillStops.find(stop => (!stop.requires || campusProgress.has(stop.requires)) &&
       inTrainingRange(cm.activeMode, cm.entities.person, stop, stop.y));
   }
-  document.getElementById('btn-campus').onclick = () => campusUI.tree();
   // the night animals' dots on the minimap (city-map.js)
   mapSystem.animals = nightAnimals;
   // Fight Night's mark at the stadium while the arena's open (fight-night-play.js sets mapSystem.fightNight)
   fightNight.map = mapSystem;
   // A2 Rides (ride-share.js): fares and tips go in the one wallet (money.js)
   rideShare = new RideShare({ scene, cm: controllerManager, cameraSystem, mapSystem, trafficSystem,
-    notice: (t, secs) => showNotice(t, secs), soundOn: () => audioSystem.enabled, pay: (n, why) => money?.pay(n, why) });
+    notice: (t, secs) => showNotice(t, secs), soundOn: () => audioSystem.enabled, pay: earnAtWork });
   // a fishing spot gone to from the map (its sign, or found by name): on foot, on the spot, facing its water
   function toBasketballCourt(x, z) {
     const c = basketball.courts.find(c => Math.hypot(c.cx - x, c.cz - z) < 1);
@@ -5432,7 +5436,6 @@ async function initApp() {
     const cardButton = document.getElementById('tour-card-continue');
     const skipButton = document.getElementById('tour-card-skip');
     const tourLine = document.getElementById('hud-tour-line');
-    const tourButton = document.getElementById('btn-walk-tour');
     let lineShown = null;
     tour = new CampusTour({
       stops: WALK_TOUR_STOPS, start: WALK_TOUR_START, doneCard: WALK_DONE_CARD, cm: controllerManager,
@@ -5473,18 +5476,11 @@ async function initApp() {
           tourLine.textContent = text;
           tourLine.hidden = !text;
         },
-        button: (label, done) => {
-          tourButton.querySelector('.act-label').textContent = label;
-          const name = done ? `${label} (walked)` : label;
-          tourButton.title = name;
-          tourButton.setAttribute('aria-label', name);
-          tourButton.querySelector('.tour-done').hidden = !done;
-        }
+        button: () => {}
       },
       save, load
     });
     tour.restore();
-    tourButton.addEventListener('click', () => tour.toggle());
     cardButton.addEventListener('click', () => tour.continue());
     skipButton.addEventListener('click', () => tour.dismiss());
   }
@@ -5575,7 +5571,6 @@ async function initApp() {
     if (diagPromptLabel.textContent !== action) diagPromptLabel.textContent = action;
   }
 
-  document.getElementById('btn-diag-inventory').addEventListener('click', () => sideQuests.toggleBag());
   diagPrompt.addEventListener('click', () => {
     if (diag.actionAt(controllerManager.entities.person)) getInOrOut();
   });
@@ -5584,6 +5579,54 @@ async function initApp() {
     if (!diagDialog.open) return;
     e.stopImmediatePropagation();
   }, true);
+
+  // Fire calls (fire-call.js): the engine sent to a car alight across town, and any burning car its water reaches
+  const fireCall = new FireCall({ cm: controllerManager, parkedCars, groundHeight, notice: (t, secs) => showNotice(t, secs), map: mapSystem,
+    truck: () => { if (!firetruckCan()) spawnFiretruck(); }, placeName: (x, z) => getLocationLabel(x, z).split(' · ').pop() });
+
+  // Everything on the list and where it is (things-to-do.js), the panel and the card that show it (game-panel.js), and
+  // one of them at a time (one-thing.js)
+  things = createThingsToDo({
+    cm: controllerManager, notice: (t, secs) => showNotice(t, secs), teleport: (x, z, heading) => teleportTo(x, z, heading), foot: toFoot, travelBy,
+    get missions() { return missions; }, get panel() { return panel; }, get tour() { return tour; }, get hunt() { return hunt; },
+    get rideShare() { return rideShare; }, get streetRace() { return streetRace; }, get shrineTrial() { return shrineTrial; },
+    errands: sideQuests, backpack: quest, backpackStudent: BACKPACK_STUDENT, clueHunt: landmarkWalk, startClueHunt: () => startLandmarkWalk('hunt'), stopClueHunt,
+    murals: muralQuest, blockM: blockMQuest, postcard, playBells, beSquirrel, acorns, ufo, raceHere, nightRun, goToTrack, leaveTrack, racetrack,
+    foodDelivery, phone: togglePhone, fireCall, fightNight, toTheRing, nightCreatures, patrol: nightPatrol, creatures: nightAnimals, shrineAt,
+    paintball, build, toggleBuild, basketball, toCourt: toBasketballCourt, baseball, fieldGoal, cricket, golf, toGolf: toGolfCourse, fishing, toFishing: toFishingSpot,
+    darts, campus: campusUI, skillStops, gameDay, banks: bankBranches,
+    boobers: () => trafficSystem.cars.filter((v) => v.booberId && v.edge)
+  });
+  const facing = new THREE.Vector3();
+  panel = new GamePanel({ bucket, quests: sideQuests, rows: things.rows, start: things.start, where: things.where,
+    route: (to) => { mapSystem.waypoint = { x: to.x, z: to.z, name: to.name }; },
+    here: () => {
+      const p = controllerManager.getActiveEntity().position;
+      cameraSystem.camera.getWorldDirection(facing);
+      return { x: p.x, z: p.z, heading: Math.atan2(facing.x, facing.z) };
+    },
+    cash: () => money.wallet, night: isNight, town: townPays, chime: () => chime(audioSystem), notice: (t, secs) => showNotice(t, secs) });
+  sideQuests.target = () => panel.target();
+  sideQuests.onChange = () => { panel.drawCard(); if (panel.open) panel.draw(); };
+  document.getElementById('btn-todo').addEventListener('click', () => panel.toggle('todo'));
+  document.getElementById('btn-you').addEventListener('click', () => panel.toggle('style'));
+  const oneThing = new OneThing(things.sessions, { stopped: (was, now) => panel.note(`${was.name} ended`, `One thing at a time: ${now.name.replace(/^(Your|The|What) /, '').toLowerCase()} is on now`) });
+  const oneWalk = new OneThing(things.walks);
+  // what the features report, stamped and paid (bucket-list.js), and told at the top of the screen
+  const stopHearing = onReport((id, result) => {
+    if (id === 'tarot') {
+      const f = bucket.setFortune(result.card, companion.pet?.species === 'cat' ? 30 : 15);
+      if (f) panel.note(fortuneWords(f), `For the next ${companion.pet?.species === 'cat' ? '30 minutes: the cat likes her' : '15 minutes'}`, 6);
+    }
+    const was = bucket.stamps;
+    panel.tell(bucket.finish(id, result), { quiet: !!result.celebrated });
+    if (bucket.stamps !== was) mapSystem.thingsChanged?.();
+  });
+  // A first visit: a card that says what this is, and the way to the first thing on the list
+  function welcome() {
+    showWelcome({ total: bucket.total, freeze: (on) => suspendTravel(on || mapSystem.isFullMapOpen),
+      done: (lead) => { bucket.greeted = true; bucket.save(); if (lead) panel.routeTo(bucket.next({ howMany: 1 })[0].id); } });
+  }
 
   // Global keyboard shortcuts for modes (1-5), firetruck (6), getting in and out (F), cameras (V / 7-0), and HUD (H)
   window.addEventListener('keydown', (e) => {
@@ -5631,6 +5674,17 @@ async function initApp() {
       case 'KeyP':
         if (!offer.open) togglePhone();
         break;
+      // J: by a maize beacon its errand, else the list; I: the bag; Escape puts the panel away
+      case 'KeyJ':
+        if (missions?.fighting) break;
+        if (panel.open || !sideQuests.takeOffer()) panel.toggle('todo');
+        break;
+      case 'KeyI':
+        panel.toggle('bag');
+        break;
+      case 'Escape':
+        panel.close();
+        break;
       case 'Digit1':
         travelBy('person');
         break;
@@ -5664,12 +5718,12 @@ async function initApp() {
         if (racetrack.active) backOnTrack();
         break;
       // U: the squirrel buries or digs up an acorn; at the Diag shrine, its trial; in a car A2 Rides (ride-share.js:
-      // online, take the offer, offline; Shift-U offline at once); otherwise the Character menu
+      // online, take the offer, offline; Shift-U offline at once); otherwise the Style page
       case 'KeyU':
         if (acorns.active) acorns.buryOrDig();
         else if (onFoot && (shrineTrial.active || canUseShrine())) { if (!shrineTrial.cycleWeapon()) enterShrineTrial(); }
         else if (controllerManager.activeMode === 'car' && !racetrack.active && rideShare) rideShare.press(e.shiftKey);
-        else document.getElementById('btn-character')?.click();
+        else panel.toggle('style');
         break;
       case 'Digit7':
         selectCamera('chase', true);
@@ -6350,6 +6404,7 @@ async function initApp() {
           text: bankOutcome[event.outcome] + (event.amount ? ` · Cash deducted $${event.amount}` : ''), remaining: 4
         };
         if (event.player === 0 && event.amount) money?.pay(-event.amount, 'bank');
+        if (event.player === 0 && event.outcome === 'escaped') report('bank');
       }
     }
     const attempt = robbery.getAttempt();
@@ -6402,8 +6457,6 @@ async function initApp() {
     split.drawn = on;
     // the campus tour is the first player's alone: it stops (keeping how far it got) while the screen's split
     if (on && tour?.running) tour.stop();
-    const tourButton = document.getElementById('btn-walk-tour');
-    if (tourButton) tourButton.hidden = on;
     if (on) {
       joinSecondPlayer();
       split.view ??= createSplitView(renderer, { samples: QUALITY.antialias ? 4 : 0, smokeView });
@@ -6514,7 +6567,12 @@ async function initApp() {
     talk.update(dt);
     ufo.update(dt);
     sideQuests.update(dt, now);
-    // (a mission's own card only while its fight or race is on: the Active panel follows it otherwise)
+    oneThing.update(dt);
+    oneWalk.update(dt);
+    panel.update(dt);
+    mendCar(dt);
+    if (controllerManager.isFlyingHelicopter() && trafficSystem.wantedStars >= 4) jetsAfterMe = true;
+    // (a mission's own card only while its fight or race is on: the one card follows it otherwise)
     document.body.classList.toggle('mission-playing', !!(missions?.fighting || missions?.racing));
     baseball.update(dt);
     fieldGoal.update(dt);
@@ -6557,6 +6615,7 @@ async function initApp() {
     const rpsNow = performance.now();
     const rpsRound = rockPaperScissor.update(rpsNow);
     const rpsMovementLocked = rpsRound?.phase === 'playing';
+    if (rpsRound?.result === 'You win' && !rpsRound.told) { rpsRound.told = true; report('rps'); }
     paintball.beforeControllers(dt);
     const playerDt = mapSystem.isFullMapOpen && controllerManager.activeMode === 'eagle' ? 0 : dt;
     if (bankLobbies.get(0)) {
@@ -6588,6 +6647,7 @@ async function initApp() {
         const recoil = firetruckWater.update(dt, { origin: firetruckNozzleOrigin, direction: firetruckNozzleDirection }, car.firetruckAction);
         controllerManager.applyFiretruckRecoil(car, recoil, dt);
       } else firetruckWater.reset();
+      fireCall.update(dt, mount && car.firetruckAction ? { origin: firetruckNozzleOrigin, direction: firetruckNozzleDirection } : null);
     }
     if (racetrack.active) updateTrack(dt);
     streetRace?.update(dt);
@@ -7035,10 +7095,8 @@ async function initApp() {
         // Lamp's preview draws no frames on a screen, so a fade would never finish there: it goes at once.
         if (loadingOverlay && window.lampPreview) loadingOverlay.style.transition = 'none';
         if (loadingOverlay) loadingOverlay.classList.add('hidden');
-        const guided = featureGuide.welcome();
-        // the walking tour's popup, once the city's on screen (not after a change of code, nor in split screen,
-        // nor on the first visit, when the feature guide has the screen)
-        if (!guided && !split.drawn) tour?.offer();
+        // a first visit: what this is, and the way to the first thing on the list
+        if (!bucket.greeted && !split.drawn) welcome();
         warm.compiled = true;
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
         const carsReady = compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
@@ -7184,6 +7242,8 @@ async function initApp() {
         elEagleClimb.textContent = climbFormat.format(feetPerMinute);
         elEagleLift.textContent = status;
         elEagleLift.dataset.lift = String(Boolean(activeEnt.thermalName));
+        if (activeEnt.thermalName && !hud.thermal) report('eagle');
+        hud.thermal = Boolean(activeEnt.thermalName);
       }
       // The street corner of the player on the follow cameras, of the camera itself on the scenic ones
       const where = cameraSystem.getActivePreset().category === 'follow' ? activeEnt.position : cameraSystem.currentPos;
@@ -7285,7 +7345,7 @@ async function initApp() {
       combat.reset(); combatKnockout.hidden = true; combatHud.hidden = true; combatRating.classList.remove('flash');
       tour?.dispose(); basketball.dispose(); characterEditor.dispose(); controllerManager.characterAccessories.dispose(); offer.removeEventListener('keydown', chooseAnswer); offer.removeEventListener('close', answerOffer); if (offer.open) offer.close();
       questScene.crowd.meshes.forEach(m => m.removeFromParent()); questScene.pin.removeFromParent(); questScene.bag.removeFromParent();
-      stopFilling?.(); captions.clear(); bankLobbies.dispose(); bankHud.forEach(hud => hud.dispose()); bankBoundary.removeFromParent(); boundaryGeometry.dispose(); boundaryMaterial.dispose(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); build.dispose(); rpsListeners.abort(); clearRockPaperScissor(); missions?.dispose(); darts.dispose(); featureGuide.dispose(); foodDeliveryHud.dispose(); foodDeliveryHighlight.dispose(); controllerManager.interactOnE = null; gameDay.dispose(); nightRun.dispose(); streetRace?.dispose(); baseball.dispose(); fieldGoal.dispose(); cricket.dispose(); sideQuests.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+      stopFilling?.(); captions.clear(); bankLobbies.dispose(); bankHud.forEach(hud => hud.dispose()); bankBoundary.removeFromParent(); boundaryGeometry.dispose(); boundaryMaterial.dispose(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); build.dispose(); rpsListeners.abort(); clearRockPaperScissor(); missions?.dispose(); darts.dispose(); panel?.dispose(); stopHearing?.(); foodDeliveryHud.dispose(); foodDeliveryHighlight.dispose(); controllerManager.interactOnE = null; gameDay.dispose(); nightRun.dispose(); streetRace?.dispose(); baseball.dispose(); fieldGoal.dispose(); cricket.dispose(); sideQuests.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       controllerManager.disposeWardrobeHat(); controllerManager.eagle?.dispose(); cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); reflectionView?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

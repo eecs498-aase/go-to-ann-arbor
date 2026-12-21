@@ -3179,6 +3179,9 @@ class ThirdPersonControllerManager {
     return W;
   }
 
+  // The player's car made good as new, in the look it has (a repair: main.js)
+  repairCar() { this.restyleCar({ ...this.carLook }); }
+
   // The player's car hit (`dv` m/s of its speed taken) at (hx, hz), pushed along (nx, nz), at height `hy` over the
   // ground (its bumpers' when not said): its health and its body dented (car-damage.js). A scrape along a wall gives
   // many small hits a frame apart: only a harder one than the last, or the next after a moment, counts again.
@@ -3192,6 +3195,8 @@ class ThirdPersonControllerManager {
   // (the same, the hit's place and the way it pushed in the car's own frame: a tumbling car's roof or side on the ground)
   hurtLocal(car, dv, at, dir) {
     const d = car?.dmg;
+    // (armor, from the garage, takes some of every hit: store.js)
+    dv *= this.upgrades?.armor || 1;
     if (!d || d.blown || car.bike || car.train || !(dv > 2.5)) return;
     const now = performance.now();
     if (now - (d.lastAt || 0) < 160 && dv < (d.lastDv || 0) * 1.3) return;
@@ -5021,7 +5026,8 @@ class ThirdPersonControllerManager {
       // under a gas station's canopy, stopped or creeping (main.js sets `pump`): filled in about a second, the gas
       // hissing in (audio-system.js nitrous), and a puff of vapour as it's full (`vented`, counted: skid-effects.js)
       const filling = !want && nos.pump && nos.left < 1 && Math.abs(c.speed) < 9;
-      nos.left = want ? Math.max(0, nos.left - dt / NOS.seconds) : Math.min(1, nos.left + dt / (filling ? NOS.pump : NOS.refill));
+      // (a bigger bottle, from the garage: store.js)
+      nos.left = want ? Math.max(0, nos.left - dt / (NOS.seconds * (this.upgrades?.nitrous || 1))) : Math.min(1, nos.left + dt / (filling ? NOS.pump : NOS.refill));
       if (filling && nos.left >= 1) nos.vented = (nos.vented || 0) + 1;
       nos.filling = filling && nos.left < 1;
       nos.on += ((want ? 1 : 0) - nos.on) * (1 - Math.exp(-dt * (want ? 7 : 5)));
