@@ -137,6 +137,7 @@ import { createWallDebris } from './wall-debris.js';
 import { createExplosions } from './explosions.js';
 import { createDamage, hurt as hurtDamage } from './car-damage.js';
 import { blame } from './car-blame.js';
+import { createJetChase } from './jet-chase.js';
 import { createBuildingDamage } from './building-damage.js';
 import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem, findRoute } from './city-map.js';
@@ -1758,15 +1759,15 @@ async function initApp() {
   // the police's lines (traffic.js): 'The police gave up', and the citation handed over at a stop, where the place label sits
   // (cited, any shift ends, and the fine comes out of the player's cash: money.js busted)
   let money = null, jobs = null;
-  // (whether the police's jets have been up after the player in this chase: police-jets.js)
-  let jetsAfterMe = false;
+  // the police's jets after the player, and when they've been outrun (jet-chase.js)
+  const jetChase = createJetChase({ onStart: (secs) => showNotice(`Jets! Stay clear of them for ${secs} seconds`, 4),
+    onAway: () => { report('jets'); showNotice('They can’t keep up with you', 3); } });
   trafficSystem.setNotice?.((text, secs, kind) => {
     if (kind === 'boober-fare') {
       showNotice(`BOOBER FARE · ANN ARBOR\nDestination: ${text}\nFare: ${BOOBER_FLAVOR_FARE} (no in-game charge)\nThanks for riding. Press F to get out.`, secs || 8, 'citation');
       return;
     }
     if (kind === 'citation') jobs?.quit();
-    if (text === 'The police lost you') { if (jetsAfterMe) report('jets'); jetsAfterMe = false; }
     const fine = kind === 'citation' ? money?.busted() : 0;
     showNotice(fine ? `${text}\nFine paid from your cash: $${fine.toLocaleString('en-US')}` : text, secs, kind);
   });
@@ -2500,6 +2501,15 @@ async function initApp() {
       return false;
     }
   }
+  // the one hailed (or kept waiting a moment after getting out) let go, for a player who's gone off some other way
+  function dropBooberHail() {
+    if (booberRideState.phase !== 'hailed') return;
+    if (booberBookedVehicle) trafficSystem.releaseBooberPickup(booberBookedVehicle);
+    booberBookedVehicle = null;
+    booberRideState = createBooberRideState();
+    booberReboardUntil = 0;
+  }
+  const inBoober = () => controllerManager.activeMode === 'person' && !!controllerManager.entities.person.booberRide;
   function exitBooberNow(p = controllerManager.entities.person) {
     const cm = controllerManager, boober = p.booberRide;
     if (!boober) return false;
@@ -2904,12 +2914,7 @@ async function initApp() {
   controllerManager.onModeChange = (mode) => {
     if (basketball.active && mode !== 'person') basketball.quit();
     hunt?.switched(mode);
-    if (mode !== 'person' && booberRideState.phase === 'hailed') {
-      if (booberBookedVehicle) trafficSystem.releaseBooberPickup(booberBookedVehicle);
-      booberBookedVehicle = null;
-      booberRideState = createBooberRideState();
-      booberReboardUntil = 0;
-    }
+    if (mode !== 'person') dropBooberHail();
     if (!selectingMode) showMode(mode);
   };
   function showMode(mode) {
@@ -2981,6 +2986,8 @@ async function initApp() {
     if (mode === 'scooter') { rideScooter(); return; }
     if (mode === 'car' && onScooter()) { scooterToCar(); return; }
     if (cm.entities.person.beamed) return;
+    // (out of the Boober first, whichever way they go on)
+    if (inBoober()) { if (!exitBooberNow() || mode === 'person') return; }
     // Race (Y): a street race from here (street-race.js); Monaco's racetrack is a mode of its own, from the list
     if (mode === 'track') { if (racetrack.active) goToTrack(); else raceHere(); return; }
     if (racetrack.active) { leaveTrack(mode); return; }
@@ -3005,10 +3012,6 @@ async function initApp() {
       showNotice(paid ? `Towed and mended: $${paid}` : 'Towed and mended, on the house', 3);
     }
     if (mode === 'car' && !isMyCar(cm.carLook)) { backToMyCar(); return; }
-    if (mode === 'person' && cm.activeMode === 'person' && cm.entities.person.booberRide) {
-      exitBooberNow(cm.entities.person);
-      return;
-    }
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
     // out of a car on the move or the helicopter in the air: on foot as F does it (thrown out, or a jump); into
     // something else, what was left goes on without them rather than stopping dead where it was
@@ -4773,8 +4776,9 @@ async function initApp() {
     if (combat?.knockedOut) return controllerManager.getActiveEntity().position;
     combat?.cancelInput();
     if (basketball.active) basketball.quit();
-    if (bankLobbies.get(0)) return null;
+    if (bankLobbies.get(0)) { showNotice('Leave the bank first: E at the door', 2.5); return null; }
     if (!confirmed && !foodDelivery.confirmTeleport()) return null;
+    if (inBoober()) { if (!exitBooberNow()) return null; dropBooberHail(); }
     const failedDeliveryRound = foodDelivery.failForTeleport();
     robbery.abandon(0);
     darts.close();
@@ -6378,7 +6382,8 @@ async function initApp() {
       }
     }
     if (own?.alerted) wanted = visitor ? 'Police alerted. Exit the bank' : 'Police pursuit';
-    hud.update({ prompt, status, balance: visitor || own || balance ? balance : undefined, progress, progressLabel,
+    // (what the first player takes is in the wallet, on the screen already; the second in split screen has only this)
+    hud.update({ prompt, status, balance: player && (visitor || own || balance) ? balance : undefined, progress, progressLabel,
       stars: player ? response?.stars : undefined, wanted });
   }
 
@@ -6608,7 +6613,7 @@ async function initApp() {
     oneWalk.update(dt);
     panel.update();
     mendCar(dt);
-    if (controllerManager.isFlyingHelicopter() && trafficSystem.wantedStars >= 4) jetsAfterMe = true;
+    jetChase.update(dt, controllerManager.isFlyingHelicopter(), trafficSystem.wantedStars);
     // (a mission's own card only while its fight or race is on: the one card follows it otherwise)
     document.body.classList.toggle('mission-playing', !!(missions?.fighting || missions?.racing));
     baseball.update(dt);

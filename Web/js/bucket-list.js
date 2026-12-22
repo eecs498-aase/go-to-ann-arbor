@@ -76,7 +76,7 @@ export const THINGS = [
   { id: 'gameday', kind: 'play', name: 'Visit the three tailgates', how: 'Pioneer, the golf course and Burns Park on Game Day', by: ['AnirudhA776'], at: 'stadium', cash: 90, again: 0 },
   // --- trouble
   { id: 'bank', kind: 'trouble', name: 'Get away with a bank job', how: 'Hold E at the safe, then lose the police', by: ['halhoff'], cash: 0, again: 0 },
-  { id: 'jets', kind: 'trouble', name: 'Outrun the police jets', how: 'Get wanted in the helicopter, and get away in it', by: ['NikhilRN18'], cash: 0, again: 0 },
+  { id: 'jets', kind: 'trouble', name: 'Outrun the police jets', how: 'Four stars in the helicopter brings them: stay clear for a minute', by: ['NikhilRN18'], cash: 0, again: 0 },
   { id: 'wreck', kind: 'trouble', name: 'Total a car', how: 'Hit something hard enough and stand well back', by: ['VamanR06'], cash: 0, again: 0 }
 ];
 export const THING = new Map(THINGS.map((t) => [t.id, t]));

@@ -90,7 +90,7 @@ A new player is led through five first: the Diag, a tarot reading, the lost back
 | Thing | How | By |
 | --- | --- | --- |
 | Get away with a bank job | Hold E at the safe, then lose the police | `halhoff` |
-| Outrun the police jets | Get wanted in the helicopter, and get away in it | `NikhilRN18` |
+| Outrun the police jets | Four stars in the helicopter brings them: stay clear for a minute | `NikhilRN18` |
 | Total a car | Hit something hard enough and stand well back | `VamanR06` |
 
 Also in the city, with nothing to tick off: American crows that come home at dusk (`jrrg-student`), characters you can shape (`glauer1859`), the idea of a store (`aadihuria`), sound captions and satellite maps (`aaljoudi`) and an arrow to the next checkpoint (`forestq24`).
