@@ -31,9 +31,9 @@ function createBuildingFootprints(material, records, getNeighbours) {
     if (!cell) cells.set(key, (cell = { positions: [], normals: [], indices: [], boxes: [], walls: [], ground: [], maxH: 0, records: [] }));
     cell.records.push(record);
     // Lamp: the building stands on `record.ground` (terrain.js); its storeys count from there, while `base` reaches
-    // down below `record.minGround` on hillsides
+    // down below `record.minGround` on hillsides; a walkway over a street starts `record.lift` up (walkways.js)
     const g = record.ground ?? 0, minG = record.minGround ?? g;
-    const height = record.height, base = Math.min(minG, g) - 0.4, top = g + height + 0.22, spanY = top - base;
+    const height = record.height, base = record.lift ? g + record.lift : Math.min(minG, g) - 0.4, top = g + height + 0.22, spanY = top - base;
     if (height > cell.maxH) cell.maxH = height;
     const seed = Math.floor(record.seed ?? index * 29) % 1000 + 0.1 + 0.8 * (record.tone ?? 0.5);
     const neighbours = getNeighbours && height <= 60 ? getNeighbours(record) : [];
@@ -77,15 +77,19 @@ function createBuildingFootprints(material, records, getNeighbours) {
         }
       });
       const triangles = THREE.ShapeUtils.triangulateShape(rings[0], rings.slice(1));
-      const points = rings.flat(), offset = cell.positions.length / 3;
-      for (const p of points) {
-        cell.positions.push(p.x, top, p.y);
-        cell.normals.push(0, 1, 0);
-        cell.boxes.push(1, height, height, seed);
-        cell.walls.push(0, 0, WALL_KINDS.front);
-        cell.ground.push(g);
+      const points = rings.flat();
+      // the roof, and a walkway's underside
+      for (const [y, up] of record.lift ? [[top, 1], [base, -1]] : [[top, 1]]) {
+        const offset = cell.positions.length / 3;
+        for (const p of points) {
+          cell.positions.push(p.x, y, p.y);
+          cell.normals.push(0, up, 0);
+          cell.boxes.push(1, height, height, seed);
+          cell.walls.push(0, 0, WALL_KINDS.front);
+          cell.ground.push(g);
+        }
+        for (const [a, b, c] of triangles) cell.indices.push(offset + a, offset + (up > 0 ? c : b), offset + (up > 0 ? b : c));
       }
-      for (const [a, b, c] of triangles) cell.indices.push(offset + a, offset + c, offset + b);
     }
   });
 

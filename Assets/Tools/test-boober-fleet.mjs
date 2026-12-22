@@ -93,3 +93,12 @@ test('dispatch skips unavailable or unplaced Boobers and enforces hail range', (
   assert.equal(nearestAvailableBoober(candidates, player, 10), candidates[6]);
   assert.equal(nearestAvailableBoober(candidates, player, 7), null);
 });
+
+test('a Boober made from an ordinary car rides at a pace, and a bicycle keeps its own', () => {
+  const bike = { ...bicycle('a'), curbSpeed: 5.32 }, car = { id: 'b', bodyType: 'sedan' };
+  const fleet = assignBooberFleet([bike, car], 750, 2, (vehicle) => Object.assign(vehicle, { bodyType: 'bicycle', curb: true }));
+
+  assert.deepEqual(fleet, [bike, car]);
+  assert.equal(bike.curbSpeed, 5.32);
+  assert.ok(Number.isFinite(car.curbSpeed) && car.curbSpeed > 0, `a pace of ${car.curbSpeed}`);
+});

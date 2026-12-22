@@ -34,6 +34,7 @@ import {
 } from './tsl-materials.js';
 import { GEO } from './city-geodata.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
+import { walkwayLift } from './walkways.js';
 
 // Lamp: the University's old collegiate core, 600 m round the Diag (State St to Washtenaw, the Law Quad to the Union
 // and Angell), where its own buildings are red-brown collegiate brick and limestone. Its other buildings (North
@@ -536,7 +537,8 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     b.minGround = minGround;
     // Lamp: storefronts (tsl-materials.js) where the survey or the city says shops: a shop building, or a shop or
     // mixed-use parcel, not the University's own or a house-style one
-    const storefronts = b.height >= 6 && kind !== 5 && (mat < 5 || mat > 7)
+    const lift = walkwayLift(b); // (one over a street: nothing of it at street level)
+    const storefronts = !lift && b.height >= 6 && kind !== 5 && (mat < 5 || mat > 7)
       && (kind === 2 || use === LAND_USE.SHOPS || use === LAND_USE.MIXED_USE);
     // Lamp: a shop building's facade, display windows and shopfront color as its street photo shows them
     // (data/building-looks.json): red brick, buff brick and stone, painted (kept), glass and metal. The facade is any
@@ -557,7 +559,7 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     const style = facades[mat][1];
     const historicStorefront = storefronts && style.lotFronts && b.height <= 24
       && (builtIn ? builtIn < 1950 : historicDistrictAt(b.cx, b.cz) || inCore(b.cx, b.cz));
-    const record = { ...b, tone, ground, minGround, storefronts, shopLook: storefronts ? look : 0,
+    const record = { ...b, tone, ground, minGround, lift, storefronts, shopLook: storefronts ? look : 0,
       historicStorefront, masonryColor: style.stoneColor === undefined ? undefined : surveyedMasonryColor(style.stoneColor, tone),
       trimColor: style.trimColor };
     surveyedBuckets[mat].push(record);
@@ -569,11 +571,11 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
     for (const polygon of b.polygons) {
       const xs = polygon.outer.map((p) => p.x), zs = polygon.outer.map((p) => p.z);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-      colliders.push({ minX, maxX, minZ, maxZ, minY: minGround, maxY: ground + top, polygon, wall: { look: 'block' } });
+      colliders.push({ minX, maxX, minZ, maxZ, minY: lift ? ground + lift : minGround, maxY: ground + top, polygon, wall: { look: 'block' } });
       detail.footprints.push({ h: top, pts: polygon.outer, holes: polygon.holes });
     }
     // (no fire escapes: the survey gives no building's year to tell a pre-war walk-up by, so none was ever placed)
-    if (mat < 5 || mat > 7) detailsToPlace.push({ b: record, detail, masonry, rand });
+    if (!lift && (mat < 5 || mat > 7)) detailsToPlace.push({ b: record, detail, masonry, rand });
     else quadtree.insert(detail); // houses: no storefront awnings or rooftop plant
     allBlocks.push(detail);
   }

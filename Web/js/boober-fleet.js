@@ -1,4 +1,5 @@
 const BOOBER_FLEET_SIZE = 2;
+const BOOBER_PACE = 4.76; // m/s: how fast one rides, as the traffic's own bicycles do (traffic.js curbSpeed)
 
 function planBooberFleet(vehicles, routeLength, fleetSize = BOOBER_FLEET_SIZE) {
   if (!Array.isArray(vehicles) || !Number.isFinite(routeLength) || routeLength <= 0
@@ -31,6 +32,9 @@ function assignBooberFleet(vehicles, routeLength, fleetSize = BOOBER_FLEET_SIZE,
   if (existing.length) return existing;
   return planBooberFleet(vehicles, routeLength, fleetSize).map(({ id, index, vehicle, routeOffset, playerBookable }) => {
     configureVehicle?.(vehicle, index);
+    // (one made from an ordinary car, where the traffic is too light for enough bicycles, has no pace of its own: without
+    // one it's nowhere at all, and the other Boober waits behind it for good)
+    if (!Number.isFinite(vehicle.curbSpeed)) vehicle.curbSpeed = BOOBER_PACE;
     Object.assign(vehicle, { boober: true, booberId: id, booberIndex: index, booberRouteOffset: routeOffset, booberBookable: playerBookable });
     return vehicle;
   });

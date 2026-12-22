@@ -20,6 +20,9 @@ suite('Wiring into the game', () => {
   test('the police’s stars reach the witch and the music (traffic.js)', async () => {
     assert((await text('js/traffic.js')).includes('get wantedStars() { return wanted.stars; }'));
   });
+  test('after a bank job the wallet is the only cash on player one’s screen', async () => {
+    assert((await text('js/main.js')).includes('balance: player && (visitor || own || balance) ? balance : undefined'));
+  });
   test('Teleport lists The Michigan Car and all three witches', async () => {
     const html = await text('index.html');
     for (const id of ['michigancar', 'witch-diag', 'witch-kerrytown', 'witch-georgetown']) assert(html.includes(`data-teleport="${id}"`), id);

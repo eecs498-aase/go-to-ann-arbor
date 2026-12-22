@@ -106,11 +106,13 @@ export function createThingsToDo(g) {
     skill: () => g.campus.tree(),
     gameday: () => { document.body.classList.add('show-gameday'); walkUp(where('gameday')); },
     bank: walkTo('bank', 'E goes in. Hold E at the safe, and do not stand by the guard', 2),
-    jets: () => { g.travelBy('helicopter'); say('They come at four stars'); },
+    jets: () => { g.travelBy('helicopter'); say('They come at four stars. Stay clear of them in the air for a minute'); },
     wreck: () => { if (g.cm.activeMode !== 'car') g.travelBy('car'); say('About 55 mph into something solid does it. Get out when it catches fire'); }
   };
   function start(id) {
     const go = starts[id];
+    // (nowhere to go to from inside a bank but out of its door)
+    if (g.inBank?.()) { say('Leave the bank first: E at the door', 2.5); return; }
     if (go) go();
   }
 

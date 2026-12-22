@@ -66,6 +66,7 @@ import { STADIUM, bowlSurface, carSurface, onStands, radiiAt } from './stadium-s
 import { hot, log, rumble } from '../lamp-game.js';
 import { createNosFlames } from './nos-flame.js';
 import { createDamage, hurt, damageable, shapeGeometry, scorchGeometry, tickDamage, pullOf, engineOf, toLocal, dirToLocal } from './car-damage.js';
+import { nudgeOff, blame, drove } from './car-blame.js';
 import { TIER } from './device-tier.js';
 import { roadCondition, surfaceAt, SURFACE } from './road-feel.js';
 import { dumpTruckGeo, excavatorGeo, truckWheelGeo, TRUCK_WHEELS } from './road-work.js';
@@ -3247,7 +3248,7 @@ class ThirdPersonControllerManager {
     const fx = this.explosions;
     const inside = car === this.entities.car && this.activeMode === 'car';
     const look = this.carLook || {};
-    fx?.explode(car.position.x, car.position.y + 0.7, car.position.z, 1, { hex: look.hex ?? 0x6c6f73, at: car });
+    fx?.explode(car.position.x, car.position.y + 0.7, car.position.z, 1, { hex: look.hex ?? 0x6c6f73, at: car, mine: true });
     if (inside) this.blowOut(car);
     if (!car.tumble && !car.bike && !car.rig && !car.machine) this.startTumble(car, 0, 0, 0);
     const T = car.tumble;
@@ -3463,14 +3464,15 @@ class ThirdPersonControllerManager {
     b.vx = p.vx; b.vz = p.vz; b.angularVel = p.w;
     if (!vehicleContact(a, b, hit)) return;
     p.neutral = false; // (hit, it slides as one in park does)
-    const share = p.mass / (mass + p.mass);
+    const share = p.mass / (mass + p.mass), mine = drove(a.vx, a.vz);
     pos.x += hit.nx * hit.depth * share;
     pos.z += hit.nz * hit.depth * share;
     const closing = resolveVehicleContact(a, b, hit);
     p.vx = b.vx; p.vz = b.vz; p.w = b.angularVel;
     // its share of the push out comes as a nudge it slides off with
-    p.vx -= hit.nx * hit.depth * (1 - share) * 20;
-    p.vz -= hit.nz * hit.depth * (1 - share) * 20;
+    const off = nudgeOff(-(p.vx * hit.nx + p.vz * hit.nz), hit.depth, 1 - share);
+    p.vx -= hit.nx * off;
+    p.vz -= hit.nz * off;
     this.parkedCars.wake(p);
     if (closing <= 0) return;
     // hit hard, it rides the hit out as a rigid body too (parked-cars.js tumble): its tail up, onto two wheels or over
@@ -3490,6 +3492,7 @@ class ThirdPersonControllerManager {
     if (dvP > OTHER_TUMBLE_DV && this.parkedCars.tumble?.(p, -hit.nx, -hit.nz, dvP, hit.x, hit.z, tumbleBody(car.kind || this.carLook?.kind).b)) log(`[crash] a parked ${p.kind} is hit at ${Math.round(dvP * 2.237)} mph`);
     // dented where it was hit, and its health taken by it (car-damage.js)
     this.parkedCars.hurt?.(p, dvP, hit.x, hit.z, -hit.nx, -hit.nz, tumbleBody(car.kind || this.carLook?.kind).b);
+    blame(p.dmg, mine);
     car.speed = a.vx * sin + a.vz * cos;
     car.vx = a.vx - sin * car.speed;
     car.vz = a.vz - cos * car.speed;

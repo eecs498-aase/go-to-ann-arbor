@@ -136,6 +136,8 @@ import { createWireSparks } from './wire-sparks.js';
 import { createWallDebris } from './wall-debris.js';
 import { createExplosions } from './explosions.js';
 import { createDamage, hurt as hurtDamage } from './car-damage.js';
+import { blame } from './car-blame.js';
+import { createJetChase } from './jet-chase.js';
 import { createBuildingDamage } from './building-damage.js';
 import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem, findRoute } from './city-map.js';
@@ -1757,15 +1759,15 @@ async function initApp() {
   // the police's lines (traffic.js): 'The police gave up', and the citation handed over at a stop, where the place label sits
   // (cited, any shift ends, and the fine comes out of the player's cash: money.js busted)
   let money = null, jobs = null;
-  // (whether the police's jets have been up after the player in this chase: police-jets.js)
-  let jetsAfterMe = false;
+  // the police's jets after the player, and when they've been outrun (jet-chase.js)
+  const jetChase = createJetChase({ onStart: (secs) => showNotice(`Jets! Stay clear of them for ${secs} seconds`, 4),
+    onAway: () => { report('jets'); showNotice('They can’t keep up with you', 3); } });
   trafficSystem.setNotice?.((text, secs, kind) => {
     if (kind === 'boober-fare') {
       showNotice(`BOOBER FARE · ANN ARBOR\nDestination: ${text}\nFare: ${BOOBER_FLAVOR_FARE} (no in-game charge)\nThanks for riding. Press F to get out.`, secs || 8, 'citation');
       return;
     }
     if (kind === 'citation') jobs?.quit();
-    if (text === 'The police lost you') { if (jetsAfterMe) report('jets'); jetsAfterMe = false; }
     const fine = kind === 'citation' ? money?.busted() : 0;
     showNotice(fine ? `${text}\nFine paid from your cash: $${fine.toLocaleString('en-US')}` : text, secs, kind);
   });
@@ -1808,7 +1810,7 @@ async function initApp() {
     }
   };
   trafficSystem.setBoatOffListener?.((hx, hz, yaw, thex, vx, vz) => truckRigs.dropBoat(hx, hz, yaw, thex, vx, vz));
-  trafficSystem.setHardHitListener?.((v, pe, hit, dvPlayer, dvCar, body) => {
+  trafficSystem.setHardHitListener?.((v, pe, hit, dvPlayer, dvCar, body, mine) => {
     if (pe !== controllerManager.entities.car) return;
     if (dvPlayer > TUMBLE_DV_OF_CAR && !pe.tumble) controllerManager.startTumble(pe, hit.nx, hit.nz, dvPlayer, hit.x, hit.z);
     // a tree on its roof goes on as the car was going before the hit, up off it
@@ -1835,9 +1837,11 @@ async function initApp() {
     controllerManager.hurtCar(pe, hit.nx, hit.nz, dvPlayer, hit.x, hit.z);
     if (v.bus || v.trailer || v.moto || v.riderRig || v.held || v.trap) return;
     const t = trafficHurt(v), before = t.hp;
-    hurtDamage(t, dvCar);
+    hurtDamage(blame(t, mine), dvCar);
     if (dvCar < OTHER_TUMBLE_DV && t.hp > 0) return;
-    if (wreckTraffic(v, hit.nx, hit.nz, hit.x, hit.z, dvCar, body.vx, body.vz, body.angularVel, before, tumbleBody(controllerManager.carLook?.kind).b)) {
+    const wreck = wreckTraffic(v, hit.nx, hit.nz, hit.x, hit.z, dvCar, body.vx, body.vz, body.angularVel, before, tumbleBody(controllerManager.carLook?.kind).b);
+    if (wreck) {
+      blame(wreck.dmg, t.mine);
       log(`[crash] a ${v.bodyType} in traffic wrecked at ${Math.round(dvCar * 2.237)} mph`);
     }
   });
@@ -1873,16 +1877,17 @@ async function initApp() {
   }
   // A wrecked parked car going up (car-damage.js): the blast (explosions.js), and the car thrown up and over by it
   function blowUpParked(c) {
-    explosions.explode(c.x, c.g + c.y + 0.7, c.z, 1, { hex: c.hex, at: c });
+    explosions.explode(c.x, c.g + c.y + 0.7, c.z, 1, { hex: c.hex, at: c, mine: !!c.dmg?.mine });
     parkedCars.launch(c, 0, 4 + Math.random() * 2.5, 0, 3.2);
     log(`[damage] a ${c.kind} goes up`);
   }
   // The push of a blast at (x, y, z) (explosions.js, `power` 1 a car's tank) on what's round it: the parked cars and
   // wrecks dented and thrown (and set alight in turn by a big enough one), the cars in traffic near enough wrecked, the
   // player's car hurt and shoved, the player on foot and anyone else near knocked off their feet, the poles, trees and
-  // signs near it felled, the buildings' walls scorched and broken (building-damage.js), and the player feels it
+  // signs near it felled, the buildings' walls scorched and broken (building-damage.js), and the player feels it.
+  // `mine`: it's the player's doing, and so is what it sets off (car-blame.js)
   const _blastNear = [];
-  explosions.onBlast = (x, y, z, power, at) => {
+  explosions.onBlast = (x, y, z, power, at, mine) => {
     const R = 10 * Math.sqrt(power), cm = controllerManager;
     for (const c of parkedCars.around(x, z, R, _blastNear)) {
       if (c === at) continue;
@@ -1890,6 +1895,7 @@ async function initApp() {
       if (s <= 0) continue;
       const ux = dx / d, uz = dz / d, dv = 18 * power * s * s;
       parkedCars.hurt(c, dv, c.x - ux, c.z - uz, ux, uz, 0.8);
+      blame(c.dmg, mine);
       if (dv > 3) parkedCars.launch(c, ux * dv * 0.5, 1 + dv * 0.3, uz * dv * 0.5, s * 4);
     }
     for (const v of trafficSystem.cars) {
@@ -1898,10 +1904,11 @@ async function initApp() {
       if (dx * dx + dz * dz > R * R) continue;
       const d = Math.max(0.5, Math.hypot(dx, dz)), s = 1 - d / R, ux = dx / d, uz = dz / d, dv = 18 * power * s * s;
       const t = trafficHurt(v), before = t.hp;
-      hurtDamage(t, dv);
+      hurtDamage(blame(t, mine), dv);
       if (dv < 4 && t.hp > 0) continue;
       const sn = Math.sin(v.yaw || 0), cs = Math.cos(v.yaw || 0), sp = v.speed || 0;
       const p = wreckTraffic(v, -ux, -uz, v.x - ux, v.z - uz, dv, sn * sp, cs * sp, 0, before, 0.8);
+      blame(p?.dmg, t.mine);
       if (p && dv > 3) parkedCars.launch(p, ux * dv * 0.3, 1 + dv * 0.3, uz * dv * 0.3, s * 4);
     }
     const car = cm.entities.car;
@@ -1941,7 +1948,7 @@ async function initApp() {
       const k = 1 - dme / 90;
       cm.jolt = Math.max(cm.jolt || 0, k);
       rumble(0, Math.min(1, k * 1.1), Math.min(1, k * 0.9), 0.3 + k * 0.5);
-      if (dme < 60) { trafficSystem.offence?.('explosion'); report('wreck'); }
+      if (mine && dme < 60) { trafficSystem.offence?.('explosion'); report('wreck'); }
     }
   };
   // (`?debug-damage` in the page's address: a handle on all of it from the console, to try it without the drive)
@@ -2494,6 +2501,15 @@ async function initApp() {
       return false;
     }
   }
+  // the one hailed (or kept waiting a moment after getting out) let go, for a player who's gone off some other way
+  function dropBooberHail() {
+    if (booberRideState.phase !== 'hailed') return;
+    if (booberBookedVehicle) trafficSystem.releaseBooberPickup(booberBookedVehicle);
+    booberBookedVehicle = null;
+    booberRideState = createBooberRideState();
+    booberReboardUntil = 0;
+  }
+  const inBoober = () => controllerManager.activeMode === 'person' && !!controllerManager.entities.person.booberRide;
   function exitBooberNow(p = controllerManager.entities.person) {
     const cm = controllerManager, boober = p.booberRide;
     if (!boober) return false;
@@ -2898,12 +2914,7 @@ async function initApp() {
   controllerManager.onModeChange = (mode) => {
     if (basketball.active && mode !== 'person') basketball.quit();
     hunt?.switched(mode);
-    if (mode !== 'person' && booberRideState.phase === 'hailed') {
-      if (booberBookedVehicle) trafficSystem.releaseBooberPickup(booberBookedVehicle);
-      booberBookedVehicle = null;
-      booberRideState = createBooberRideState();
-      booberReboardUntil = 0;
-    }
+    if (mode !== 'person') dropBooberHail();
     if (!selectingMode) showMode(mode);
   };
   function showMode(mode) {
@@ -2975,6 +2986,8 @@ async function initApp() {
     if (mode === 'scooter') { rideScooter(); return; }
     if (mode === 'car' && onScooter()) { scooterToCar(); return; }
     if (cm.entities.person.beamed) return;
+    // (out of the Boober first, whichever way they go on)
+    if (inBoober()) { if (!exitBooberNow() || mode === 'person') return; }
     // Race (Y): a street race from here (street-race.js); Monaco's racetrack is a mode of its own, from the list
     if (mode === 'track') { if (racetrack.active) goToTrack(); else raceHere(); return; }
     if (racetrack.active) { leaveTrack(mode); return; }
@@ -2999,10 +3012,6 @@ async function initApp() {
       showNotice(paid ? `Towed and mended: $${paid}` : 'Towed and mended, on the house', 3);
     }
     if (mode === 'car' && !isMyCar(cm.carLook)) { backToMyCar(); return; }
-    if (mode === 'person' && cm.activeMode === 'person' && cm.entities.person.booberRide) {
-      exitBooberNow(cm.entities.person);
-      return;
-    }
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
     // out of a car on the move or the helicopter in the air: on foot as F does it (thrown out, or a jump); into
     // something else, what was left goes on without them rather than stopping dead where it was
@@ -4314,7 +4323,8 @@ async function initApp() {
     });
   }
   popovers.forEach((pop) => {
-    const invoker = document.querySelector(`[popovertarget="${pop.id}"]:not(.compact-btn)`);
+    // (the button that opens it: not a close button of its own, which would place it by a spot inside itself, off the screen)
+    const invoker = document.querySelector(`[popovertarget="${pop.id}"]:not(.compact-btn, [popovertargetaction="hide"])`);
     pop.addEventListener('beforetoggle', (e) => {
       const open = e.newState === 'open';
       if (invoker) invoker.classList.toggle('is-open', open);
@@ -4766,8 +4776,9 @@ async function initApp() {
     if (combat?.knockedOut) return controllerManager.getActiveEntity().position;
     combat?.cancelInput();
     if (basketball.active) basketball.quit();
-    if (bankLobbies.get(0)) return null;
+    if (bankLobbies.get(0)) { showNotice('Leave the bank first: E at the door', 2.5); return null; }
     if (!confirmed && !foodDelivery.confirmTeleport()) return null;
+    if (inBoober()) { if (!exitBooberNow()) return null; dropBooberHail(); }
     const failedDeliveryRound = foodDelivery.failForTeleport();
     robbery.abandon(0);
     darts.close();
@@ -5599,7 +5610,7 @@ async function initApp() {
     murals: muralQuest, blockM: blockMQuest, postcard, playBells, beSquirrel, acorns, ufo, raceHere, nightRun, goToTrack, leaveTrack, racetrack,
     foodDelivery, phone: togglePhone, fireCall, fightNight, toTheRing, nightCreatures, patrol: nightPatrol, creatures: nightAnimals, shrineAt,
     paintball, build, toggleBuild, basketball, toCourt: toBasketballCourt, baseball, fieldGoal, cricket, golf, toGolf: toGolfCourse, fishing, toFishing: toFishingSpot,
-    witch, darts, campus: campusUI, skillStops, gameDay, banks: bankBranches,
+    witch, darts, campus: campusUI, skillStops, gameDay, banks: bankBranches, inBank: () => !!bankLobbies.get(0),
     boobers: () => trafficSystem.cars.filter((v) => v.booberId && v.edge)
   });
   const facing = new THREE.Vector3();
@@ -6371,7 +6382,8 @@ async function initApp() {
       }
     }
     if (own?.alerted) wanted = visitor ? 'Police alerted. Exit the bank' : 'Police pursuit';
-    hud.update({ prompt, status, balance: visitor || own || balance ? balance : undefined, progress, progressLabel,
+    // (what the first player takes is in the wallet, on the screen already; the second in split screen has only this)
+    hud.update({ prompt, status, balance: player && (visitor || own || balance) ? balance : undefined, progress, progressLabel,
       stars: player ? response?.stars : undefined, wanted });
   }
 
@@ -6601,7 +6613,7 @@ async function initApp() {
     oneWalk.update(dt);
     panel.update();
     mendCar(dt);
-    if (controllerManager.isFlyingHelicopter() && trafficSystem.wantedStars >= 4) jetsAfterMe = true;
+    jetChase.update(dt, controllerManager.isFlyingHelicopter(), trafficSystem.wantedStars);
     // (a mission's own card only while its fight or race is on: the one card follows it otherwise)
     document.body.classList.toggle('mission-playing', !!(missions?.fighting || missions?.racing));
     baseball.update(dt);

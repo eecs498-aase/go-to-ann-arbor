@@ -56,6 +56,7 @@ import { isBooberStopClear, nextClearBooberStopIndex, bestClearBooberStop } from
 import { STOP_RESERVATION_MS, booberServiceDwellMs, createBooberStopCoordinator } from './boober-stop-coordination.js';
 import { selectBooberNpcGroup } from './boober-npc-service.js';
 import { curbStalls } from './curb-parking.js';
+import { drove } from './car-blame.js';
 
 // Cars and buses follow the road graph, obey signals, yield at crossings and react to collisions.
 // Vehicles replenish around the player; pedestrian-system.js manages the nearby walking population.
@@ -2990,6 +2991,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       if (speed > 2.2) spawnCollisionSparks(hit.x, 0.58, hit.z, hit.nx, hit.nz, speed);
       return;
     }
+    const mine = drove(a.vx, a.vz); // (the player ran into it, not it into them standing still)
     const speed = resolveVehicleContact(a, b, hit);
     const pShare = b.mass / (a.mass + b.mass);
     pe.position.x = hit.ax + hit.nx * hit.depth * pShare;
@@ -3026,7 +3028,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (v.riderRig && !v.riderOff && !v.combatExit?.occupant && pe.type === 'car' && speed > 4.5) throwRider(v, a.vx, a.vz, hit, speed);
     // Lamp: a car into a car hard: each rides its share of the hit out as a rigid body (main.js, car-tumble.js), this
     // one taken out of traffic as a wreck where it's left
-    else if (pe.type === 'car' && !pe.bike && hardHit) hardHit(v, pe, hit, hit.impulse / a.mass, hit.impulse / b.mass, b);
+    else if (pe.type === 'car' && !pe.bike && hardHit) hardHit(v, pe, hit, hit.impulse / a.mass, hit.impulse / b.mass, b, mine);
   }
 
   // Lamp: the player against a traffic rig's trailer: pushed off it (it's far the heavier), the trailer swung about its

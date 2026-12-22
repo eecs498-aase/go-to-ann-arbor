@@ -370,7 +370,16 @@ PLAY_SCRIPT = """(async () => {
   press('KeyI'); await wait(400);
   document.querySelector('#game-panel [data-act="cards"]')?.click(); await wait(400);
   out.pocket = panel()?.querySelector('h2')?.textContent === 'Your pocket deck';
-  press('Escape');
+  press('Escape'); await wait(300);
+  // (the ones on the list that open a card of their own: all of it on the screen)
+  out.offscreen = [];
+  for (const id of ['murals', 'itemhunt', 'nightrun']) {
+    press('KeyJ'); await wait(400);
+    document.querySelector(`#game-panel [data-act="go"][data-id="${id}"]`)?.click(); await wait(500);
+    const card = document.querySelector('.popover:popover-open'), r = card?.getBoundingClientRect();
+    if (!r || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) out.offscreen.push(id);
+    card?.hidePopover();
+  }
   return JSON.stringify(out);
 })()"""
 
@@ -450,11 +459,14 @@ def boot_test(dt, seconds=150):
             line(played.get("cards") == 3 and played.get("title") == "The Witch of the Diag", f"F again: she lays {played.get('cards')} cards ({played.get('title')})")
             line(played.get("radio") == "Hail to the Victors", f"Teleport → The Michigan Car, F: the radio plays {played.get('radio')!r}")
             line(played.get("pocket"), "I, far from the witches: the pocket deck in your bag asks what kind of reading")
+            line(played.get("offscreen") == [], "To do, Go: the murals', the Item Hunt's and the Night Run's cards open on the screen"
+                 if played.get("offscreen") == [] else f"off the screen: {', '.join(played.get('offscreen') or ['(not reached)'])}")
         line(not errors, "no errors thrown" if not errors else f"{len(errors)} error(s):")
         for e in errors[:8]:
             print(f"      {RED}{e}{END}")
         ok = (built is not None and drawn is not None and not missing and parked and not errors and played.get("chooser")
-              and played.get("cards") == 3 and played.get("radio") == "Hail to the Victors" and played.get("pocket"))
+              and played.get("cards") == 3 and played.get("radio") == "Hail to the Victors" and played.get("pocket")
+              and played.get("offscreen") == [])
     finally:
         server.kill()
     return ok
