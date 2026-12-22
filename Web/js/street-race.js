@@ -8,6 +8,7 @@
 // while a race is on (traffic.js setEventRun, as for the Night Run); a crash still counts.
 import * as THREE from 'three/webgpu';
 import { save, load, log } from '../lamp-game.js';
+import { report } from './game-events.js';
 
 const SPACING = 230; // metres between checkpoints along the route
 const REACH = 15; // how near a ring's middle the car must pass
@@ -282,10 +283,14 @@ export class StreetRace {
     this.map.raceRoute = null;
     if (this.map.waypoint?.name === 'Finish') this.map.waypoint = null;
     this.traffic?.setEventRun?.(false);
+    report('streetrace', { time: t, best: isBest });
     this.notice(`${isBest ? 'New best! ' : ''}${formatRaceTime(t)} to ${this.route.to}${isBest ? '' : was} · Y to race it again`, 5);
     this.drawHud();
     this.onChange();
   }
+
+  // the result put away before its time, with something else begun
+  putAway() { if (this.state === 'done') { this.state = 'idle'; this.el.hidden = true; } }
 
   // Y: during a run or just after one, the same route again; otherwise a new one from here
   key() {

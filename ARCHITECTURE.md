@@ -103,6 +103,7 @@ are not part of normal browser startup.
 | Change | Start here | Usually also inspect |
 | --- | --- | --- |
 | HUD layout, labels, menus, visual styling | `Web/index.html`, `Web/css/style.css` | `Web/js/main.js`, `city-map.js`, touch/gamepad controls |
+| Something to do: its reward, place, start or finish | `Web/js/bucket-list.js`, `things-to-do.js` | `game-panel.js`, `game-events.js`, `docs/features/bucket-list.md` |
 | Player controls, cameras, vehicle behavior | `Web/js/controllers.js`, `cameras.js`, relevant vehicle module | `gamepad-controls.js`, `touch-controls.js`, `vehicle-physics.js` |
 | A visual world feature | its focused module in `Web/js/` | `main.js` for construction/update wiring; `tsl-materials.js` for shaders |
 | Performance, tiers, culling, streamed content | `device-tier.js`, `scene-culling.js`, `gpu-only.js` | `terrain.js`, `yards.js`, `main.js` |
@@ -117,6 +118,8 @@ are not part of normal browser startup.
   `README.md` documents this as the normal run path.
 - Run `Assets/Tools/check-js.sh` (optionally with file paths) for syntax checks
   of ES modules. There is no conventional package-manager test/build pipeline.
+- Run `./tests/run.sh` for every test that runs in Node, or `./tests/run.sh name` for
+  the files with that name in their path. It needs Node 22 or later.
 - Treat checked-in generated data as source-controlled artifacts: when a tool
   change affects output, review and commit both the tool and the resulting
   runtime files.

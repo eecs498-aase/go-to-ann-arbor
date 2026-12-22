@@ -25,6 +25,7 @@ import { cityUniforms } from './tsl-materials.js';
 import { RaceAudio } from './night-run-audio.js';
 import { RaceCrowd } from './night-run-crowd.js';
 import { RivalField } from './night-run-rivals.js';
+import { report } from './game-events.js';
 
 // the car the run is driven in: the player's own (controllers.js OWN_CAR)
 export const RUN_CAR = { kind: 'sports', hex: 0xffcb05, style: 0, nos: true };
@@ -718,6 +719,7 @@ export class NightRun {
         this.audio.finish(o.newBest);
         this.audio.cheer(1, 0);
         this.dressing.celebrate(o.newBest);
+        report('nightrun', { time: e.t, best: o.newBest, medal: o.medal });
         this.showCard();
         log(`[nightrun] finish ${formatTime(e.t)} on ${course.name} (gates ${run.splits.map(formatTime).join(' ')})${o.medal ? ` · ${o.medal}` : ''}${o.newBest ? ` · new best${was ? `, was ${formatTime(was.t)}` : ''}, ghost ${run.track.length / 4} poses` : ` · best ${formatTime(was.t)} kept`}${o.finishGap !== null ? ` · ${formatGap(o.finishGap)} on ${o.record ? 'the course record' : 'the ghost'}${o.beatRecord ? ', beaten' : ''}` : ''}`);
         this.route();

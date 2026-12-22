@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 import { vertexColor, normalView, positionViewDirection, vec3 } from 'three/tsl';
 import { groundHeight } from './terrain.js';
 import { log, save, load } from '../lamp-game.js';
+import { report } from './game-events.js';
 
 // the animals, by level: hit points, speed (m/s), and their shape in metres (body length, height at the shoulder) and
 // colours
@@ -400,6 +401,7 @@ export class NightAnimals {
       an.fleeing = 0.001;
       this.score++;
       this.tonight = (this.tonight || 0) + 1;
+      report('creatures', { kind: an.a.kind });
       if (this.verbose) log(`[night animals] chased off a ${an.a.kind} (${this.score})`);
       if (an.a.boss) { this.endRound(true); return; }
       const next = GUN[this.tier];

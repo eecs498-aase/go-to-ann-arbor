@@ -6,6 +6,7 @@ import { PersonCrowd, PERSON_STYLE, gameDayRig, disposeGameDayCrowd } from './mi
 import { GAME_DAY_ACTIVITIES, GAME_DAY_ACTIVITY_LAYOUTS, GAME_DAY_PROJECTILE_MS,
   gameDayResultColor, gameDayProjectilePose, startGameDayActivity, gameDayActivityMeter,
   pressGameDayActivity, tickGameDayActivity } from './michigan-game-day-activities.js';
+import { report } from './game-events.js';
 
 // Pioneer uses the open southwest corner of W Stadium Blvd and S Main St; the other checkpoints use mapped parking.
 const STOPS = [
@@ -465,6 +466,7 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
       if (visited.has(stop.id) || Math.hypot(x - stop.x, z - stop.z) > 4.8) continue;
       if (Math.abs(y - groundHeight(stop.x, stop.z)) > 3.5) continue;
       visited.add(stop.id);
+      if (visited.size === STOPS.length) report('gameday');
       saveQuest();
       render();
     }
@@ -497,7 +499,7 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
   return {
     update,
     tryInteract,
-    // how the tailgate quest stands, for the one Active panel (main.js activeQuestRows): visits made, and the next
+    // how the tailgate quest stands, for the one card (things-to-do.js rows): visits made, and the next
     // tailgate not yet visited
     get progress() {
       const next = STOPS.find((stop) => !visited.has(stop.id));

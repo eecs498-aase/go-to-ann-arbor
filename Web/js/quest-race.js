@@ -71,7 +71,8 @@ export class RacePlay {
   // it and a bright line across the road at its foot
   makeGate() {
     const g = new THREE.Group(), parts = {};
-    const add = (key, geo) => { const m = new THREE.Mesh(geo, null); m.frustumCulled = false; m.renderOrder = 6; (parts[key] ??= []).push(m); g.add(m); return m; };
+    // (dressed as a gate still to come from the start: a mesh with no material at all stops whatever walks the scene)
+    const add = (key, geo) => { const m = new THREE.Mesh(geo, this.looks.later[key]); m.frustumCulled = false; m.renderOrder = 6; (parts[key] ??= []).push(m); g.add(m); return m; };
     for (const side of [-1, 1]) {
       add('solid', this.geo.post).position.set(side * GATE_HALF, POST_H / 2, 0);
       add('beam', this.geo.beam).position.set(side * GATE_HALF, POST_H + BEAM_H / 2, 0);

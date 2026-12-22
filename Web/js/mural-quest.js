@@ -1,5 +1,6 @@
 import { ART_PLACES, MURALS } from './art-places.js';
 import { makePostcardPng } from './mural-postcard.js';
+import { report } from './game-events.js';
 
 const viewingRadius = 12;
 const stops = [
@@ -42,7 +43,6 @@ const messages = {
 };
 
 export function createMuralQuest({ controller, map, previews }) {
-  const button = document.getElementById('btn-mural-quest');
   const notebook = document.getElementById('mural-quest');
   const progress = document.getElementById('mural-quest-progress');
   const clue = document.getElementById('mural-quest-clue');
@@ -139,9 +139,6 @@ export function createMuralQuest({ controller, map, previews }) {
   });
   // Keep keyboard activation inside the notebook from also steering the player.
   notebook.addEventListener('keydown', (event) => event.stopPropagation());
-  button.addEventListener('keydown', (event) => {
-    if (event.code === 'Space') event.stopPropagation();
-  });
 
   answers.addEventListener('click', (event) => {
     const choice = event.target.closest('button[data-answer]');
@@ -156,6 +153,7 @@ export function createMuralQuest({ controller, map, previews }) {
       return;
     }
     stopIndex += 1;
+    if (stopIndex === stops.length) report('murals');
     clearQuestWaypoint();
     render();
     (stopIndex === stops.length ? postcard : clue).focus();
@@ -209,7 +207,7 @@ export function createMuralQuest({ controller, map, previews }) {
     update() {
       if (notebook.matches(':popover-open')) render();
     },
-    // how the notebook stands, for the one Active panel (main.js activeQuestRows): stamps so far, the next clue, and
+    // how the notebook stands, for the one card (things-to-do.js rows): stamps so far, the next clue, and
     // where its mural is
     get progress() {
       const stop = stops[stopIndex];

@@ -3,6 +3,7 @@ import { load, save } from '../lamp-game.js';
 import { groundHeight } from './terrain.js';
 import { PIONEER_TRACK_CENTER } from './football-fields.js';
 import { LIFT } from './ground-lifts.js';
+import { report } from './game-events.js';
 
 const [cx, cz] = PIONEER_TRACK_CENTER;
 const rings = [
@@ -39,8 +40,7 @@ export class ParachuteDarts {
     this.status = document.getElementById('darts-status');
     this.bestLabel = document.getElementById('darts-best');
     this.retry = document.getElementById('darts-retry');
-    const play = document.getElementById('play-darts');
-    play.onclick = this.retry.onclick = () => this.start();
+    this.retry.onclick = () => this.start();
     document.getElementById('darts-exit').onclick = () => this.close();
     const saved = load(bestKey);
     this.best = Number.isFinite(saved) && saved >= 0 ? saved : null;
@@ -80,6 +80,7 @@ export class ParachuteDarts {
     } else {
       this.status.textContent = ring ? ring.label + ' ' + distance.toFixed(1) + ' m from center.'
         : 'Missed by ' + (distance - rings[rings.length - 1].radius).toFixed(1) + ' m.';
+      if (ring) report('darts', { distance });
       if (this.best === null || distance < this.best) {
         this.best = distance;
         save(bestKey, distance);
@@ -93,6 +94,8 @@ export class ParachuteDarts {
     this.bestLabel.hidden = this.best === null;
     if (this.best !== null) this.bestLabel.textContent = 'Closest landing · ' + this.best.toFixed(1) + ' m from center';
   }
+
+  get playing() { return !this.panel.hidden; }
 
   update() {
     if (this.panel.hidden) return;

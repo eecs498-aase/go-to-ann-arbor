@@ -25,6 +25,7 @@ import { eventPhase, eventWords } from './fight-night-schedule.js';
 import { holdShow, guard, strike } from './fight-night-show.js';
 import { FIGHTERS } from './fight-night-timeline.js';
 import { MOVES, LEVELS, ROUND_SECONDS, newMatch, stepMatch } from './fight-night-rules.js';
+import { report } from './game-events.js';
 
 const CANVAS_Y = 1.205; // feet on the ring's canvas, over the turf (fight-night-arena.js DECK)
 const REACH = 6.5; // how near the middle of the ring (in its own square metres) F offers a fight: the ramp's top too
@@ -200,7 +201,7 @@ export class FightNightPlay {
     return { x: dx * c - dz * s, z: dx * s + dz * c };
   }
 
-  // a spot on the floor beside the ring, facing it, where F offers a fight: Activities > Fight Night goes there
+  // a spot on the floor beside the ring, facing it, where F offers a fight: the list's Go goes there
   // (main.js; student-features). Ring square metres back to the world: the inverse of toRing's turn
   ringside() {
     if (!STADIUM?.pitch) return null;
@@ -400,7 +401,7 @@ export class FightNightPlay {
         case 'bell': this.bell?.(this.frame.position); break;
         case 'fight': this.flash('FIGHT!'); cheer(0.6, 1.5); break;
         case 'up': this.flash(e.who === 0 ? 'BACK ON YOUR FEET!' : `${OPPONENTS[m.level].short.toUpperCase()} IS UP!`); break;
-        case 'over': cheer(1, 8); break;
+        case 'over': cheer(1, 8); if (m.winner === 0) report('fight', { bout: o.card?.bout ?? null }); break;
       }
     }
     if (o.level !== m.level) { o.level = m.level; this.els.themName.textContent = OPPONENTS[m.level].name; this.hud.style.setProperty('--them', OPPONENTS[m.level].color); }

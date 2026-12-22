@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, smoothstep, uniform } from 'three/tsl';
 import { TRIAL_WEAPONS } from './trial-weapons.js';
+import { report } from './game-events.js';
 
 export const DIAG_SHRINE_SITE = { x: 847.5, z: 297.5 };
 export const DIAG_SHRINE_RANGE = 60;
@@ -353,6 +354,7 @@ export function createShrineTrial({ at, player, combat, findGround, spawnClear, 
       cleared = index + 1;
       bestCleared = Math.max(bestCleared, cleared);
       advanceCheckpoint(cleared + 1);
+      report('shrine', { wave: cleared });
       if (cleared === waves.length) end('Diag Shrine Trial complete', true);
       else {
         combat.clearTrialAttacks?.();

@@ -57,15 +57,16 @@ suite('Vibe: the witch’s pick from the Future card', () => {
 });
 
 suite('Vibe: the picker', () => {
-  test('J and the music button open it; Escape closes it; J typed in its box is just a letter', () => {
+  test('the menu’s Music vibe item opens it and Escape closes it; J is the bucket list’s key, not this', async () => {
+    const html = await (await fetch('/index.html')).text();
+    assert(html.includes('id="btn-vibe"'), 'the item is in the game’s ⋯ menu');
+    const item = document.createElement('button');
+    item.id = 'btn-vibe'; document.body.appendChild(item);
+    cleanup(() => item.remove());
     const { v } = makeVibe();
-    assert(document.getElementById('btn-vibe'), 'the music button is in the top bar');
-    key('KeyJ'); assert(v.open && !v.panel.hidden);
+    item.click(); assert(v.open && !v.panel.hidden);
     key('Escape'); assert(!v.open);
-    v.button.click(); assert(v.open);
-    const typed = key('KeyJ', v.input);
-    eq(typed.defaultPrevented, false); assert(v.open, 'still open');
-    v.toggle(false);
+    eq(key('KeyJ').defaultPrevented, false); assert(!v.open, 'J is left alone');
   });
   test('it lists every vibe and Ann Arbor radio', () => {
     const { v } = makeVibe();

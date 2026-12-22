@@ -1,5 +1,6 @@
 import { DIAG_M_CENTER, DIAG_M_RADIUS } from './diag-m.js';
 import { groundHeight } from './terrain.js';
+import { report } from './game-events.js';
 
 const OBJECTIVE_RADIUS = 8;
 const GROUND_TOLERANCE = 0.45; // Allows the game's 0.22 m sidewalks and ordinary ground transitions.
@@ -47,7 +48,7 @@ export function createBlockMQuest(panel) {
   render();
 
   return {
-    // how the curse stands, for the one Active panel (main.js activeQuestRows): the riddle to solve and where it leads
+    // how the curse stands, for the one card (things-to-do.js rows): the riddle to solve and where it leads
     get progress() {
       const at = state === 'active' ? OBJECTIVES[solved] : null;
       return { state, solved, total: OBJECTIVES.length, riddle: at?.riddle ?? null, where: at && { x: at.x, z: at.z } };
@@ -70,7 +71,7 @@ export function createBlockMQuest(panel) {
         state = 'active';
       } else {
         solved++;
-        if (solved === OBJECTIVES.length) state = 'complete';
+        if (solved === OBJECTIVES.length) { state = 'complete'; report('blockm'); }
       }
       render();
     },

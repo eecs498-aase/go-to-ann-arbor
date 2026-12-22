@@ -693,7 +693,9 @@ class ThirdPersonControllerManager {
       power: ['KeyZ'],
       boost: ['ShiftLeft', 'ShiftRight']
     };
-    const actionsByCode = new Map(Object.entries(bindings).flatMap(([action, codes]) => codes.map((code) => [code, action])));
+    // (a key can be more than one action's: Z is the fire truck's water in it and a character's power on foot)
+    const actionsByCode = new Map();
+    for (const [action, codes] of Object.entries(bindings)) for (const code of codes) actionsByCode.set(code, [...(actionsByCode.get(code) || []), action]);
     this._pressedCodes = new Set();
     this._keyboardKeys = {};
     this._touchKeys = {};
@@ -712,17 +714,19 @@ class ThirdPersonControllerManager {
       }
       // and a shortcut (Cmd, Ctrl or Alt with a key) presses nothing
       if (isDown && (e.metaKey || e.ctrlKey || e.altKey)) return;
-      const action = actionsByCode.get(e.code);
+      const actions = actionsByCode.get(e.code);
       // nor while the full map is open over the city (main.js sets keysSuspended): the arrows and Space are the map's
       // then, and a key held from before mustn't drive on blind under it as it repeats
-      if (!action || (isDown && (isTypingInField(e) || this.keysSuspended))) return;
+      if (!actions || (isDown && (isTypingInField(e) || this.keysSuspended))) return;
       // A nearby interaction can claim E before it becomes the person's jump / a vehicle's ascent.
       if (isDown && e.code === 'KeyE' && this.interactOnE?.(e)) return;
       if (isDown) this._pressedCodes.add(e.code);
       else this._pressedCodes.delete(e.code);
       // Releasing one binding must not cancel another key held for the same action.
-      this._keyboardKeys[action] = bindings[action].some((code) => this._pressedCodes.has(code));
-      this._blendInput(action);
+      for (const action of actions) {
+        this._keyboardKeys[action] = bindings[action].some((code) => this._pressedCodes.has(code));
+        this._blendInput(action);
+      }
     };
 
     if (enabled) {
@@ -3179,6 +3183,9 @@ class ThirdPersonControllerManager {
     return W;
   }
 
+  // The player's car made good as new, in the look it has (a repair: main.js)
+  repairCar() { this.restyleCar({ ...this.carLook }); }
+
   // The player's car hit (`dv` m/s of its speed taken) at (hx, hz), pushed along (nx, nz), at height `hy` over the
   // ground (its bumpers' when not said): its health and its body dented (car-damage.js). A scrape along a wall gives
   // many small hits a frame apart: only a harder one than the last, or the next after a moment, counts again.
@@ -3192,6 +3199,8 @@ class ThirdPersonControllerManager {
   // (the same, the hit's place and the way it pushed in the car's own frame: a tumbling car's roof or side on the ground)
   hurtLocal(car, dv, at, dir) {
     const d = car?.dmg;
+    // (armor, from the garage, takes some of every hit: store.js)
+    dv *= this.upgrades?.armor || 1;
     if (!d || d.blown || car.bike || car.train || !(dv > 2.5)) return;
     const now = performance.now();
     if (now - (d.lastAt || 0) < 160 && dv < (d.lastDv || 0) * 1.3) return;
@@ -5021,7 +5030,8 @@ class ThirdPersonControllerManager {
       // under a gas station's canopy, stopped or creeping (main.js sets `pump`): filled in about a second, the gas
       // hissing in (audio-system.js nitrous), and a puff of vapour as it's full (`vented`, counted: skid-effects.js)
       const filling = !want && nos.pump && nos.left < 1 && Math.abs(c.speed) < 9;
-      nos.left = want ? Math.max(0, nos.left - dt / NOS.seconds) : Math.min(1, nos.left + dt / (filling ? NOS.pump : NOS.refill));
+      // (a bigger bottle, from the garage: store.js)
+      nos.left = want ? Math.max(0, nos.left - dt / (NOS.seconds * (this.upgrades?.nitrous || 1))) : Math.min(1, nos.left + dt / (filling ? NOS.pump : NOS.refill));
       if (filling && nos.left >= 1) nos.vented = (nos.vented || 0) + 1;
       nos.filling = filling && nos.left < 1;
       nos.on += ((want ? 1 : 0) - nos.on) * (1 - Math.exp(-dt * (want ? 7 : 5)));

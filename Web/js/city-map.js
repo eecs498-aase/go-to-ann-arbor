@@ -1,3 +1,4 @@
+import { gatherPins, drawThings, pinAt, pinWords } from './map-things.js';
 import { student } from './backpack-quest.js';
 import { MapImagery } from './map-imagery.js';
 import { EAGLE_THERMALS } from './eagle-flight.js';
@@ -1249,6 +1250,9 @@ class CityMapSystem {
         }
 
         if (this.cursor.on) this.showCursor(false);
+        const pin = this.booberDestinationMode ? null : pinAt(this.pins, mx, my);
+        if (pin !== this.hotPin) { this.hotPin = pin; this.fullCanvas.style.cursor = pin ? 'pointer' : ''; this.queueFullMap(); }
+        if (pin && this.elHoverInfo) { this.elHoverInfo.textContent = pinWords(pin); return; }
         if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
           const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
           if (this.elHoverInfo) {
@@ -1316,6 +1320,13 @@ class CityMapSystem {
         this.queueFullMap();
       }, { passive: false });
     }
+  }
+
+  // the bucket list's pins on the view as it stands (map-things.js); `things()` is main.js's
+  pinsNow(v) {
+    const w = v.w / 2, h = v.h / 2;
+    this.pins = this.things ? gatherPins(this.things(), (x) => v.toX(x) + w, (z) => v.toY(z) + h) : [];
+    return this.pins;
   }
 
   /**
@@ -1452,6 +1463,9 @@ class CityMapSystem {
       if (this.selectBooberDestination(wPos)) this.toggleFullMap(false);
       return;
     }
+    // one of the bucket list's pins: what's there is opened, not landed on
+    const pin = pinAt(this.pins, mx, my);
+    if (pin && this.onThings) { this.onThings(pin.things); return; }
     // Snap activity signs to their landmark so main.js can place the player on foot.
     const r = 12 / this.viewZoom;
     let spot = null, best = r;
@@ -2446,7 +2460,12 @@ class CityMapSystem {
       ({ x: toX(boober.x), y: toY(boober.z), r: 8 * iconScale(v.s) }));
     drawBooberMarkers(ctx, booberMarkers, px, py);
 
-    drawShrine(ctx, v, this.shrine);
+    ctx.restore();
+    // (over everything else: what there is to do is what the map's opened for)
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pins = this.pinsNow(v), hot = this.hotPin && pins.find((p) => p.things[0].id === this.hotPin.things[0].id);
+    drawThings(ctx, pins, hot || null);
     ctx.restore();
     this.drawOverview(ctx, v, ent);
   }

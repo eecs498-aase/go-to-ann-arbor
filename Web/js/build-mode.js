@@ -11,6 +11,7 @@ import { HeldItems } from './held-items.js';
 import { BuildGrid, PIECES, MATERIALS } from './build-grid.js';
 import { BuildPlacer } from './build-place.js';
 import { Chests, rollLoot, REACH } from './chests.js';
+import { report } from './game-events.js';
 
 export const TOOLS = [
   { id: 'gun', name: 'Gun' },
@@ -209,6 +210,7 @@ export class BuildMode {
     found.push([`+${loot.wood} wood`, this.woodEl], [`+${loot.metal} metal`, this.metalEl]);
     found.forEach(([text, el], i) => setTimeout(() => this.pop(text, el), i * 250));
     this.draw();
+    report('build', { gun: loot.gun });
     log(`[build] chest opened: ${loot.gun || 'no gun'}, +${loot.wood} wood, +${loot.metal} metal, ${(performance.now() - t0).toFixed(2)} ms`);
     return true;
   }

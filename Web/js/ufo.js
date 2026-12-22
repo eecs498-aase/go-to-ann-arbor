@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { uv, vec3, float, smoothstep, uniform } from 'three/tsl';
 import { groundHeight } from './terrain.js';
 import { log, random } from '../lamp-game.js';
+import { report } from './game-events.js';
 
 // Lamp: the UFO. At night, a player standing still on foot for 30 s hears a hum, then a saucer comes down and
 // circles them. It follows them for 20 s whatever they do, beaming up the street props around them (knockdowns.js
@@ -337,6 +338,7 @@ function createUfo({ scene, cm, knockdowns, lighting, audio, view, busy, forceOn
       if (down) st.landed += dt; else st.landed = 0;
       if (st.landed > 0.4 || st.t > 60) {
         rainDown();
+        report('ufo');
         if (st.t <= 60) say('Returning your belongings. Thank you for your cooperation.');
         go('leave');
       }

@@ -17,6 +17,7 @@ import { LANDMARKS } from './city-config.js';
 import { findRoute } from './city-map.js';
 import { speedLimitAt } from './speed-limits.js';
 import { PersonCrowd, PersonRig } from './pedestrians.js';
+import { report } from './game-events.js';
 
 const PICKUP_NEAR = 160, PICKUP_FAR = 520;     // m from the car a request comes from
 const TRIP_NEAR = 700, TRIP_FAR = 3200;        // m from the pickup to the drop-off
@@ -67,6 +68,8 @@ const KINDS = {
     onPolice: ['Lose them! LOSE THEM!', 'Ooh, a chase!'], bye: ['Best ride of my life.', 'Same time tomorrow?']
   }
 };
+// how many stars of wanted level each of them gets out at, the next time the car slows
+const LEAVES_AT = { nervous: 2, chill: 3, late: 4, thrill: 6 };
 // what a passenger says getting into a police cruiser or the ambulance (controllers.js `sirenKind`), and with its
 // siren going
 const SPECIAL_CAR = {
@@ -182,6 +185,7 @@ class RideShare {
 
   get inCar() { return this.cm.activeMode === 'car' && !this.cm.entities.car?.train; }
   get car() { return this.cm.entities.car; }
+  get stars() { return this.trafficSystem.wanted?.stars || 0; }
   play(s, opts) { if (this.soundOn()) sound.play(this.sounds[s], opts); }
 
   // U, the pad's d-pad down in a car, the touch Rides button: online; an offer taken; offline (with a passenger
@@ -231,6 +235,8 @@ class RideShare {
   // a new request: someone at a curb near the car, going to a landmark across town
   // `quiet`: offered in the panel only, leaving the notice bar to what just happened (a rating, a cancellation)
   request(quiet = false) {
+    // (nobody books a car the police are after)
+    if (this.stars) { this.wait = 1; return; }
     const p = this.car.position;
     const near = curbs().filter((c) => { const d = Math.hypot(c.x - p.x, c.z - p.z); return d > PICKUP_NEAR && d < PICKUP_FAR; });
     if (!near.length) { this.wait = 1; return; }
@@ -351,8 +357,10 @@ class RideShare {
         if (s > 0.08) this.react('hit', 0.5 + s * 1.5, s > 0.25 ? r.k.onHit : null);
       }
       // the police after the car
-      const stars = this.trafficSystem.wanted?.stars || 0;
+      const stars = this.stars;
       if (stars > r.stars) this.react('police', stars - r.stars, r.k.onPolice);
+      // (and it's more than most of them signed up for: out at the first chance, but for the ones who came for this)
+      if (stars >= LEAVES_AT[r.kind] && speed < STOPPED * 3) { this.rate(1, 0, 0, 'police'); return; }
       r.stars = stars;
       if (stars && r.kind === 'nervous') r.mood = Math.max(0, r.mood - 2 * dt);
       // well over the limit
@@ -414,7 +422,9 @@ class RideShare {
     st.rides += 1; st.starsSum += stars; st.earned += fare + tip; st.best = Math.max(st.best, fare + tip);
     try { save('rideStats', st); } catch { /* storage full or off */ }
     if (fare + tip > 0) this.pay(fare + tip, `A2 Rides: ${r.name} to ${r.place}`);
-    if (how === 'left') this.notice(`${r.name} gave up and walked. ${starsText(stars)}`, 3.5);
+    if (how === 'done') report('rides', { stars });
+    if (how === 'police') this.notice(`${r.name} got out: “I'm not going to jail for a ride.”`, 3.5);
+    else if (how === 'left') this.notice(`${r.name} gave up and walked. ${starsText(stars)}`, 3.5);
     else {
       this.play('cash');
       this.notice(`${r.name}: “${pick(r.k.bye)}”  ${starsText(stars)}  ${money(fare)}${tip ? ` + ${money(tip)} tip` : ''}`, 4.5);
@@ -435,7 +445,7 @@ class RideShare {
       this.el.classList.remove('offer');
       l2.classList.remove('late');
       arrow.style.visibility = 'hidden';
-      l1.textContent = this.inCar ? 'Online · waiting for a request…' : 'Online · get back in a car';
+      l1.textContent = !this.inCar ? 'Online · get back in a car' : this.stars ? 'Nobody books you with the police behind you' : 'Online · waiting for a request…';
       l2.textContent = `${st.rides} ride${st.rides === 1 ? '' : 's'} · best fare ${money(st.best)}`;
       return;
     }

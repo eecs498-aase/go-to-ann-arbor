@@ -1,3 +1,5 @@
+import { report } from './game-events.js';
+
 const objectives = [
   { id: 'burton', instruction: 'Visit the east side of Burton Tower',
     clue: 'The clocks have four faces, but only one has a doorway below it. Stand outside that door.',
@@ -67,6 +69,7 @@ export class LandmarkWalk {
     this.completed++;
     this.active = this.completed < this.stops.length;
     this.searching = false;
+    if (!this.active) report('cluehunt');
     const heading = !this.active ? 'Mission complete' : this.mode === 'hunt' ? 'Clue solved' : 'Objective complete';
     return `${heading} · ${this.completed}/${this.stops.length}\n${stop.name}`;
   }

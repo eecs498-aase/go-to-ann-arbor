@@ -1,5 +1,6 @@
 // Session-only delivery rounds with phone offers. Dependencies are supplied by main.js so the rules can run without the renderer.
 import { deliveryBuildingDistance } from './food-delivery-buildings.js';
+import { report } from './game-events.js';
 export const DELIVERY_RULES = Object.freeze({ seconds: 120, pickupRadius: 15, dropOffRadius: 5,
   minDistance: 250, maxDistance: 900, restaurantRadius: 600, arrivalSeconds: 45, acceptanceSeconds: 15, historyLimit: 8, startingRating: 3, maxRating: 5, minimumRating: 2, deliveryRating: 0.25, failureRating: 0.5, hudInterval: 0.1,
   // what a delivery pays into the wallet (money.js, student-features), plus a tip of a dollar a rating star
@@ -81,8 +82,8 @@ export class DeliveryAddressIndex {
 }
 
 export class FoodDelivery {
-  constructor({ restaurants, loadAddresses, position, canInteract, map, deliveryArea = () => null, confirmTeleport = () => true, notice = () => {}, onChange = () => {}, random = Math.random, pay = () => {} }) {
-    Object.assign(this, { restaurants, loadAddresses, position, canInteract, map, deliveryArea, notice, onChange, random, pay });
+  constructor({ restaurants, loadAddresses, position, canInteract, map, deliveryArea = () => null, confirmTeleport = () => true, notice = () => {}, onChange = () => {}, random = Math.random, pay = () => {}, refused = () => '' }) {
+    Object.assign(this, { restaurants, loadAddresses, position, canInteract, map, deliveryArea, notice, onChange, random, pay, refused });
     this._confirmTeleport = confirmTeleport;
     this.state = 'idle'; this.round = 0; this.delivered = 0; this.failed = 0; this.declined = 0; this.total = 0;
     this.rating = DELIVERY_RULES.startingRating; this.roundRemaining = 0; this.quota = 2; this.failureReason = '';
@@ -224,6 +225,9 @@ export class FoodDelivery {
   interact() {
     const action = this._interaction();
     if (!action) return false;
+    // (`refused`: why the restaurant won't hand it over just now, or '')
+    const no = action.pickup && this.refused();
+    if (no) { this.notice(no, 3); return true; }
     if (action.pickup) {
       for (const order of action.orders) { order.stage = 'to-drop-off'; order.remaining = DELIVERY_RULES.seconds; }
       this.notice(`Picked up ${action.orders.length} ${action.orders.length === 1 ? 'order' : 'orders'}. Delivery timers start at 2:00.`, 3);
@@ -235,6 +239,7 @@ export class FoodDelivery {
       const speedTip = Math.max(0, Math.floor((action.orders[0].remaining || 0) / 20));
       const earned = DELIVERY_RULES.pay + Math.round(this.rating) + speedTip;
       this.pay(earned, 'A2 Eats delivery');
+      report('eats', { rating: this.rating });
       this.notice(`Delivered! +$${earned}${speedTip ? ` (a $${speedTip} tip for speed)` : ''} · Rating +0.25 · ${this.rating.toFixed(2)}/5`, 3);
     }
     this._trimHistory(); this._nextStop(); this._changed(); return true;

@@ -229,7 +229,8 @@ function leafOf(c, fx, fz, t) {
 
 // The height at (fx, fz) on the plane through a triangle's corners
 function onPlane(c, t, fx, fz) {
-  const [ax, az, bx, bz, cx, cz] = t, size = c.size;
+  // (read by place, not taken apart as a list is, which goes through an iterator each time)
+  const ax = t[0], az = t[1], bx = t[2], bz = t[3], cx = t[4], cz = t[5], size = c.size;
   const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
   const l1 = ((bz - cz) * (fx - cx) + (cx - bx) * (fz - cz)) / det;
   const l2 = ((cz - az) * (fx - cx) + (ax - cx) * (fz - cz)) / det;
@@ -237,13 +238,24 @@ function onPlane(c, t, fx, fz) {
 }
 
 const scratch = new Int32Array(6);
+let scratchOf = null; // (the mesh the triangle in it is of)
+// Whether (fx, fz) is well inside a triangle, not on or by an edge, where which side it falls to matters
+function wellInside(t, fx, fz) {
+  const ax = t[0], az = t[1], bx = t[2], bz = t[3], cx = t[4], cz = t[5];
+  const d1 = (bx - ax) * (fz - az) - (bz - az) * (fx - ax);
+  const d2 = (cx - bx) * (fz - bz) - (cz - bz) * (fx - bx);
+  const d3 = (ax - cx) * (fz - cz) - (az - cz) * (fx - cx);
+  return (d1 > 1e-6 && d2 > 1e-6 && d3 > 1e-6) || (d1 < -1e-6 && d2 < -1e-6 && d3 < -1e-6);
+}
 // The ground's height at (x, z) on the city's mesh (held to its edge outside it)
 export function coreHeight(c, x, z) {
   const max = c.size - 1;
   let fx = (x - c.x0) / c.step, fz = (z - c.z0) / c.step;
   fx = fx < 0 ? 0 : fx > max ? max : fx;
   fz = fz < 0 ? 0 : fz > max ? max : fz;
-  return onPlane(c, leafOf(c, fx, fz, scratch), fx, fz);
+  // (asked for places beside each other mostly: the last one's triangle again, when it's well inside that)
+  if (scratchOf !== c || !wellInside(scratch, fx, fz)) { leafOf(c, fx, fz, scratch); scratchOf = c; }
+  return onPlane(c, scratch, fx, fz);
 }
 export const inCore = (c, x, z) => x >= c.x0 && z >= c.z0 && x <= c.x0 + (c.size - 1) * c.step && z <= c.z0 + (c.size - 1) * c.step;
 
@@ -570,5 +582,5 @@ export function drapeLayer(g, layer, tolerance) {
 
 // What the cutting depends on, as text, so a change to any of it makes the saved ground layers again (terrain.js)
 export const CORE_SOURCE = [baseHeight, digCell, digAt, levelAt, onDeck, riverbedOf, groundOf, tessellateLayer, drapeLayer,
-  leafOf, onPlane, coreHeight, cutToGround, deckLayerLift, deckLayer, overpassBuries, deckLift, indexLayer]
+  leafOf, onPlane, wellInside, coreHeight, cutToGround, deckLayerLift, deckLayer, overpassBuries, deckLift, indexLayer]
   .map((f) => f.toString()).join('\n');

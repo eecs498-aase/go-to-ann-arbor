@@ -32,6 +32,7 @@ import { gameTime } from './game-clock.js';
 import { BELL_TOWER } from './burton-bells.js';
 import { TAROT, WOLVERINE, ORACLE, FAE, LOTERIA, CELTIC, MAJOR_STOPS, TAROT_BY_ID, ORACLE_BY_ID, LOTERIA_BY_ID, SPREADS, SPREAD_BY_ID, GUIDANCE_DECKS, GUIDANCE_BY_ID, dayNumber } from './tarot-deck.js';
 import { drawTarot, drawOracle, drawLoteria, drawGuidance, cardBack, cardBackURL } from './card-art.js';
+import { report } from './game-events.js';
 
 // her table, a few steps east of the block M, and the M itself (diag-m.js)
 const TABLE = { x: 846.5, z: 296 };
@@ -457,8 +458,7 @@ class Witch {
   // ---------------------------------------------------------------------------------------------------------------
   buildDom() {
     document.querySelectorAll('.witch-panel, .witch-grimoire, .witch-quest').forEach((el) => el.remove());
-    // (the pocket deck, cards pulled anywhere, is Activities > Pull tarot cards: main.js calls pullCards; student-features
-    // keeps K for captions and the toolbar to its few buttons)
+    // (the pocket deck, cards pulled anywhere, is in the Bag: game-panel.js. K is the captions')
     document.documentElement.style.setProperty('--witch-back', `url(${cardBackURL()})`);
     this.panel = document.createElement('div');
     this.panel.className = 'witch-panel';
@@ -685,7 +685,7 @@ class Witch {
     return this.reading?.table === t ? 'Look at your reading' : 'Have your cards read';
   }
 
-  // K, or the top bar's cards button: a reading anywhere in town, from your pocket deck (by a witch's table, hers)
+  // The pocket deck in the Bag: a reading anywhere in town (by a witch's table, hers)
   pullCards() {
     if (this.dealing) return false;
     if (this.choosing) { this.confirmChoice(); return true; }
@@ -892,6 +892,8 @@ class Witch {
     this.reading.at = at;
     this.state.quest = { at, oracle, place: ORACLE_BY_ID.get(oracle).place, cards: cards.map((c) => c.id), peeks: [], bonus, stage: 'oracle', done: false };
     this.state.readings = (this.state.readings || 0) + 1;
+    // (the last card, the future's, is the luck they carry: bucket-list.js fortuneOf)
+    report('tarot', { card: { name: future.name, suit: future.suit, major: !!future.major } });
     if (wolverine) { this.state.wolverine = true; this.state.tarot = [...new Set([...this.state.tarot, WOLVERINE.id])]; }
     if (loteria) this.state.loteria = [...new Set([...this.state.loteria, loteria])];
     // (a guidance card is kept at once: advice doesn't wait on an errand; a Lotería one counts as the abuela's too)
@@ -1105,6 +1107,15 @@ class Witch {
     if (!q || q.done) return null;
     return q.stage === 'bonus' ? placeAt(q.bonus.place) : placeAt(q.place);
   }
+
+  // the errand for the game's one card and list (things-to-do.js), which show it in place of its own line
+  get errand() {
+    const q = this.state.quest, place = this.questPlace();
+    if (!place) return null;
+    const at = place.view || place;
+    return { title: q.stage === 'bonus' ? TAROT_BY_ID.get(q.bonus.card).name : ORACLE_BY_ID.get(q.oracle).name, place: place.name, x: at.x, z: at.z };
+  }
+  dropErrand() { if (this.state.quest) this.state.quest.done = true; this.persist(); this.drawQuest(true); }
 
   drawQuest(force = false) {
     const q = this.state.quest, place = this.questPlace();

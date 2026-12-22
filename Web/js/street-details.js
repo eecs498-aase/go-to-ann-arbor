@@ -11,7 +11,7 @@ import {
   ALL_STREETS,
   streetZ,
   SIGNAL_TIMING,
-  blockAt,
+  blockAt, cornersOf,
   fromOldFrame,
   BIG_PARK_BOUNDS as CPB,
   BLOCKS,
@@ -89,14 +89,18 @@ function woodsFloor(list) {
   const inFromCurb = (x, z) => {
     const b = blockAt(x, z);
     if (!b) return 0;
-    let d = Infinity;
-    const P = b.poly;
-    for (let a = 0, c = P.length - 1; a < P.length; c = a++) {
-      const ax = P[c].x, az = P[c].z, ex = P[a].x - ax, ez = P[a].z - az, L = ex * ex + ez * ez || 1;
-      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L));
-      d = Math.min(d, Math.hypot(x - ax - t * ex, z - az - t * ez));
+    let d2 = Infinity;
+    const P = cornersOf(b), n = P.length;
+    let ax = P[n - 2], az = P[n - 1];
+    for (let a = 0; a < n; a += 2) {
+      const ex = P[a] - ax, ez = P[a + 1] - az, L = ex * ex + ez * ez || 1;
+      let t = ((x - ax) * ex + (z - az) * ez) / L;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = x - ax - t * ex, dz = z - az - t * ez, e2 = dx * dx + dz * dz;
+      if (e2 < d2) d2 = e2;
+      ax = P[a]; az = P[a + 1];
     }
-    return d - SIDEWALK - 0.4;
+    return Math.sqrt(d2) - SIDEWALK - 0.4;
   };
   let kept = 0;
   for (let i = 0; i < n; i++) {
@@ -1556,7 +1560,8 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   // saplings beside three in four of their trees, drawn only within 160 m, so a wood reads as a thicket from its road
   if (TIER.name !== 'phone') {
     const W = woodsTrees(), bushes = [], floor = [];
-    const greens = [0x3d5c2a, 0x4a6a30, 0x557236, 0x3a5528, 0x5e7a3a];
+    // (a colour a shade, shared: there are 360,000 bushes)
+    const greens = [0x3d5c2a, 0x4a6a30, 0x557236, 0x3a5528, 0x5e7a3a].map((hex) => new THREE.Color(hex));
     // (Lamp: a wood's tree has its brush: a bush or a clump of saplings, and a second, smaller one round it from the
     // first in most, and the floor of leaves and brush under it, not the mown lawn: woodsFloor below)
     const brush = (x0, z0, r, second) => {
@@ -1564,7 +1569,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
         const a = r * 40 + k * 2.4, d = 1.6 + ((r * 7.3 + k * 0.37) % 1) * 2.6, x = x0 + Math.cos(a) * d, z = z0 + Math.sin(a) * d;
         const rad = (1.3 + ((r * 13.1 + k * 0.53) % 1) * 1.4) * (k ? 0.8 : 1);
         bushes.push({ x, y: groundHeight(x, z) + 0.13, z, yaw: a, w: rad * 2.2, h: rad * 1.4, len: rad * 1.9,
-          color: new THREE.Color(greens[Math.floor(r * 50 + k) % greens.length]) });
+          color: greens[Math.floor(r * 50 + k) % greens.length] });
       }
     };
     for (let i = 0; i < W.length; i += 3) {
@@ -1587,7 +1592,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       const a = r * 40, d = 1.6 + (r * 7.3 % 1) * 2.6, x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
       const rad = 1.3 + (r * 13.1 % 1) * 1.4;
       bushes.push({ x, y: groundHeight(x, z) + 0.13, z, yaw: a, w: rad * 2.2, h: rad * 1.4, len: rad * 1.9,
-        color: new THREE.Color(greens[Math.floor(r * 50) % greens.length]) });
+        color: greens[Math.floor(r * 50) % greens.length] });
     }
     // (Lamp: and the canopy's own woods on private land and in parks: a canopy tree (yards.js woodsTrees kind 1 or 2)
     // with three or more others within 10 m, in a run of unbroken canopy, and no building within 15 m, is in a wooded
@@ -1596,20 +1601,20 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     // grid: in full canopy a tree has two or three others within 8 m, three to five within 10; the houses' yards, under
     // the old streets' canopy, are kept by the distance to a building.) Where the city's canopy map leaves a real wood
     // out (most of Washtenaw's and Eisenhower's edges have a tree or two to 1,000 m²), there's nothing to put one by)
-    const fill = [], FC = 10, fillCells = new Map();
+    const fill = [], FC = 10, fillCells = new Map(), NONE = [];
     for (let i = 0; i < W.length; i += 3) {
       if (W[i + 2] === 0) continue;
-      const t = { x: W[i], z: W[i + 1] }, k = Math.floor(t.x / FC) + ',' + Math.floor(t.z / FC);
+      const t = { x: W[i], z: W[i + 1] }, k = cellKey(Math.floor(t.x / FC), Math.floor(t.z / FC));
       fill.push(t);
       if (!fillCells.has(k)) fillCells.set(k, []);
       fillCells.get(k).push(t);
     }
     const BC = 25, houseCells = new Set();
     for (const b of REAL_BUILDINGS) {
-      for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) houseCells.add((Math.floor(b.cx / BC) + a) + ',' + (Math.floor(b.cz / BC) + c));
+      for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) houseCells.add(cellKey(Math.floor(b.cx / BC) + a, Math.floor(b.cz / BC) + c));
     }
     const nearBuilding = (x, z) => {
-      if (!houseCells.has(Math.floor(x / BC) + ',' + Math.floor(z / BC))) return false;
+      if (!houseCells.has(cellKey(Math.floor(x / BC), Math.floor(z / BC)))) return false;
       const cx = Math.floor(x / BC), cz = Math.floor(z / BC);
       for (const b of nearBuildings(cx, cz)) {
         if (x > b.minX - 15 && x < b.maxX + 15 && z > b.minZ - 15 && z < b.maxZ + 15) return true;
@@ -1622,7 +1627,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       let n = 0;
       const cx = Math.floor(t.x / FC), cz = Math.floor(t.z / FC);
       for (let a = -1; a <= 1 && n < 3; a++) for (let c = -1; c <= 1 && n < 3; c++) {
-        for (const o of fillCells.get((cx + a) + ',' + (cz + c)) || []) if (o !== t && (o.x - t.x) ** 2 + (o.z - t.z) ** 2 < 100 && ++n >= 3) break;
+        for (const o of fillCells.get(cellKey(cx + a, cz + c)) || NONE) if (o !== t && (o.x - t.x) ** 2 + (o.z - t.z) ** 2 < 100 && ++n >= 3) break;
       }
       if (n < 3 || nearBuilding(t.x, t.z)) continue;
       floor.push(t.x, t.z, r);

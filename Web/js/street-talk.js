@@ -11,6 +11,7 @@ import * as THREE from 'three/webgpu';
 import { asset, hot, log } from '../lamp-game.js';
 import { districtAt } from './city-config.js';
 import { LIFE } from './street-life.js';
+import { report } from './game-events.js';
 
 // how near the player comes before someone speaks up (m): someone within FRONT right ahead first, else anyone within
 // REACH; and how far off the player may wander before it's over
@@ -199,7 +200,8 @@ class StreetTalk {
   next() {
     if (!this.who) return;
     this.line++;
-    if (this.line >= this.lines.length) { this.stop(); return; }
+    // (heard out to the end)
+    if (this.line >= this.lines.length) { this.stop(); report('talk'); return; }
     const text = this.lines[this.line];
     this.el.textContent = text;
     this.el.classList.add('show');

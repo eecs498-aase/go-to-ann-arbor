@@ -526,14 +526,14 @@ suite('Witch of Georgetown: the country club, and Maui, Ada and Nova', () => {
   });
 });
 
-suite('Pull cards anywhere: your pocket deck (K)', () => {
+suite('Pull cards anywhere: your pocket deck (in the Bag)', () => {
   const FAR = { x: 3000, z: 2000 }; // nowhere near a witch
-  test('K, far from every witch, pulls a reading from your pocket deck', async () => {
+  test('far from every witch, the deck in your Bag gives you a reading', async () => {
     const h = makeWitch();
     h.at(FAR.x, FAR.z);
-    eq(key('KeyK').defaultPrevented, true);
+    eq(h.w.pullCards(), true);
     assert(h.w.choosing?.pocket, 'your deck: choose first');
-    key('KeyK');
+    key('KeyF');
     assert(WITCH_POCKET.shuffles.some((l) => h.notices.at(-1).includes(l)), h.notices.at(-1));
     await waitFor(() => h.w.panelOpen, 2500, 'the pocket reading');
     eq(h.w.panel.querySelector('h2').textContent, 'Your pocket deck');
@@ -541,12 +541,10 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
     assert(h.w.reading.table.pocket);
     assert(h.w.tables.every((t) => !t.spread[0].visible), 'no witch’s table shows the cards');
   });
-  test('the top bar’s cards button does the same', async () => {
+  test('the chooser’s own Shuffle button does the same as F', async () => {
     const h = makeWitch();
     h.at(FAR.x, FAR.z);
-    const b = document.getElementById('btn-pocket');
-    assert(b, 'the button is in the top bar');
-    b.click();
+    h.w.pullCards();
     assert(h.w.choosing?.pocket);
     h.w.panel.querySelector('[data-act="shuffle"]').click();
     await waitFor(() => h.w.panelOpen, 2500, 'the pocket reading');
@@ -558,8 +556,8 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
     assert(h.w.panelOpen);
     h.at(FAR.x + 300, FAR.z);
     assert(h.w.panelOpen, 'not closed by moving: there’s no table to leave');
-    key('KeyK');
-    assert(!h.w.panelOpen, 'K again puts it away');
+    h.w.pullCards();
+    assert(!h.w.panelOpen, 'the deck again puts it away');
   });
   test('its errand comes true like any other, and Past readings say “from your pocket”', () => {
     const h = makeWitch();
@@ -572,9 +570,9 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
     h.w.openGrimoire('past');
     assert(h.w.grimoire.querySelector('.witch-past-kind').textContent.includes('from your pocket'));
   });
-  test('by a witch’s table, K is her reading, not your pocket’s', async () => {
+  test('by a witch’s table, the deck is her reading, not your pocket’s', async () => {
     const h = makeWitch();
-    key('KeyK');
+    h.w.pullCards();
     eq(h.w.choosing, h.w.tables[0]);
     key('KeyF');
     await waitFor(() => h.w.panelOpen, 2500, 'her reading');
@@ -583,14 +581,14 @@ suite('Pull cards anywhere: your pocket deck (K)', () => {
   test('the cards still don’t like sirens', () => {
     const h = makeWitch({ wantedStars: () => 4 });
     h.at(FAR.x, FAR.z);
-    key('KeyK');
+    h.w.pullCards();
     assert(!h.w.dealing && h.last().includes('sirens'));
   });
   test('your own deck works at new moon, when the witches are gone gathering', () => {
     const h = makeWitch();
     h.w.eggs = new Set(['new']); h.w.checkMoon();
     h.at(FAR.x, FAR.z);
-    key('KeyK');
+    h.w.pullCards();
     assert(h.w.choosing?.pocket, 'your deck still reads');
   });
   test('a Lotería card in your pocket deck has its own line', () => {
@@ -701,7 +699,7 @@ suite('Choosing a reading: the spread and a guidance deck', () => {
   test('the pocket deck asks too', () => {
     const h = makeWitch();
     h.at(3000, 2000);
-    key('KeyK');
+    h.w.pullCards();
     eq(h.w.panel.querySelector('h2').textContent, 'Your pocket deck');
     eq(h.w.panel.querySelectorAll('[data-spread]').length, 5);
   });

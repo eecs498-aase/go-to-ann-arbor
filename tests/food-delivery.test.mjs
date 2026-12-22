@@ -301,3 +301,16 @@ test('missing candidates leave the shift idle and preserve a null waypoint', asy
   const ctx = setup(); ctx.map.waypoint = null;
   await ctx.activity.startShift(); ctx.activity.endShift(); assert.equal(ctx.map.waypoint, null);
 });
+
+test('a restaurant can refuse to hand the food over, and the order waits',async()=>{
+  let police='Not with the police outside';
+  const ctx=setup({refused:()=>police}),{activity,map,notices}=ctx;
+  await activity.startShift();activity.acceptOrder(1);activity.selectOrder(1);ctx.move(map.waypoint);
+  assert.equal(activity.interact(),true);
+  assert.equal(notices.at(-1),police);
+  assert.equal(activity.status().stage,'to-pickup');
+  police='';
+  assert.equal(activity.interact(),true);
+  activity.selectOrder(1);
+  assert.equal(activity.status().stage,'to-drop-off');
+});

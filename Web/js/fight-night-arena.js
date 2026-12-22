@@ -117,7 +117,7 @@ function buildFightNightArena(group) {
   });
   const canvasMat = new THREE.MeshStandardNodeMaterial({ map: canvasTex, roughness: 0.9 });
   // lit by the spots overhead at night
-  canvasMat.emissiveNode = texture(canvasTex).rgb.mul(night.mul(0.6));
+  canvasMat.emissiveNode = texture(canvasTex).rgb.mul(night.mul(0.14));
   add(canvasMat, new THREE.PlaneGeometry(RING, RING).rotateX(-Math.PI / 2).translate(0, DECK + 0.005, 0));
   box(deck, -RING / 2, RING / 2, 0, DECK, -RING / 2, RING / 2);
   // the skirt round it: blue, FIGHT NIGHT in maize, the same picture on all four sides
@@ -180,7 +180,7 @@ function buildFightNightArena(group) {
     g.fillStyle = '#ffcb05'; g.fillText('FIGHT NIGHT', w / 2, h / 2 + 8, w - 120);
   });
   const signMat = new THREE.MeshStandardNodeMaterial({ map: signTex, roughness: 0.5 });
-  signMat.emissiveNode = texture(signTex).rgb.mul(mix(float(0.5), float(2.4), night));
+  signMat.emissiveNode = texture(signTex).rgb.mul(mix(float(0.5), float(1.5), night));
   add(signMat, new THREE.PlaneGeometry(ARCH_X * 2 + 1.2, 2.0).translate(0, ARCH_TOP - 1.1, ARCH_Z + 0.72));
   // a video wall behind the arch: maize and blue bands that glow
   const wallTex = canvasTexture(512, 256, (g, w, h) => {
@@ -190,7 +190,7 @@ function buildFightNightArena(group) {
     g.fillStyle = fade; g.fillRect(0, 0, w, h);
   });
   const wallMat = new THREE.MeshStandardNodeMaterial({ map: wallTex, roughness: 0.4 });
-  wallMat.emissiveNode = texture(wallTex).rgb.mul(mix(float(0.3), float(1.6), night));
+  wallMat.emissiveNode = texture(wallTex).rgb.mul(mix(float(0.3), float(0.9), night));
   add(wallMat, new THREE.PlaneGeometry(ARCH_X * 2 - 1.4, 6).translate(0, DECK + 3.2, ARCH_Z - 0.3));
   box(steel, -ARCH_X, ARCH_X, DECK, DECK + 6.3, ARCH_Z - 0.65, ARCH_Z - 0.35);
 
@@ -237,7 +237,7 @@ function buildFightNightArena(group) {
   };
   // the spots onto the canvas
   beam(spots.map(([x, y, z]) => coneBetween([x, y - 0.4, z], [x * 0.12, DECK, z * 0.12], 1.9)),
-    beamMaterial(0xfff1d6, 0.22), 'FightNightSpotBeams');
+    beamMaterial(0xfff1d6, 0.06), 'FightNightSpotBeams');
   // two follow spots on the arch, down the ramp
   beam([-1, 1].map((s) => coneBetween([s * ARCH_X, ARCH_TOP + 0.2, ARCH_Z + 1], [0, RAMP_TOP, -28 + s * 8], 2.6)),
     beamMaterial(0xffffff, 0.16), 'FightNightRampBeams');
@@ -248,8 +248,8 @@ function buildFightNightArena(group) {
     washes.maize.push(coneBetween([x, TRUSS_Y + 0.2, z], [sx * 46, 10, z * 2.4], 7));
     washes.blue.push(coneBetween([x, TRUSS_Y + 0.2, z], [sx * 44, 6, z * 4.8 + (i % 2 ? 6 : -6)], 7));
   });
-  beam(washes.maize, beamMaterial(MAIZE, 0.18, { rate: 1.3, phase: 0 }), 'FightNightWashMaize');
-  beam(washes.blue, beamMaterial(0x2a6bff, 0.24, { rate: 1.3, phase: Math.PI }), 'FightNightWashBlue');
+  beam(washes.maize, beamMaterial(MAIZE, 0.12, { rate: 1.3, phase: 0 }), 'FightNightWashMaize');
+  beam(washes.blue, beamMaterial(0x2a6bff, 0.16, { rate: 1.3, phase: Math.PI }), 'FightNightWashBlue');
 
   // a pool of colored light on the turf round the ring, turning slowly between blue and maize
   {
@@ -258,7 +258,7 @@ function buildFightNightArena(group) {
     const d = uv().sub(0.5).length().mul(2);                    // 0 in the middle, 1 at the edge
     const swing = sin(time.mul(0.5)).mul(0.5).add(0.5);
     m.colorNode = mix(vec3(0.16, 0.42, 1.0), vec3(1.0, 0.8, 0.05), swing);
-    m.opacityNode = smoothstep(1.0, 0.35, d).mul(night).mul(0.35);
+    m.opacityNode = smoothstep(1.0, 0.35, d).mul(night).mul(0.12);
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(26, 26).rotateX(-Math.PI / 2).translate(0, 0.08, 0), m);
     pool.name = 'FightNightPool';
     pool.renderOrder = 1;
@@ -276,7 +276,7 @@ function buildFightNightArena(group) {
     const y1 = p.y.mul(cos(tilt)).sub(p.z.mul(sin(tilt))), z1 = p.y.mul(sin(tilt)).add(p.z.mul(cos(tilt)));
     m.positionNode = vec3(p.x.mul(cos(turn)).add(z1.mul(sin(turn))), y1, p.x.negate().mul(sin(turn)).add(z1.mul(cos(turn))));
     m.colorNode = vec3(0.85, 0.9, 1.0);
-    m.opacityNode = pow(float(1).sub(uv().y), float(1.4)).mul(night).mul(0.16);
+    m.opacityNode = pow(float(1).sub(uv().y), float(1.4)).mul(night).mul(0.045);
     const sl = new THREE.Mesh(geo, m);
     sl.name = 'FightNightSearchlight';
     sl.position.set(s * (STAGE_W / 2 - 1), DECK, STAGE_Z0 + 0.8);
@@ -295,7 +295,7 @@ function buildFightNightArena(group) {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       fog: false, side: THREE.FrontSide });
     m.colorNode = vec3(1.0, 0.82, 0.55);
-    m.opacityNode = pow(float(1).sub(uv().y), float(1.8)).mul(night).mul(0.22);
+    m.opacityNode = pow(float(1).sub(uv().y), float(1.8)).mul(night).mul(0.08);
     const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 12, 0, Math.PI * 2, 0, Math.PI / 2), m);
     dome.scale.set(118, 55, 140);
     dome.position.y = 19; // the rim, over the turf

@@ -13,6 +13,7 @@ import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { PITCH, CricketGround } from './cricket-ground.js';
+import { report } from './game-events.js';
 
 const BALLS = 12, WICKETS = 3;
 const BALL_R = 0.036;
@@ -137,6 +138,7 @@ export class CricketPlay {
   get active() { return !!this.on; }
 
   // on foot at the batting end's popping crease
+  get crease() { const [x, z] = at(POPPING, 0); return { x, z }; }
   spotNear(x, z) { const [cx, cz] = at(POPPING, 0); return Math.hypot(x - cx, z - cz) < 4; }
 
   start() {
@@ -192,6 +194,7 @@ export class CricketPlay {
     const o = this.on, left = WICKETS - o.wickets, best = load('cricketBest');
     const result = o.runs >= o.target ? `You win by ${left} ${left === 1 ? 'wicket' : 'wickets'}`
       : o.runs === o.target - 1 ? 'A tie' : `You lose by ${o.target - 1 - o.runs} ${o.target - 1 - o.runs === 1 ? 'run' : 'runs'}`;
+    if (o.runs >= o.target) report('cricket', { runs: o.runs });
     let note = '';
     if (!Number.isFinite(best) || o.runs > best) { save('cricketBest', o.runs); if (Number.isFinite(best)) note = ' · a new best'; }
     else note = ` · best ${best}`;

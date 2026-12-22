@@ -1,4 +1,5 @@
 import { random } from '../lamp-game.js';
+import { report } from './game-events.js';
 
 const ROUND_LENGTHS = [3, 4, 5];
 const FLASH_MS = 500;
@@ -95,6 +96,7 @@ export function createCarillonChallenge(dialog, audio, onToggle) {
       if (answerIndex !== ROUND_LENGTHS[roundIndex]) return;
       if (roundIndex + 1 === ROUND_LENGTHS.length) {
         showPhase('success', `Sequence matched. ${ROUND_LENGTHS.length} rounds cleared!`);
+        report('carillon');
       } else {
         showPhase('round-passed', `Round ${roundIndex + 1} cleared.`);
       }

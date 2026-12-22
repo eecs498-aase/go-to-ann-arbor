@@ -273,7 +273,7 @@ export class QuestBook {
     return [...ids].map((id) => ({ id, ...this.places[id] }));
   }
 
-  // what an active quest has done of its step, for the journal: "2 / 3"
+  // what an active quest has done of its step, for the card: "2 / 3"
   progress(a) {
     const s = this.quest(a.id).steps[a.step];
     if (s.kind === 'collect') { const n = s.pickups.filter((p) => this.taken.includes(p.id)).length; return `${n} / ${s.pickups.length}`; }

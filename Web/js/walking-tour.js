@@ -1,11 +1,12 @@
-// The campus walking tour (docs/designs/campus-tour.md): the Tour button starts it, the player walks on foot through
+// The campus walking tour (docs/designs/campus-tour.md): the bucket list's Go starts it, the player walks on foot through
 // the stops in tour-stops.js in order, and a card at each tells the story behind it.
 //
-// Modes: idle (no tour), offer (the popup as the game opens, asking to start or resume it), walking (on the way to stop `next`), paused (left foot mode or jumped more than 50 m: walk
+// Modes: idle (no tour), walking (on the way to stop `next`), paused (left foot mode or jumped more than 50 m: walk
 // back to where that happened to carry on), card (a stop's card is open), doneCard (the last card, after the final stop).
 // Everything that touches the rest of the game comes in through the constructor's tools, as GolfPlay's do, so the
 // tour's rules all sit here. Progress is saved by stop id, so editing the stop list can't shift a saved tour.
 import { hot } from '../lamp-game.js';
+import { report } from './game-events.js';
 
 const ARRIVE_M = 12; // a stop counts once the player is this close to its point
 const RESUME_M = 25; // a paused tour carries on once the player is back on foot this close to where it paused
@@ -46,39 +47,17 @@ export class CampusTour {
       e.preventDefault();
       if (e.type !== 'keydown' || e.repeat) return;
       if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') this.continue();
-      else if (e.code === 'Escape') this.dismiss();
     };
   }
 
   get running() { return this.mode !== 'idle'; }
-  get cardOpen() { return this.mode === 'card' || this.mode === 'doneCard' || this.mode === 'offer'; }
+  get cardOpen() { return this.mode === 'card' || this.mode === 'doneCard'; }
 
   /** The Tour button: start (or resume) the tour, or stop it. Ignored while a card is open. */
   toggle() {
     if (this.cardOpen) return;
     if (this.running) this.stop();
     else this.start();
-  }
-
-  /** The popup as the game opens: start the tour, or pick it up where it was left. Not once it's been walked. */
-  offer() {
-    if (this.running || this.done) return;
-    const resuming = this.next > 0;
-    this.mode = 'offer';
-    this.openCard('Walking tour', resuming ? 'Pick up the walking tour?' : 'Take the walking tour?',
-      resuming
-        ? `You were on your way to stop ${this.next + 1} of ${this.stops.length}, ${this.stops[this.next].title}. Walk on from where you left off.`
-        : `Walk ${this.stops.length} stops from the Michigan Union to the Michigan Theater, on foot, with the story behind each. ` +
-          'You can start or stop it any time from the Walking tour button at the top right.',
-      resuming ? 'Resume tour' : 'Start tour', 'Not now');
-  }
-
-  /** The popup's Not now (or Escape, or the pad's B): back to free play */
-  dismiss() {
-    if (this.mode !== 'offer') return;
-    this.closeCard();
-    this.mode = 'idle';
-    this.updateButton();
   }
 
   start() {
@@ -166,6 +145,7 @@ export class CampusTour {
     if (this.next === this.stops.length - 1) {
       this.lastCard = true;
       this.done = true;
+      report('tour');
       this.next = 0;
     } else {
       this.lastCard = false;
@@ -174,9 +154,9 @@ export class CampusTour {
     this.persist();
   }
 
-  openCard(step, title, text, buttonText = 'Continue', secondText = null) {
+  openCard(step, title, text, buttonText = 'Continue') {
     this.cardAt = performance.now();
-    this.ui.showCard(step, title, text, buttonText, secondText);
+    this.ui.showCard(step, title, text, buttonText);
     if (!this.frozen) {
       this.frozen = true;
       window.addEventListener('keydown', this.onKey, true);
@@ -198,7 +178,6 @@ export class CampusTour {
   /** The card's button (a click, Enter or Space, the pad's A) */
   continue() {
     if (!this.cardOpen || performance.now() - this.cardAt < CARD_GUARD_MS) return;
-    if (this.mode === 'offer') { this.closeCard(); this.mode = 'idle'; this.start(); return; }
     if (this.mode === 'doneCard') { this.stop(); return; }
     if (this.lastCard) {
       this.mode = 'doneCard';

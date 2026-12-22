@@ -1,3 +1,5 @@
+import { report } from './game-events.js';
+
 const SAVE_KEY = 'equippedPet';
 
 function bindPetPicker(popover, { load, save, onEquip = () => {}, signal }) {
@@ -48,6 +50,7 @@ function bindPetPicker(popover, { load, save, onEquip = () => {}, signal }) {
     equipped = button;
     saveFailed = false;
     travel = onEquip(button?.dataset.pet ?? null);
+    if (button) report('pet', { pet: button.dataset.pet });
     render();
   }
 

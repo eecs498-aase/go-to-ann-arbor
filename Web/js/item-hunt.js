@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { inTown } from './city-config.js';
+import { report } from './game-events.js';
 
 const area = { x: 839.5, z: 300.5, radius: 5 * 1609.344 };
 const costs = { car: 10, helicopter: 20, cyclist: 5, person: 0, kayak: 0 };
@@ -54,7 +55,6 @@ export function createItemHunt({ scene, roads, groundHeight, map, cm, spawn }) {
   function phaseTo(next) {
     phase = next;
     const busy = phase === 'pick' || phase === 'run';
-    el('btn-hunt').disabled = busy;
     el('btn-teleport').disabled = busy;
     hint.hidden = !busy;
     hint.textContent = phase === 'pick' ? 'Choose your start anywhere on the map. Items spawn inside the gold circle.' : 'Item Hunt · Teleport disabled';
@@ -94,6 +94,7 @@ export function createItemHunt({ scene, roads, groundHeight, map, cm, spawn }) {
       localStorage.setItem(key, String(record));
     } catch { record = null; }
     phaseTo('result');
+    report('itemhunt', { time: total });
     el('hunt-heading').textContent = 'Seed ' + seed + ' complete';
     status.textContent = clock(elapsed) + ' + ' + penalty + 's = ' + clock(total)
       + (record === null ? ' · Browser storage unavailable' : ' · Best ' + clock(record));

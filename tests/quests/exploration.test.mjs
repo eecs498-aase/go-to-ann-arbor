@@ -1,5 +1,6 @@
 // Exploration quests (docs/quests/exploration.md), and the quest system they run on (docs/quests/README.md):
 // the panel, the HUD card, the map marks, the door's glow, the order-wait-grab flow, the prompt, the log, the save.
+import { THING } from '../../Web/js/bucket-list.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWorld, QUESTS } from './harness.mjs';
@@ -21,20 +22,21 @@ function cometSign() {
 const text = (el) => el?.textContent ?? '';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-test('the panel lists every quest with its colour-coded type, and following one sets up the HUD card, map and save', () => {
+test('every quest describes itself with its colour-coded type, and following one sets up the HUD card, map and save', () => {
   const w = makeWorld();
-  const rows = document.querySelectorAll('.quest-item');
-  assert.equal(rows.length, QUESTS.length);
-  for (const [k, q] of QUESTS.entries()) {
-    const label = rows[k].querySelector('.quest-type');
-    assert.equal(label.textContent, QUEST_TYPES[q.type].label, `${q.id}'s type label`);
-    assert.equal(label.style.getPropertyValue('--quest-color'), QUEST_TYPES[q.type].color);
+  assert.equal(w.qs.quests.length, QUESTS.length);
+  for (const q of w.qs.quests) {
+    const d = w.qs.describe(q);
+    assert.equal(d.type, QUEST_TYPES[q.type], `${q.id}'s type`);
+    assert.equal(d.startable, true);
+    assert.match(d.text, /Not started/);
+    assert.ok(THING.has(q.thing), `${q.id} is in the bucket list`);
   }
   // the three types' colours are distinct, and none is the interact colour or the GPS route's maize
   const colours = Object.values(QUEST_TYPES).map((t) => t.color);
   assert.equal(new Set([...colours, INTERACT_COLOR, '#ffcb05']).size, colours.length + 2);
 
-  rows[QUESTS.findIndex((q) => q.id === ID)].click();
+  w.qs.start(ID);
   w.step();
   const q = w.quest(ID), card = document.getElementById('hud-quest');
   assert.equal(w.qs.active, q);
@@ -46,9 +48,7 @@ test('the panel lists every quest with its colour-coded type, and following one 
   assert.deepEqual(w.map.questMark, { x: q.target.x, z: q.target.z, color: QUEST_TYPES.explore.color });
   assert.equal(w.qs.beacon.visible, true);
   assert.equal(w.saved().active, ID);
-  // the panel now marks it active and offers to stop following it
-  assert.ok(document.querySelector('.quest-item.active'));
-  assert.match(text(document.getElementById('quests-list')), /Stop following/);
+  assert.equal(w.qs.describe(q).status, 'active');
 
   w.qs.stop();
   w.step();

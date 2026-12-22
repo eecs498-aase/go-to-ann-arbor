@@ -17,6 +17,7 @@ import { float, vec3, sin, pow, time, instanceIndex } from 'three/tsl';
 import { log, save, load } from '../lamp-game.js';
 import { dogChase } from './crowd-props.js';
 import { squareYards } from './yards.js';
+import { report } from './game-events.js';
 
 // the Diag: the block M in the middle of its walks (diag-m.js), and a box around it (tuned in-game: design §4)
 const CENTER = { x: 839.5, z: 300.5 };
@@ -348,6 +349,7 @@ export class AcornPlay {
     this.setStash(this.stash - 1);
     this.notice(`Buried for winter · 🌰 ${this.stash} / ${CHEEK_MAX}`, 2);
     log(`[acorns] buried one: ${this.buried.length} buried`);
+    report('squirrel');
   }
 
   // whether (x, z) is grass, where acorns can be buried: true, false, or null while its map square is still coming
