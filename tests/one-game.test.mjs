@@ -5,6 +5,7 @@ import { OneThing } from '../Web/js/one-thing.js';
 import { gatherPins, pinAt, pinWords } from '../Web/js/map-things.js';
 import { clearSaves, doneBefore, isProgress } from '../Web/js/saves.js';
 import { BucketList, THING } from '../Web/js/bucket-list.js';
+import { createThingsToDo } from '../Web/js/things-to-do.js';
 
 const session = (id, over = {}) => { const s = { id, name: id, on: false, active: () => s.on, stop: () => { s.on = false; }, ...over }; return s; };
 
@@ -66,4 +67,15 @@ test('a save from before the list is credited with what it did, and not paid for
   assert.deepEqual(Object.keys(b.done).sort(), ['coffee', 'darts', 'gear', 'tarot', 'tour']);
   assert.equal(b.part.errands, 2);
   assert.deepEqual(paid, []);
+});
+
+test('Go from inside a bank says to leave it, and starts nothing', () => {
+  const said = [], began = [];
+  let inside = true;
+  const things = createThingsToDo({ notice: (t) => said.push(t), inBank: () => inside, playBells: () => began.push('bells') });
+  things.start('carillon');
+  assert.deepEqual([said.length, began.length], [1, 0]);
+  assert.match(said[0], /Leave the bank/);
+  inside = false; things.start('carillon');
+  assert.deepEqual(began, ['bells']);
 });

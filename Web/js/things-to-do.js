@@ -111,6 +111,8 @@ export function createThingsToDo(g) {
   };
   function start(id) {
     const go = starts[id];
+    // (nowhere to go to from inside a bank but out of its door)
+    if (g.inBank?.()) { say('Leave the bank first: E at the door', 2.5); return; }
     if (go) go();
   }
 
