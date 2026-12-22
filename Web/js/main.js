@@ -136,6 +136,7 @@ import { createWireSparks } from './wire-sparks.js';
 import { createWallDebris } from './wall-debris.js';
 import { createExplosions } from './explosions.js';
 import { createDamage, hurt as hurtDamage } from './car-damage.js';
+import { blame } from './car-blame.js';
 import { createBuildingDamage } from './building-damage.js';
 import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem, findRoute } from './city-map.js';
@@ -1808,7 +1809,7 @@ async function initApp() {
     }
   };
   trafficSystem.setBoatOffListener?.((hx, hz, yaw, thex, vx, vz) => truckRigs.dropBoat(hx, hz, yaw, thex, vx, vz));
-  trafficSystem.setHardHitListener?.((v, pe, hit, dvPlayer, dvCar, body) => {
+  trafficSystem.setHardHitListener?.((v, pe, hit, dvPlayer, dvCar, body, mine) => {
     if (pe !== controllerManager.entities.car) return;
     if (dvPlayer > TUMBLE_DV_OF_CAR && !pe.tumble) controllerManager.startTumble(pe, hit.nx, hit.nz, dvPlayer, hit.x, hit.z);
     // a tree on its roof goes on as the car was going before the hit, up off it
@@ -1835,9 +1836,11 @@ async function initApp() {
     controllerManager.hurtCar(pe, hit.nx, hit.nz, dvPlayer, hit.x, hit.z);
     if (v.bus || v.trailer || v.moto || v.riderRig || v.held || v.trap) return;
     const t = trafficHurt(v), before = t.hp;
-    hurtDamage(t, dvCar);
+    hurtDamage(blame(t, mine), dvCar);
     if (dvCar < OTHER_TUMBLE_DV && t.hp > 0) return;
-    if (wreckTraffic(v, hit.nx, hit.nz, hit.x, hit.z, dvCar, body.vx, body.vz, body.angularVel, before, tumbleBody(controllerManager.carLook?.kind).b)) {
+    const wreck = wreckTraffic(v, hit.nx, hit.nz, hit.x, hit.z, dvCar, body.vx, body.vz, body.angularVel, before, tumbleBody(controllerManager.carLook?.kind).b);
+    if (wreck) {
+      blame(wreck.dmg, t.mine);
       log(`[crash] a ${v.bodyType} in traffic wrecked at ${Math.round(dvCar * 2.237)} mph`);
     }
   });
@@ -1873,16 +1876,17 @@ async function initApp() {
   }
   // A wrecked parked car going up (car-damage.js): the blast (explosions.js), and the car thrown up and over by it
   function blowUpParked(c) {
-    explosions.explode(c.x, c.g + c.y + 0.7, c.z, 1, { hex: c.hex, at: c });
+    explosions.explode(c.x, c.g + c.y + 0.7, c.z, 1, { hex: c.hex, at: c, mine: !!c.dmg?.mine });
     parkedCars.launch(c, 0, 4 + Math.random() * 2.5, 0, 3.2);
     log(`[damage] a ${c.kind} goes up`);
   }
   // The push of a blast at (x, y, z) (explosions.js, `power` 1 a car's tank) on what's round it: the parked cars and
   // wrecks dented and thrown (and set alight in turn by a big enough one), the cars in traffic near enough wrecked, the
   // player's car hurt and shoved, the player on foot and anyone else near knocked off their feet, the poles, trees and
-  // signs near it felled, the buildings' walls scorched and broken (building-damage.js), and the player feels it
+  // signs near it felled, the buildings' walls scorched and broken (building-damage.js), and the player feels it.
+  // `mine`: it's the player's doing, and so is what it sets off (car-blame.js)
   const _blastNear = [];
-  explosions.onBlast = (x, y, z, power, at) => {
+  explosions.onBlast = (x, y, z, power, at, mine) => {
     const R = 10 * Math.sqrt(power), cm = controllerManager;
     for (const c of parkedCars.around(x, z, R, _blastNear)) {
       if (c === at) continue;
@@ -1890,6 +1894,7 @@ async function initApp() {
       if (s <= 0) continue;
       const ux = dx / d, uz = dz / d, dv = 18 * power * s * s;
       parkedCars.hurt(c, dv, c.x - ux, c.z - uz, ux, uz, 0.8);
+      blame(c.dmg, mine);
       if (dv > 3) parkedCars.launch(c, ux * dv * 0.5, 1 + dv * 0.3, uz * dv * 0.5, s * 4);
     }
     for (const v of trafficSystem.cars) {
@@ -1898,10 +1903,11 @@ async function initApp() {
       if (dx * dx + dz * dz > R * R) continue;
       const d = Math.max(0.5, Math.hypot(dx, dz)), s = 1 - d / R, ux = dx / d, uz = dz / d, dv = 18 * power * s * s;
       const t = trafficHurt(v), before = t.hp;
-      hurtDamage(t, dv);
+      hurtDamage(blame(t, mine), dv);
       if (dv < 4 && t.hp > 0) continue;
       const sn = Math.sin(v.yaw || 0), cs = Math.cos(v.yaw || 0), sp = v.speed || 0;
       const p = wreckTraffic(v, -ux, -uz, v.x - ux, v.z - uz, dv, sn * sp, cs * sp, 0, before, 0.8);
+      blame(p?.dmg, t.mine);
       if (p && dv > 3) parkedCars.launch(p, ux * dv * 0.3, 1 + dv * 0.3, uz * dv * 0.3, s * 4);
     }
     const car = cm.entities.car;
@@ -1941,7 +1947,7 @@ async function initApp() {
       const k = 1 - dme / 90;
       cm.jolt = Math.max(cm.jolt || 0, k);
       rumble(0, Math.min(1, k * 1.1), Math.min(1, k * 0.9), 0.3 + k * 0.5);
-      if (dme < 60) { trafficSystem.offence?.('explosion'); report('wreck'); }
+      if (mine && dme < 60) { trafficSystem.offence?.('explosion'); report('wreck'); }
     }
   };
   // (`?debug-damage` in the page's address: a handle on all of it from the console, to try it without the drive)

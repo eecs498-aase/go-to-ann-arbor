@@ -10,7 +10,7 @@ import { ROAD_LAYER_PULL } from './ground-lifts.js';
 // own from a car's engine bay as it's hurt: thin and white, then thick and black. A blast (`explode`): a ball of flame
 // thrown out and rising as it cools from white through orange to dull red, sparks, the car's own pieces flung off it
 // (wall-debris.js), a ring of dust kicked along the ground, a mushroom of black smoke after, a flash of light on
-// everything near, and a burnt patch left on the road for a minute and a half. Then `onBlast(x, y, z, power)` hands
+// everything near, and a burnt patch left on the road for a minute and a half. Then `onBlast(x, y, z, power, at, mine)` hands
 // the push of it to what's round it: the cars, the people, the buildings and the player (main.js).
 // (`power` 1 is a car's fuel tank going up; the push and the look grow with it)
 
@@ -179,8 +179,8 @@ function createExplosions(scene, { ground = null, cue = null, sparks = null, deb
     }
   }
 
-  // A blast at (x, y, z): `power` 1 for a car, more for something bigger; `hex` the car's paint for its flung pieces
-  function explode(x, y, z, power = 1, { hex = 0x6c6f73, pieces = true, at = null } = {}) {
+  // A blast at (x, y, z), `mine` if it's the player's doing: `power` 1 for a car, more for something bigger; `hex` the car's paint for its flung pieces
+  function explode(x, y, z, power = 1, { hex = 0x6c6f73, pieces = true, at = null, mine = false } = {}) {
     const p = Math.max(0.3, power);
     const g = groundAt(x, z, y + 0.5);
     // the fireball: a burst of hot flame thrown out, slowed fast by the air, rising as it cools
@@ -227,7 +227,7 @@ function createExplosions(scene, { ground = null, cue = null, sparks = null, deb
       drawMarks();
     }
     cue?.('explosion', { x, y, z }, Math.min(1, 0.65 + p * 0.25));
-    onBlast?.(x, y, z, p, at);
+    onBlast?.(x, y, z, p, at, mine);
   }
 
   function drawMarks() {

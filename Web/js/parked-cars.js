@@ -15,6 +15,7 @@ import { rackOf, bikeHexOf, createCarBikes } from './car-bikes.js';
 import { cargoOf, cargoHexOf, createCarCargo } from './car-cargo.js';
 import { OTHER_TUMBLE_DV, createTumble, kickTumble, pushTumble, stepTumble, poseOf, tumbleMatrix } from './car-tumble.js';
 import { createDamage, hurt as hurtDamage, damageable, shapeGeometry, scorchGeometry, tickDamage, engineOf, toLocal, dirToLocal } from './car-damage.js';
+import { blame } from './car-blame.js';
 
 // Parked cars: about two in five stalls of a small surface parking lot and one in four of a big one (in the stalls parking-stripes.js paints: rows
 // off the lot's longest edge, back to back every 18 m), and the curb lanes of the main streets downtown, around campus
@@ -939,6 +940,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
         const dv = Math.hypot(o.vx - bvx, o.vz - bvz);
         // both dented where they met, by what the hit changed of each one's way (car-damage.js)
         hurtParked(o, dv, hit.x, hit.z, -hit.nx, -hit.nz);
+        blame(o.dmg, c.dmg?.mine);
         hurtParked(c, Math.hypot(c.vx - avx, c.vz - avz), hit.x, hit.z, hit.nx, hit.nz);
         // (a wreck lying still is knocked on from as it lies)
         if (dv > OTHER_TUMBLE_DV && (!o.tumble || o.tumble.rested)) tumble(o, -hit.nx, -hit.nz, dv, hit.x, hit.z);
