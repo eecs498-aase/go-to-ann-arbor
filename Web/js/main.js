@@ -4320,7 +4320,8 @@ async function initApp() {
     });
   }
   popovers.forEach((pop) => {
-    const invoker = document.querySelector(`[popovertarget="${pop.id}"]:not(.compact-btn)`);
+    // (the button that opens it: not a close button of its own, which would place it by a spot inside itself, off the screen)
+    const invoker = document.querySelector(`[popovertarget="${pop.id}"]:not(.compact-btn, [popovertargetaction="hide"])`);
     pop.addEventListener('beforetoggle', (e) => {
       const open = e.newState === 'open';
       if (invoker) invoker.classList.toggle('is-open', open);
